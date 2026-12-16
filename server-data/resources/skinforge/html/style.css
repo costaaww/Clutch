@@ -1,0 +1,31 @@
+:root{--ink:#f1f2f4;--dim:#a3a9b3;--panel:rgba(16,18,22,.86);--line:rgba(255,255,255,.09);--r:#b9bec7;font:400 1.48vh/1.4 Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif;color:var(--ink)}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;background:transparent;user-select:none}
+button,input{font:inherit;color:inherit;border:0;background:none}button{cursor:pointer}
+:focus-visible{outline:.2vh solid var(--ink);outline-offset:.2vh}
+#app{position:fixed;inset:0;display:grid;grid-template:1fr auto/30vh 1fr 34vh;gap:0 2vh;padding:3.4vh}
+#stage{position:absolute;inset:0;cursor:grab;background:radial-gradient(ellipse at 49% 46%,transparent 26%,rgba(8,9,12,.72) 78%)}#stage:active{cursor:grabbing}
+nav,section,footer,#close{position:relative}
+nav,section{background:var(--panel);border-radius:1.1vh;display:flex;flex-direction:column;min-height:0;grid-row:1/3;padding:2vh 0 0}
+h1{font-size:2.9vh;font-weight:600;letter-spacing:-.02em;padding:0 2vh}h2{font-size:1.9vh;font-weight:600;padding:0 2vh 1.3vh}
+#q{margin:1.3vh 2vh;padding:.9vh 1.2vh;background:rgba(255,255,255,.07);border-radius:.6vh}#q::placeholder{color:var(--dim)}
+#list,#cards{overflow-y:auto;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+#list h3{font-size:1.35vh;font-weight:400;color:var(--dim);padding:1.4vh 2vh .5vh}
+#list button{display:flex;justify-content:space-between;align-items:center;gap:1vh;width:100%;text-align:left;padding:.72vh 2vh}
+#list button:hover{background:rgba(255,255,255,.06)}#list button[aria-current=true]{background:var(--ink);color:#101216}
+#list i{flex:none;width:.95vh;height:.95vh;border-radius:50%;background:var(--c)}
+#cards{padding:0 1.4vh}
+.card{position:relative;display:block;width:100%;text-align:left;margin-bottom:1vh;border-radius:.8vh;background:linear-gradient(100deg,color-mix(in srgb,var(--c) 20%,transparent),rgba(255,255,255,.035) 62%);overflow:hidden;padding:1vh 1.2vh}
+.card img{display:block;width:100%;height:10.6vh;object-fit:contain;transition:transform .25s}
+.card:hover img{transform:scale(1.04)}.card[aria-current=true]{box-shadow:inset 0 0 0 .22vh var(--c)}
+.card b{display:block;font-weight:600;font-size:1.65vh}.card span{color:var(--c)}.card em{font-style:normal;color:var(--ink);float:right}
+.card.lock img{filter:grayscale(1) brightness(.5)}.card svg{position:absolute;top:1.2vh;right:1.2vh;width:2vh;height:2vh;fill:var(--ink)}
+#default{padding:1.5vh 2vh;border-top:1px solid var(--line);text-align:left;color:var(--dim)}#default:hover{color:var(--ink)}
+footer{grid-area:2/2;text-align:center;text-shadow:0 .1vh 1vh #000}
+#gun{color:var(--dim);font-size:1.7vh}#name{font-size:4.4vh;font-weight:600;letter-spacing:-.02em;line-height:1.1}#rar{color:var(--r);font-size:1.8vh}
+#acts{display:flex;justify-content:center;gap:1vh;margin-top:1.8vh;flex-wrap:wrap}
+#acts button{padding:1.1vh 2vh;border-radius:.7vh;background:rgba(16,18,22,.86)}#acts button:hover{background:rgba(52,56,64,.95)}
+#acts .main{background:var(--r);color:#101216;font-weight:600;padding:1.1vh 3.4vh}#acts .main:hover{background:color-mix(in srgb,var(--r) 82%,#fff)}#acts .main:disabled{background:rgba(255,255,255,.16);color:var(--dim);cursor:default}
+#turn[aria-pressed=true]{box-shadow:inset 0 0 0 .18vh var(--ink)}
+#close{grid-area:1/2;justify-self:end;align-self:start;background:var(--panel);border-radius:.7vh;padding:.9vh 1.6vh}#close:hover{background:rgba(52,56,64,.95)}
+@media(prefers-reduced-motion:reduce){.card img{transition:none}}

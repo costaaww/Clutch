@@ -1,0 +1,97 @@
+import { t } from '../i18n'
+import { useEffect } from 'react'
+import { fetchNui, isBrowser } from '../hooks/useNui'
+import { mockBuyClosed } from '../mock'
+import type { Economy, GameItem, Result, WeaponCategory } from '../types'
+
+interface Props {
+  economy: Economy
+  items: GameItem[]
+  run: (event: string, data?: object) => Promise<Result>
+}
+
+const GROUPS: { category: WeaponCategory; label: string }[] = [
+  { category: 'pistol', label: 'Pistolas' },
+  { category: 'primary', label: 'Principais' },
+]
+
+// Ícones do GTA Wiki em web/public/weapons/gta/<nome>.webp (todas as armas); aqui o nome de cada arma de shared/weapons.lua.
+const GTA_ICON: Record<string, string> = {
+  pistol: 'pistol', pistol50: 'pistol_50', combatpdw: 'combat_pdw', assaultsmg: 'assault_smg', bullpuprifle: 'bullpup_rifle',
+  specialcarbine: 'special_carbine', bullpuprifle_mk2: 'bullpup_rifle_mk_ii', specialcarbine_mk2: 'special_carbine_mk_ii',
+  pistol_mk2: 'pistol_mk_ii', microsmg: 'micro_smg', advancedrifle: 'advanced_rifle',
+}
+export const weaponImage = (id: string) => `weapons/gta/${GTA_ICON[id] ?? id}.webp`
+const close = () => (isBrowser ? mockBuyClosed() : fetchNui('game:buyClose'))
+
+/** Clique direito = vender (como no Valorant). O servidor só aceita o que foi comprado nesta ronda. */
+const onSell = (sell: () => void) => (e: React.MouseEvent) => { e.preventDefault(); sell() }
+
+/** Menu de compra (tecla B na fase de compra). Uma arma principal e uma pistola; clique direito vende. O servidor valida tudo. */
+export function BuyMenu({ economy, items, run }: Props) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'b') close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <div className="buy-menu" onMouseDown={e => { if (e.target === e.currentTarget) close() }}>
+      <div className="buy-panel">
+        <div className="buy-head">
+          <h2>{t('Comprar')}</h2>
+          <div className="buy-wallet">
+            <b className="buy-money mono">${economy.money}</b>
+            <span className="buy-min mono">{t('Mín. próxima ronda: {0}', `$${economy.nextMin}`)}</span>
+          </div>
+          <span className="muted small">{t('Clique direito para vender o que compraste nesta ronda')} · {t('B ou Esc para fechar')}</span>
+        </div>
+        {GROUPS.map(group => (
+          <section key={group.category}>
+            <h4>{t(group.label)}</h4>
+            <div className="buy-grid">
+              {economy.catalog.filter(w => w.category === group.category).map(w => {
+                const owned = economy[w.category] === w.id
+                const sellable = owned && economy.sellable?.[w.category]
+                return (
+                  <button
+                    key={w.id}
+                    // Sem "disabled": trocar uma arma comprada nesta ronda devolve o dinheiro dela (o servidor decide).
+                    className={`buy-card ${owned ? 'selected' : ''} ${sellable ? 'sellable' : ''} ${!owned && w.price > economy.money ? 'expensive' : ''}`}
+                    onClick={() => !owned && run('game:buy', { weapon: w.id })}
+                    onContextMenu={onSell(() => sellable && run('game:sell', { weapon: w.id }))}
+                    style={{ backgroundImage: `url(${weaponImage(w.id)})` }}
+                  >
+                    <div className="buy-label">{t(w.label)}</div>
+                    <div className="buy-price mono">{sellable ? t('Vender · {0}', `$${w.price}`) : owned ? t('Equipada') : w.price === 0 ? t('Grátis') : `$${w.price}`}</div>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        ))}
+        <section>
+          <h4>{t('Equipamento')}</h4>
+          <div className="buy-grid">
+            {items.map(i => {
+              const full = i.count >= i.max
+              return (
+                <button
+                  key={i.id}
+                  className={`buy-card item ${full ? 'selected' : ''} ${i.sellable > 0 ? 'sellable' : ''} ${!full && i.price > economy.money ? 'expensive' : ''}`}
+                  onClick={() => !full && run('game:buy', { item: i.id })}
+                  onContextMenu={onSell(() => i.sellable > 0 && run('game:sell', { item: i.id }))}
+                >
+                  <div className="buy-label">{t(i.label)} <span className="muted mono">{i.count}/{i.max}</span></div>
+                  <div className="buy-price mono">{full ? t('Máximo') : `$${i.price}`}</div>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,207 @@
+-- Partidas: criação a partir do matchmaking e fase de banimento de mapas.
+-- Fluxo: draw (sorteia quem bane primeiro) → veto (equipa sorteada bane, depois a outra)
+--        → ready (mostra o mapa) → Matches.Start (gameplay, etapa 3).
+Matches = {}
+
+local T = Config.Text
+local SIDES = { 'attackers', 'defenders' }
+local OTHER = { attackers = 'defenders', defenders = 'attackers' }
+local matches = {}     -- [matchId] = match
+local playerMatch = {} -- [src] = matchId
+local nextId = 0
+
+local function fail(message) return { ok = false, error = message } end
+
+local function eachPlayer(match, fn)
+    for _, side in ipairs(SIDES) do
+        for _, src in ipairs(match.teams[side]) do fn(src, side) end
+    end
+end
+
+local function flatten(entries)
+    local list = {}
+    for _, entry in ipairs(entries) do
+        for _, src in ipairs(entry.members) do list[#list + 1] = src end
+    end
+    return list
+end
+
+--- Sorteia `count` mapas da lista do modo.
+local function pickMaps(mode, count)
+    local pool = { table.unpack(mode.maps) }
+    for i = #pool, 2, -1 do
+        local j = math.random(i)
+        pool[i], pool[j] = pool[j], pool[i]
+    end
+    return { table.unpack(pool, 1, math.min(count, #pool)) }
+end
+
+local function remainingMaps(match)
+    local list = {}
+    for _, id in ipairs(match.maps) do
+        if not match.bans[id] then list[#list + 1] = id end
+    end
+    return list
+end
+
+local function pushParties(match)
+    local seen = {}
+    eachPlayer(match, function(src)
+        local party = Party.Get(src)
+        if party and not seen[party] then
+            seen[party] = true
+            Party.Push(party)
+        end
+    end)
+end
+
+--- Estado da partida do ponto de vista de `src` (inclui a equipa dele).
+function Matches.Payload(match, src)
+    local teams = {}
+    for _, side in ipairs(SIDES) do
+        local list = {}
+        for _, id in ipairs(match.teams[side]) do
+            local p = PVP.Players[id]
+            if p then
+                list[#list + 1] = { id = id, name = p.name, rank = Ranks.FromMMR(p.mmr) }
+            end
+        end
+        teams[side] = list
+    end
+
+    local maps = {}
+    for _, id in ipairs(match.maps) do
+        local def = Maps.ById[id]
+        maps[#maps + 1] = { id = id, label = def.label, description = def.description, color = def.color, bannedBy = match.bans[id] }
+    end
+
+    return {
+        id = match.id,
+        mode = match.mode,
+        phase = match.phase,
+        myTeam = match.side[src],
+        turn = match.turn,
+        firstBan = match.firstBan,
+        timeLeft = math.max(0, match.deadline - os.time()),
+        maps = maps,
+        map = match.map,
+        teams = teams,
+    }
+end
+
+function Matches.PayloadFor(src)
+    local match = matches[playerMatch[src]]
+    return match and Matches.Payload(match, src)
+end
+
+local function push(match)
+    eachPlayer(match, function(src)
+        TriggerClientEvent('pvp:match:update', src, Matches.Payload(match, src))
+    end)
+end
+
+--- Liberta os jogadores (voltam a "Disponível") e fecha a partida na NUI.
+function Matches.Finish(match, text)
+    matches[match.id] = nil
+    eachPlayer(match, function(src)
+        playerMatch[src] = nil
+        local p = PVP.Players[src]
+        if p then p.status = PVP.Status.Available end
+        TriggerClientEvent('pvp:match:ended', src)
+        if text then PVP.Notify(src, 'info', text) end
+    end)
+    pushParties(match)
+end
+
+local function ban(match, mapId, side)
+    match.bans[mapId] = side
+    local remaining = remainingMaps(match)
+    if #remaining <= 1 then
+        match.phase, match.turn, match.map = 'ready', nil, remaining[1]
+        match.deadline = os.time() + Config.Veto.ResultTime
+    else
+        match.turn = OTHER[side]
+        match.deadline = os.time() + Config.Veto.BanTime
+    end
+    push(match)
+end
+
+--- Mapa escolhido: a partida sai da fase de banimento e passa para a gameplay (server/game.lua).
+function Matches.Start(match)
+    matches[match.id] = nil
+    eachPlayer(match, function(src) playerMatch[src] = nil end)
+    Game.Start(match)
+end
+
+function Matches.Create(mode, entriesA, entriesB)
+    nextId = nextId + 1
+    local teamA, teamB = flatten(entriesA), flatten(entriesB)
+    if math.random(2) == 1 then teamA, teamB = teamB, teamA end
+
+    local match = {
+        id = nextId,
+        mode = mode.id,
+        teams = { attackers = teamA, defenders = teamB },
+        side = {},
+        phase = 'draw',
+        maps = pickMaps(mode, Config.Veto.MapsOffered),
+        bans = {},
+        deadline = os.time() + Config.Veto.DrawTime,
+    }
+    match.firstBan = SIDES[math.random(2)]
+    match.turn = match.firstBan
+    matches[match.id] = match
+
+    eachPlayer(match, function(src, side)
+        match.side[src] = side
+        playerMatch[src] = match.id
+        local p = PVP.Players[src]
+        if p then p.status = PVP.Status.InMatch end
+    end)
+
+    pushParties(match)
+    push(match)
+end
+
+function Matches.OnPlayerDropped(src)
+    local match = matches[playerMatch[src]]
+    if match then Matches.Finish(match, T.MatchCancelledLeft:format(PVP.Players[src].name)) end
+end
+
+lib.callback.register('pvp:match:ban', function(src, data)
+    local match = matches[playerMatch[src]]
+    if not match or match.phase ~= 'veto' then return fail(T.NotInMatch) end
+    if match.side[src] ~= match.turn then return fail(T.NotYourTurn) end
+
+    local mapId = type(data) == 'table' and data.map
+    local valid = false
+    for _, id in ipairs(remainingMaps(match)) do
+        if id == mapId then valid = true end
+    end
+    if not valid then return fail(T.InvalidMap) end
+
+    ban(match, mapId, match.turn)
+    return { ok = true }
+end)
+
+-- Tempo limite: banimento automático aleatório e passagem para a gameplay.
+CreateThread(function()
+    while true do
+        Wait(500)
+        local now = os.time()
+        for _, match in pairs(matches) do
+            if now >= match.deadline then
+                if match.phase == 'draw' then
+                    match.phase = 'veto'
+                    match.deadline = now + Config.Veto.BanTime
+                    push(match)
+                elseif match.phase == 'veto' then
+                    local options = remainingMaps(match)
+                    ban(match, options[math.random(#options)], match.turn)
+                elseif match.phase == 'ready' then
+                    Matches.Start(match)
+                end
+            end
+        end
+    end
+end)

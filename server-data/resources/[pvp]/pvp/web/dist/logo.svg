@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" width="720" height="192">
+  <!-- Clutch PVP: emblema (C aberto + mira) e nome. Fundo transparente; cores da NUI. -->
+  <g transform="translate(16 16)">
+    <path d="M48.85 17.86 A22 22 0 1 0 48.85 46.14" fill="none" stroke="#ece8e1" stroke-width="7"/>
+    <path d="M62 32 H44" stroke="#ff4f5e" stroke-width="4"/>
+    <path d="M32 25 L39 32 L32 39 L25 32 Z" fill="#ff4f5e"/>
+  </g>
+  <text x="96" y="52" fill="#ece8e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="40" letter-spacing="6">CLUTCH</text>
+  <text x="98" y="76" fill="#ff4f5e" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="15" letter-spacing="14">PVP</text>
+</svg>

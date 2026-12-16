@@ -1,0 +1,74 @@
+fx_version 'cerulean'
+game 'gta5'
+lua54 'yes'
+
+name 'pvp'
+description 'Servidor PvP competitivo — resource único'
+version '0.1.0'
+
+-- Ordem importa: bibliotecas externas → config → módulos partilhados → módulos que dependem deles.
+shared_scripts {
+    '@ox_lib/init.lua',
+    '@es_extended/imports.lua',
+    'shared/config.lua',
+    'shared/lang.lua',
+    'shared/ranks.lua',
+    'shared/utils.lua',
+    'shared/maps.lua',
+    'shared/weapons.lua',
+    'shared/weaponskins.lua',
+    'shared/loadout.lua',
+    'shared/shop.lua',
+}
+
+server_scripts {
+    '@oxmysql/lib/MySQL.lua',
+    'server/database.lua',
+    'server/main.lua',
+    'server/party.lua',
+    'server/matchmaker.lua',
+    'server/matchmaking.lua',
+    'server/matches.lua',
+    'server/game.lua',
+    'server/ranking.lua',
+    'server/settings.lua',
+    'server/shop.lua',
+    'server/wardrobe.lua',
+    'server/loadout.lua',
+    'server/reports.lua',
+    'server/seasons.lua',
+    'server/progression.lua',
+    'server/friends.lua',
+}
+
+client_scripts {
+    'client/appearance.lua',
+    'client/lobby.lua',
+    'client/main.lua',
+    'client/party.lua',
+    'client/matchmaking.lua',
+    'client/matches.lua',
+    'client/game.lua',
+    'client/settings.lua',
+    'client/shop.lua',
+    'client/wardrobe.lua',
+    'client/weaponskins.lua',
+}
+
+-- A NUI é compilada (web/ → npm run build) para web/dist.
+ui_page 'web/dist/index.html'
+
+files {
+    'web/dist/index.html',
+    'web/dist/**/*',
+    'stream/skinforge.ytyp',
+}
+
+-- Skins de armas: os modelos em stream/ são enviados automaticamente; o .ytyp regista-os no jogo.
+data_file 'DLC_ITYP_REQUEST' 'stream/skinforge.ytyp'
+
+dependencies {
+    'es_extended',
+    'oxmysql',
+    'ox_lib',
+}

@@ -1,0 +1,402 @@
+// Dados de exemplo para desenvolver a NUI no browser (npm run dev). Não são usados dentro do FiveM.
+import { emitNui } from './hooks/useNui'
+import type { FriendsData, GameState, LobbyOpen, Match, PassData, Rank, Result, ShopData, ShopItem, LoadoutWeapon } from './types'
+
+const rank = (id: string, name: string, color: string, mmr: number, division: number, progress: number): Rank => ({
+  id, name, color, mmr, min: 0, division, divisionLabel: ['I', 'II', 'III'][division - 1], progress, toNext: 40,
+})
+
+
+let data: LobbyOpen
+
+/** Simula as respostas do servidor no browser: procura → partida → banimentos. */
+const skin = (weapon: string, weaponLabel: string, theme: string, label: string, rarity: string, color: string, price: number, owned = false): ShopItem =>
+  ({ id: `skin:${weapon}:${theme}`, category: 'weapon_skin', weapon, weaponLabel, label, rarity, color, price, owned, model: `w_vg_${weapon}_${theme}`, icon: `skins/icons/${weapon}_${theme}.webp` })
+
+const mockShop: ShopData = {
+  ok: true,
+  coins: 0,
+  daily: [
+    skin('combatpdw', 'Combat PDW', 'boiler', 'Boiler Works', 'Épica', '#bd7bff', 5000),
+    skin('specialcarbine_mk2', 'Carabina Especial MK2', 'coin', 'Insert Coin', 'Rara', '#5b9dff', 3500),
+    skin('pistol50', 'Pistola .50', 'rally', 'Rally Sport', 'Incomum', '#58d878', 2000, true),
+    skin('bullpuprifle', 'Bullpup Rifle', 'field', 'Field Worn', 'Comum', '#b9bec7', 1000),
+  ],
+  dailyEndsIn: 5 * 3600 + 12 * 60,
+  bundle: {
+    id: 'ember', label: 'Pacote Emberforge', discount: 0.3, price: 11200, fullPrice: 24000,
+    items: [
+      skin('assaultsmg', 'Assault SMG', 'ember', 'Emberforge', 'Lendária', '#ffb938', 8000, true),
+      skin('bullpuprifle_mk2', 'Bullpup Rifle MK2', 'ember', 'Emberforge', 'Lendária', '#ffb938', 8000),
+      skin('specialcarbine_mk2', 'Carabina Especial MK2', 'ember', 'Emberforge', 'Lendária', '#ffb938', 8000),
+    ],
+  },
+  bundleEndsIn: 16 * 86400,
+}
+
+const mockEquipped: Record<string, string> = { assaultsmg: 'skin:assaultsmg:ember' }
+// Loadout no browser: duas armas com acessórios (o jogo envia todas, de shared/loadout.lua).
+const mockLoadout: LoadoutWeapon[] = [
+  { id: 'pistol', label: 'Pistola', category: 'pistol', xp: 450, level: 2, from: 300, to: 700, equipped: { flash: 'flash' }, stats: { kills: 87, headshots: 31, hits: 612 }, slots: [
+    { id: 'muzzle', label: 'Boca do cano', options: [{ id: 'supp', label: 'Silenciador', level: 6 }] },
+    { id: 'mag', label: 'Carregador', options: [{ id: 'mag2', label: 'Carregador alargado', level: 4 }] },
+    { id: 'flash', label: 'Lanterna', options: [{ id: 'flash', label: 'Lanterna', level: 2 }] },
+  ] },
+  { id: 'pistol50', label: 'Pistola .50', category: 'pistol', xp: 0, level: 1, from: 0, to: 300, equipped: {}, slots: [] },
+  { id: 'assaultsmg', label: 'Assault SMG', category: 'primary', xp: 2900, level: 6, from: 2600, to: 3600, equipped: { sight: 'scope' }, slots: [
+    { id: 'sight', label: 'Mira', options: [{ id: 'scope', label: 'Mira macro', level: 3 }] },
+    { id: 'muzzle', label: 'Boca do cano', options: [{ id: 'supp', label: 'Silenciador', level: 7 }] },
+    { id: 'mag', label: 'Carregador', options: [{ id: 'mag2', label: 'Carregador alargado', level: 5 }] },
+    { id: 'flash', label: 'Lanterna', options: [{ id: 'flash', label: 'Lanterna', level: 2 }] },
+  ] },
+  { id: 'specialcarbine_mk2', label: 'Carabina Especial MK2', category: 'primary', xp: 9000, level: 10, from: 8000, equipped: {}, slots: [] },
+  { id: 'knife', label: 'Faca', category: 'melee', xp: 120, level: 1, from: 0, to: 300, equipped: {}, slots: [] },
+]
+const mockPass: PassData = {
+  ok: true, xp: 4350, level: 4, xpPerLevel: 1000, premium: false, premiumPrice: 1500,
+  season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 },
+  levels: Array.from({ length: 20 }, (_, i) => {
+    const level = i + 1
+    const item = level % 5 === 0 ? skin('pistol', 'Pistola', 'gala', 'Winter Gala', 'Lendária', '#ffb938', 8000) : null
+    return {
+      level, freeClaimed: level <= 2, premiumClaimed: false,
+      free: { coins: level % 5 === 0 ? 150 : 50 },
+      premium: item ? { item: item.id, label: item.label, weapon: item.weaponLabel, icon: item.icon, color: item.color, rarity: item.rarity } : { coins: 100 },
+    }
+  }),
+  challenges: {
+    daily: [
+      { id: 'd_kills', label: 'Faz 15 kills', goal: 15, progress: 9, completed: false, coins: 50, xp: 250 },
+      { id: 'd_win', label: 'Ganha 1 partida', goal: 1, progress: 1, completed: true, coins: 60, xp: 300 },
+      { id: 'd_hs', label: 'Faz 5 headshots', goal: 5, progress: 2, completed: false, coins: 50, xp: 250 },
+    ],
+    weekly: [
+      { id: 'w_wins', label: 'Ganha 8 partidas', goal: 8, progress: 3, completed: false, coins: 250, xp: 1200 },
+      { id: 'w_mvp', label: 'Sê MVP 3 vezes', goal: 3, progress: 1, completed: false, coins: 250, xp: 1200 },
+      { id: 'w_primary', label: 'Faz 80 kills com armas principais', goal: 80, progress: 44, completed: false, coins: 200, xp: 1000 },
+    ],
+  },
+  dailyEndsIn: 7 * 3600, weeklyEndsIn: 3 * 86400 + 5 * 3600,
+}
+const mockFriends: FriendsData = {
+  ok: true, max: 100,
+  friends: [
+    { pid: 18, name: 'Kaze', online: true, status: 'available' },
+    { pid: 3, name: 'Vortex', online: true, status: 'in_match' },
+    { pid: 44, name: 'Marta', online: false },
+  ],
+  incoming: [{ pid: 27, name: 'Nyx', online: true, status: 'available' }],
+  outgoing: [],
+  blocked: [{ pid: 66, name: 'Troll' }],
+}
+
+export function mockRun(event: string, payload: Record<string, unknown>): Result {
+  if (event === 'party:voice') {
+    data.party = { ...data.party, members: data.party.members.map(m => (m.id === data.selfId ? { ...m, voice: payload.on === true } : m)) }
+    emitNui('party:update', data.party)
+    return { ok: true }
+  } else if (event === 'party:chat') {
+    emitNui('party:chat', { id: data.selfId, pid: 1, name: data.profile.name, text: payload.text })
+    setTimeout(() => emitNui('party:chat', { id: 12, pid: 2, name: 'Rafa', text: 'bora! 🔥' }), 900)
+    return { ok: true }
+  } else if (event === 'challenges:get') {
+    return { ok: true, daily: mockPass.challenges.daily, endsIn: mockPass.dailyEndsIn } as Result
+  } else if (event === 'pass:get') {
+    return mockPass as Result
+  } else if (event === 'pass:claim') {
+    const l = mockPass.levels[(payload.level as number) - 1]
+    if (payload.track === 'premium' && !mockPass.premium) return { ok: false, error: 'Esta recompensa é do passe premium.' }
+    if (payload.track === 'free') l.freeClaimed = true
+    else l.premiumClaimed = true
+    return { ok: true, message: 'Recompensa recebida!' }
+  } else if (event === 'pass:buy') {
+    mockPass.premium = true
+    return { ok: true, message: 'Passe premium ativado!' }
+  } else if (event === 'friends:get') {
+    return mockFriends as Result
+  } else if (event === 'friends:respond') {
+    const f = mockFriends.incoming.find(x => x.pid === payload.pid)!
+    mockFriends.incoming = mockFriends.incoming.filter(x => x !== f)
+    if (payload.accept) mockFriends.friends = [...mockFriends.friends, f]
+    return { ok: true }
+  } else if (event === 'friends:remove') {
+    mockFriends.friends = mockFriends.friends.filter(x => x.pid !== payload.pid)
+    mockFriends.outgoing = mockFriends.outgoing.filter(x => x.pid !== payload.pid)
+    return { ok: true }
+  } else if (event === 'friends:add') {
+    mockFriends.outgoing = [...mockFriends.outgoing, { pid: payload.pid as number, name: `Jogador #${payload.pid}`, online: false }]
+    return { ok: true, message: `Pedido de amizade enviado a Jogador #${payload.pid}.` }
+  } else if (event === 'friends:block') {
+    const f = [...mockFriends.friends, ...mockFriends.incoming].find(x => x.pid === payload.pid)!
+    mockFriends.friends = mockFriends.friends.filter(x => x !== f)
+    mockFriends.incoming = mockFriends.incoming.filter(x => x !== f)
+    mockFriends.blocked = [{ pid: f.pid, name: f.name }, ...mockFriends.blocked]
+    return { ok: true, message: `${f.name} foi bloqueado.` }
+  } else if (event === 'friends:unblock') {
+    mockFriends.blocked = mockFriends.blocked.filter(x => x.pid !== payload.pid)
+    return { ok: true }
+  } else if (event === 'report') {
+    return { ok: true, message: 'Report enviado. Obrigado!' }
+  }
+  if (event === 'mm:start') {
+    emitNui('party:update', { ...data.party, queue: { mode: payload.mode, elapsed: 0 } })
+    emitNui('mm:counts', { [payload.mode as string]: 3 })
+    setTimeout(() => {
+      emitNui('party:update', data.party)
+      emitNui('match:update', mockMatch)
+      setTimeout(() => {
+        mockMatch = { ...mockMatch, phase: 'veto', timeLeft: 20 }
+        emitNui('match:update', mockMatch)
+      }, 4000)
+    }, 3000)
+  } else if (event === 'mm:cancel') {
+    emitNui('party:update', data.party)
+  } else if (event === 'match:ban') {
+    const maps = mockMatch.maps.map(m => (m.id === payload.map ? { ...m, bannedBy: mockMatch.myTeam } : m))
+    mockMatch = { ...mockMatch, maps, turn: 'defenders', timeLeft: 20 }
+    emitNui('match:update', mockMatch)
+    setTimeout(() => {
+      const rest = mockMatch.maps.filter(m => !m.bannedBy)
+      const maps2 = mockMatch.maps.map(m => (m.id === rest[0].id ? { ...m, bannedBy: 'defenders' as const } : m))
+      mockMatch = { ...mockMatch, maps: maps2, phase: 'ready', turn: undefined, map: rest[1].id, timeLeft: 6 }
+      emitNui('match:update', mockMatch)
+      setTimeout(startMockGame, 6000)
+    }, 2500)
+  } else if (event === 'ranking:get') {
+    const names = ['Nyx', 'Vortex', 'Kaze', 'Sara', 'Duarte', 'Miguel', 'Rafa', 'Inês', 'Leo', 'Bruno', 'Marta', 'Zé', 'Hugo', 'Rita']
+    const top = names.map((name, i) => {
+      const mmr = 2950 - i * 140
+      const tier = mmr >= 2800 ? ['master', 'Mestre', '#d05cff'] : mmr >= 2400 ? ['emerald', 'Esmeralda', '#34d17d'] : mmr >= 2000 ? ['diamond', 'Diamante', '#7d8cff'] : ['platinum', 'Platina', '#46c1c4']
+      return { position: i + 1, name, mmr, wins: 60 - i * 3, losses: 20 + i, rank: rank(tier[0], tier[1], tier[2], mmr, 1 + (i % 3), 0.5) }
+    })
+    return { ok: true, top, me: { ...top[0], position: 87, name: 'Tomás', mmr: data.profile.mmr, self: true }, profile: data.profile, season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 } } as Result
+  } else if (event === 'loadout:get') {
+    return { ok: true, weapons: mockLoadout, maxLevel: 10 } as Result
+  } else if (event === 'loadout:attach') {
+    const w = mockLoadout.find(x => x.id === payload.weapon)!
+    w.equipped = { ...w.equipped }
+    if (payload.attachment) w.equipped[payload.slot as string] = payload.attachment as string
+    else delete w.equipped[payload.slot as string]
+    return { ok: true, equipped: w.equipped } as Result
+  } else if (event === 'wardrobe:get') {
+    const extra = [skin('assaultsmg', 'Assault SMG', 'rally', 'Rally Sport', 'Incomum', '#58d878', 2000), skin('assaultsmg', 'Assault SMG', 'sunken', 'Sunken', 'Rara', '#5b9dff', 3500)]
+    const skins = [...mockShop.daily, ...mockShop.bundle.items, ...extra].filter((i, n, all) => all.findIndex(x => x.id === i.id) === n)
+    return { ok: true, skins, equipped: mockEquipped } as Result
+  } else if (event === 'wardrobe:equip') {
+    if (payload.item) mockEquipped[payload.weapon as string] = payload.item as string
+    else delete mockEquipped[payload.weapon as string]
+    return { ok: true, message: payload.item ? 'Pintura equipada.' : 'Pintura removida.', equipped: { ...mockEquipped } } as Result
+  } else if (event === 'wardrobe:preview') {
+    const limits: Record<string, [number, number]> = {}
+    for (const s of data.wardrobe) for (const f of s.fields) limits[f.key] = f.kind === 'prop' ? [-1, 20] : f.names ? [0, 1] : f.step ? [0, 100] : [0, 30]
+    return { ok: true, skin: payload.skin, limits } as Result
+  } else if (event === 'wardrobe:saveSkin') {
+    return { ok: true, message: 'Personagem guardado.' } as Result
+  } else if (event === 'shop:get') {
+    return mockShop as Result
+  } else if (event === 'shop:buy') {
+    const all = [...mockShop.daily, ...mockShop.bundle.items]
+    const bought = payload.bundle ? mockShop.bundle.items.filter(i => !i.owned) : all.filter(i => i.id === payload.item).slice(0, 1)
+    data.profile.coins -= payload.bundle ? mockShop.bundle.price : bought[0].price
+    for (const item of bought) for (const i of all) if (i.id === item.id) i.owned = true
+    const missing = mockShop.bundle.items.filter(i => !i.owned).reduce((s, i) => s + i.price, 0)
+    mockShop.bundle.fullPrice = missing
+    mockShop.bundle.price = Math.floor((missing * (1 - mockShop.bundle.discount)) / 50) * 50
+    return { ok: true, message: 'Compra concluída.', coins: data.profile.coins } as Result
+  } else if (event === 'settings:save') {
+    return { ok: true, settings: payload } as Result
+  } else if (event === 'game:buy' && payload.item) {
+    const it = mockGame.items.find(i => i.id === payload.item)!
+    if (it.count >= it.max) return { ok: false, error: `Já tens o máximo de ${it.label.toLowerCase()}.` }
+    if (it.price > mockGame.economy.money) return { ok: false, error: 'Não tens dinheiro suficiente.' }
+    mockGame = {
+      ...mockGame,
+      economy: { ...mockGame.economy, money: mockGame.economy.money - it.price },
+      items: mockGame.items.map(i => (i === it ? { ...i, count: i.count + 1, sellable: i.sellable + 1 } : i)),
+    }
+    emitNui('game:state', mockGame)
+  } else if (event === 'game:sell' && payload.item) {
+    const it = mockGame.items.find(i => i.id === payload.item)!
+    mockGame = { ...mockGame, economy: { ...mockGame.economy, money: mockGame.economy.money + it.price },
+      items: mockGame.items.map(i => (i === it ? { ...i, count: i.count - 1, sellable: i.sellable - 1 } : i)) }
+    emitNui('game:state', mockGame)
+  } else if (event === 'game:sell') {
+    const eco = mockGame.economy
+    const w = eco.catalog.find(c => c.id === payload.weapon)!
+    mockGame = { ...mockGame, economy: { ...eco, money: eco.money + w.price, [w.category]: w.category === 'pistol' ? 'pistol' : undefined, sellable: { ...eco.sellable, [w.category]: false } } }
+    emitNui('game:state', mockGame)
+  } else if (event === 'game:buy') {
+    const eco = mockGame.economy
+    const w = eco.catalog.find(c => c.id === payload.weapon)!
+    if (w.price > eco.money) return { ok: false, error: 'Não tens dinheiro suficiente.' }
+    mockGame = { ...mockGame, economy: { ...eco, money: eco.money - w.price, [w.category]: w.id, sellable: { ...eco.sellable, [w.category]: w.price > 0 } } }
+    emitNui('game:state', mockGame)
+  }
+  return { ok: true }
+}
+
+let mockGame: GameState
+
+/** Partida simulada: ronda 3 (fase de compra, B abre o menu) → combate com kills → resultado no lobby. */
+function startMockGame() {
+  const player = (id: number, name: string, k: number) => ({ id, name, alive: true, kills: k, deaths: 1, assists: 0, money: 1900 + k * 400 })
+  mockGame = {
+    mode: '5v5', map: 'Pedreira', round: 3, roundsToWin: 10, phase: 'buy', timeLeft: 6, deadline: 0,
+    score: { attackers: 1, defenders: 1 }, myTeam: 'attackers',
+    teams: {
+      attackers: [player(1, 'Tomás', 3), player(12, 'Rafa', 2), player(15, 'Inês', 1), player(4, 'Kaze', 0), player(20, 'Leo', 1)],
+      defenders: ['Nyx', 'Vortex', 'Duarte', 'Sara', 'Miguel'].map((n, i) => player(30 + i, n, i % 3)),
+    },
+    economy: {
+      money: 3100, nextMin: 5000, pistol: 'pistol', canBuy: true, sellable: { primary: false, pistol: false },
+      catalog: ([
+        ['pistol', 'Pistola', 'pistol', 0], ['pistol50', 'Pistola .50', 'pistol', 700], ['combatpdw', 'Combat PDW', 'primary', 1600],
+        ['assaultsmg', 'Assault SMG', 'primary', 1900], ['bullpuprifle', 'Bullpup Rifle', 'primary', 2500],
+        ['specialcarbine', 'Carabina Especial', 'primary', 2900], ['bullpuprifle_mk2', 'Bullpup Rifle MK2', 'primary', 3100],
+        ['specialcarbine_mk2', 'Carabina Especial MK2', 'primary', 3300],
+      ] as const).map(([id, label, category, price]) => ({ id, label, category, price })),
+    },
+    items: [
+      { id: 'adrenaline', label: 'Adrenalina', key: '3', count: 0, price: 200, max: 2, sellable: 0 },
+      { id: 'vest', label: 'Colete', key: '4', count: 0, price: 1000, max: 1, sellable: 0 },
+      { id: 'medkit', label: 'Medkit', key: '5', count: 0, price: 400, max: 1, sellable: 0 },
+    ],
+  }
+  emitNui('match:ended')
+  emitNui('lobby:close')
+  emitNui('game:state', mockGame)
+
+  setTimeout(() => {
+    const defenders = mockGame.teams.defenders.map((p, i) => (i < 2 ? { ...p, alive: false } : p))
+    emitNui('game:buy', false)
+    mockGame = { ...mockGame, phase: 'live', timeLeft: 120, teams: { ...mockGame.teams, defenders }, economy: { ...mockGame.economy, canBuy: false } }
+    emitNui('game:state', mockGame)
+    emitNui('game:kill', { killer: 'Tomás', killerSide: 'attackers', victim: 'Nyx', victimSide: 'defenders', weapon: 'Carabina Especial', headshot: true, mine: true })
+    emitNui('game:kill', { victim: 'Kaze', victimSide: 'defenders' })
+    emitNui('game:kill', { killer: 'Rafa', killerSide: 'attackers', victim: 'Vortex', victimSide: 'defenders', weapon: 'Combat PDW' })
+    emitNui('game:zone', true)
+    emitNui('game:hit', true)
+    emitNui('game:slot', mockGame.economy.primary ? 'primary' : 'pistol')
+    emitNui('game:vitals', { hp: 74, armour: 50, clip: 23, reserve: 90 })
+  }, 20000)
+
+  setTimeout(() => {
+    emitNui('game:zone', false)
+    emitNui('game:end')
+    emitNui('lobby:open', data)
+    emitNui('game:result', {
+      won: true, winner: 'attackers', myTeam: 'attackers', score: { attackers: 10, defenders: 7 }, map: 'Pedreira', mode: '5v5',
+      mmrBefore: 1340, mmrAfter: 1365, rank: rank('gold', 'Ouro', '#e6b84a', 1365, 2, 0.5),
+      teams: { attackers: mockGame.teams.attackers.map((p, i) => ({ ...p, mvp: i === 0 })), defenders: mockGame.teams.defenders },
+    })
+  }, 28000)
+}
+
+// Pré-visualização: TAB mostra a tabela durante a partida simulada.
+window.addEventListener('keydown', e => { if (e.key === 'Tab' && mockGame) { e.preventDefault(); emitNui('game:scoreboard', true) } })
+// B abre o menu de compra (no FiveM é o client que abre; a NUI fecha-o com B/Esc via game:buyClose).
+let mockBuy = false
+window.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'b' || !mockGame?.economy.canBuy || mockBuy) return
+  mockBuy = true
+  setTimeout(() => emitNui('game:buy', true))
+})
+export const mockBuyClosed = () => { mockBuy = false; emitNui('game:buy', false) }
+window.addEventListener('keyup', e => { if (e.key === 'Tab') emitNui('game:scoreboard', false) })
+// 1 / 2 trocam a arma na mão (no FiveM é o client que envia game:slot).
+window.addEventListener('keydown', e => {
+  if (!mockGame || mockGame.phase !== 'live') return
+  if (e.key === '1' && mockGame.economy.primary) emitNui('game:slot', 'primary')
+  if (e.key === '2') emitNui('game:slot', 'pistol')
+})
+
+let mockMatch: Match
+
+export function loadMock() {
+  data = {
+    wardrobe: [
+      { id: 'base', label: 'Base', fields: [
+        { key: 'sex', label: 'Sexo', kind: 'range', names: ['Masculino', 'Feminino'] },
+        { key: 'dad', label: 'Pai', kind: 'range' }, { key: 'mom', label: 'Mãe', kind: 'range' },
+        { key: 'skin_md_weight', label: 'Tom de pele', kind: 'range', step: 10 },
+      ] },
+      { id: 'hair', label: 'Cabelo', fields: [
+        { key: 'hair_1', label: 'Cabelo', kind: 'drawable', texture: 'hair_2' }, { key: 'hair_color_1', label: 'Cor', kind: 'hairColor' },
+      ] },
+      { id: 'clothes', label: 'Roupa', fields: [
+        { key: 'torso_1', label: 'Casaco', kind: 'drawable', texture: 'torso_2' }, { key: 'torso_2', label: 'Cor do casaco', kind: 'texture' },
+        { key: 'pants_1', label: 'Calças', kind: 'drawable', texture: 'pants_2' },
+      ] },
+      { id: 'props', label: 'Acessórios', fields: [{ key: 'helmet_1', label: 'Chapéu', kind: 'prop', texture: 'helmet_2' }] },
+    ],
+    weapons: [
+      { id: 'pistol50', label: 'Pistola .50' }, { id: 'combatpdw', label: 'Combat PDW' }, { id: 'assaultsmg', label: 'Assault SMG' },
+      { id: 'specialcarbine', label: 'Carabina Especial' }, { id: 'specialcarbine_mk2', label: 'Carabina Especial MK2' },
+      { id: 'bullpuprifle', label: 'Bullpup Rifle' }, { id: 'bullpuprifle_mk2', label: 'Bullpup Rifle MK2' },
+    ],
+    settings: { hitmarker: true, killSound: true, killSoundId: 'perfect', language: 'pt', weather: 'EXTRASUNNY', hour: 12, friendRequests: true },
+    hours: [{ id: 6, label: 'Amanhecer' }, { id: 9, label: 'Manhã' }, { id: 12, label: 'Meio-dia' }, { id: 16, label: 'Tarde' }, { id: 19, label: 'Pôr do sol' }, { id: 22, label: 'Noite' }, { id: 2, label: 'Madrugada' }],
+    weathers: [{ id: 'EXTRASUNNY', label: 'Sol' }, { id: 'CLEAR', label: 'Limpo' }, { id: 'CLOUDS', label: 'Nublado' }, { id: 'RAIN', label: 'Chuva' }, { id: 'FOGGY', label: 'Nevoeiro' }],
+    languages: [{ id: 'pt', label: 'Português' }, { id: 'en', label: 'English' }],
+    reportReasons: [{ id: 'cheating', label: 'Batota' }, { id: 'toxic', label: 'Comportamento tóxico' }, { id: 'griefing', label: 'Antijogo / sabotagem' }, { id: 'name', label: 'Nome ofensivo' }, { id: 'other', label: 'Outro' }],
+    // No jogo vem de shared/lang.lua; aqui só alguns exemplos.
+    lang: { en: { Ouro: 'Gold', Prata: 'Silver', Platina: 'Platinum', Perfeito: 'Perfect', 'Duelo direto. Sem equipa, sem desculpas — só a tua mira.': 'Straight duel. No team, no excuses — just your aim.' } },
+    killSounds: [
+      { id: 'perfect', label: 'Perfeito' }, { id: 'beep', label: 'Bip' }, { id: 'success', label: 'Sucesso' },
+      { id: 'bell', label: 'Sino' }, { id: 'mission', label: 'Missão' },
+    ],
+    selfId: 1,
+    profile: {
+      id: 1,
+      name: 'Jogador #1',
+      needsName: true,
+      coins: 2450,
+      mmr: 1340,
+      rank: rank('gold', 'Ouro', '#e6b84a', 1340, 2, 0.4),
+      stats: { wins: 48, losses: 31, kills: 812, deaths: 604, assists: 210, matches: 79, bestStreak: 7, peakMmr: 1410, winRate: 60.8, kd: 1.34 },
+    },
+    party: {
+      id: 1,
+      leader: 1,
+      maxSize: 5,
+      members: [
+        { id: 1, pid: 1, name: 'Tomás', status: 'available', isLeader: true, rank: rank('gold', 'Ouro', '#e6b84a', 1340, 2, 0.4) },
+        { id: 12, pid: 2, name: 'Rafa', status: 'available', isLeader: false, voice: true, rank: rank('platinum', 'Platina', '#46c1c4', 1720, 1, 0.2) },
+        { id: 15, pid: 9, name: 'Inês', status: 'available', isLeader: false, rank: rank('silver', 'Prata', '#b4bec8', 1010, 3, 0.7) },
+      ],
+    },
+    modes: [
+      { id: '1v1', label: '1v1', teamSize: 1, description: 'Duelo direto. Sem equipa, sem desculpas — só a tua mira.' },
+      { id: '2v2', label: '2v2', teamSize: 2, description: 'Dupla contra dupla. Comunicação e trocas rápidas decidem cada ronda.' },
+      { id: '5v5', label: '5v5', teamSize: 5, description: 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 10 rondas vence.' },
+    ],
+    ranks: [
+      { id: 'bronze', name: 'Bronze', color: '#b8784a', min: 0, max: 799 },
+      { id: 'silver', name: 'Prata', color: '#b4bec8', min: 800, max: 1199 },
+      { id: 'gold', name: 'Ouro', color: '#e6b84a', min: 1200, max: 1599 },
+      { id: 'platinum', name: 'Platina', color: '#46c1c4', min: 1600, max: 1999 },
+      { id: 'diamond', name: 'Diamante', color: '#7d8cff', min: 2000, max: 2399 },
+      { id: 'emerald', name: 'Esmeralda', color: '#34d17d', min: 2400, max: 2799 },
+      { id: 'master', name: 'Mestre', color: '#d05cff', min: 2800 },
+    ],
+  }
+
+  const members = data.party.members.map(m => ({ id: m.id, name: m.name, rank: m.rank }))
+  mockMatch = {
+    id: 1, mode: '5v5', phase: 'draw', myTeam: 'attackers', turn: 'attackers', firstBan: 'attackers', timeLeft: 4, deadline: 0,
+    maps: [
+      { id: 'docks', label: 'Porto', color: '#2f6f9f', description: 'Contentores e gruas no porto de Los Santos. Linhas longas e flancos apertados.' },
+      { id: 'refinery', label: 'Refinaria', color: '#b5652b', description: 'Tubagens, tanques e passadiços em vários níveis.' },
+      { id: 'quarry', label: 'Pedreira', color: '#8a7356', description: 'Terreno irregular com cobertura natural e terraços.' },
+    ],
+    teams: {
+      attackers: [...members, { id: 4, name: 'Kaze', rank: members[0].rank }, { id: 20, name: 'Leo', rank: members[2].rank }],
+      defenders: ['Nyx', 'Vortex', 'Duarte', 'Sara', 'Miguel'].map((name, i) => ({ id: 30 + i, name, rank: members[i % 3].rank })),
+    },
+  }
+
+  document.body.classList.add('browser-preview')
+  emitNui('lobby:open', data)
+  emitNui('lobby:nameplates', [{ id: 1, x: 0.5, y: 0.3 }, { id: 12, x: 0.4, y: 0.33 }, { id: 15, x: 0.6, y: 0.33 }])
+  setTimeout(() => emitNui('party:invited', { partyId: 99, from: { id: 4, pid: 18, name: 'Kaze' }, expiresIn: 60 }), 1200)
+}

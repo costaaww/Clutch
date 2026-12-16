@@ -1,0 +1,246 @@
+-- Skins de armas: desenha o modelo da skin por cima da arma normal (adaptado do pack Skinforge).
+-- Dano, munições e recuo não mudam: só o aspeto. Cada jogador escolhe no Vestuário; o servidor partilha
+-- a escolha no state bag 'pvpSkins' ({ [id da arma] = modelo }) e todos os clients desenham as skins próximas.
+WeaponSkins = { rigs = {}, duis = {} }
+local WS = WeaponSkins
+local resource = GetCurrentResourceName()
+
+local RANGE = 35.0        -- metros: skins de outros jogadores só aparecem até aqui
+local MAX_ANIMATED = 4    -- temas com textura animada ao mesmo tempo
+
+local weaponByHash = {}
+for _, w in ipairs(Weapons.List) do weaponByHash[w.hashKey] = w.id end
+
+local function loadModel(hash)
+    if not IsModelInCdimage(hash) then return false end
+    RequestModel(hash)
+    local untilT = GetGameTimer() + 4000
+    while not HasModelLoaded(hash) do
+        if GetGameTimer() > untilT then return false end
+        Wait(0)
+    end
+    return true
+end
+
+-- Texturas animadas: um vídeo por tema (web/public/skins/fx), partilhado por todas as armas desse tema.
+local function startGlow(theme)
+    local set = WS.duis[theme]
+    if set then set.seen = GetGameTimer() return end
+    set = { seen = GetGameTimer(), list = {} }
+    WS.duis[theme] = set
+    for _, part in ipairs(SkinThemes[theme].anim) do
+        local dui = CreateDui(('nui://%s/web/dist/skins/fx.html?f=%s_%s'):format(resource, theme, part), 256, 256)
+        local tries = 0
+        while not IsDuiAvailable(dui) and tries < 100 do Wait(50) tries = tries + 1 end
+        local txd = ('pvp_%s_%s_%d'):format(theme, part, GetGameTimer())
+        CreateRuntimeTextureFromDuiHandle(CreateRuntimeTxd(txd), 'fx', GetDuiHandle(dui))
+        Wait(350) -- espera pelo primeiro frame do vídeo para a arma não piscar a preto
+        AddReplaceTexture('vgt_' .. theme, ('vgt_%s_%s'):format(theme, part), txd, 'fx')
+        set.list[#set.list + 1] = { dui = dui, tex = ('vgt_%s_%s'):format(theme, part) }
+    end
+    set.ready = true
+end
+
+local function stopGlow(theme)
+    local set = WS.duis[theme]
+    if not set or not set.ready then return end
+    for _, d in ipairs(set.list) do
+        RemoveReplaceTexture('vgt_' .. theme, d.tex)
+        DestroyDui(d.dui)
+    end
+    WS.duis[theme] = nil
+end
+
+--- Cria a skin (corpo, peças que rodam e fumo) junto a coords. Devolve nil se o modelo não carregar.
+--- far = true no clone da Loja/Vestuário, que fica longe do jogador: sem isso o jogo não desenha a skin
+--- (a distância de visualização dos modelos do pack é curta).
+local function build(model, coords, far)
+    local s = Shop.SkinData[model]
+    if not s then return end
+    if not loadModel(joaat(model)) then
+        print(('^3[pvp] skin %s não carregou (o modelo não está no jogo: faz refresh, restart pvp e volta a entrar)^7'):format(model))
+        return
+    end
+    local o = { skin = s, theme = s.t, spins = {} }
+    local function spawn(name)
+        local e = CreateObjectNoOffset(joaat(name), coords.x, coords.y, coords.z, false, false, false)
+        SetEntityCollision(e, false, false)
+        SetEntityAsMissionEntity(e, true, true)
+        SetModelAsNoLongerNeeded(joaat(name))
+        if far then SetEntityLodDist(e, 10000) end
+        return e
+    end
+    o.body = spawn(model)
+    for _, p in ipairs(s.sp) do
+        if loadModel(joaat('w_vg_p_' .. p.p)) then
+            o.spins[#o.spins + 1] = { ent = spawn('w_vg_p_' .. p.p), at = p.at, ax = p.ax, w = p.w }
+        end
+    end
+    return o
+end
+
+local function destroy(o)
+    if not o then return end
+    for _, p in ipairs(o.spins) do if DoesEntityExist(p.ent) then DeleteEntity(p.ent) end end
+    if DoesEntityExist(o.body) then DeleteEntity(o.body) end
+end
+
+local function animate(o)
+    local t = GetGameTimer() / 1000.0
+    for _, p in ipairs(o.spins) do
+        local a = (t * p.w) % 360.0
+        AttachEntityToEntity(p.ent, o.body, -1, p.at.x, p.at.y, p.at.z,
+            p.ax == 'x' and a or 0.0, p.ax == 'y' and a or 0.0, p.ax == 'z' and a or 0.0, false, false, false, false, 2, true)
+    end
+    local l = SkinThemes[o.theme].light
+    if l then
+        local c = GetOffsetFromEntityInWorldCoords(o.body, 0.10, 0.0, 0.09)
+        DrawLightWithRange(c.x, c.y, c.z, l[1], l[2], l[3], 1.0, 1.4 + 0.5 * math.sin(t * 3.0))
+    end
+end
+
+-- A arma fica transparente (alpha 0) em vez de invisível: SetEntityVisible escondia também a skin presa a ela
+-- (a arma ficava invisível sem skin, na mão e no clone da Loja). É o HideMode 'alpha' do pack Skinforge.
+local function hide(gun, on)
+    if not DoesEntityExist(gun) then return end
+    if on then SetEntityAlpha(gun, 0, false) else ResetEntityAlpha(gun) end
+end
+
+-- Todas as armas do GTA têm a pega no osso Gun_GripR: a skin alinha-se por aí (valores do pack).
+local function attach(o, gun)
+    local bone = GetEntityBoneIndexByName(gun, 'Gun_GripR')
+    local g = vec3(0.0, 0.0, 0.0)
+    if bone ~= -1 then
+        local w = GetWorldPositionOfEntityBone(gun, bone)
+        g = GetOffsetFromEntityGivenWorldCoords(gun, w.x, w.y, w.z)
+    end
+    AttachEntityToEntity(o.body, gun, -1, g.x + 0.100, g.y + (o.skin.kind == 'p' and 0.016 or 0.023), g.z + 0.057,
+        0.0, 0.0, 0.0, false, false, false, false, 2, true)
+end
+
+local function drop(ped)
+    local r = WS.rigs[ped]
+    if not r then return end
+    WS.rigs[ped] = nil
+    hide(r.gun, false)
+    destroy(r.obj)
+end
+
+--- Pré-visualização na Loja e no Vestuário: põe a skin (modelo) no objeto da arma, ou tira-a (model = nil).
+function WS.Preview(obj, model)
+    local p = WS.preview
+    if p and p.gun == obj and p.model == model then return end
+    WS.preview = nil
+    if p then hide(p.gun, false) destroy(p.obj) end
+    if not model or not obj or not DoesEntityExist(obj) then return end
+    local token = {}
+    WS.previewToken = token
+    local o = build(model, GetEntityCoords(obj), true)
+    if WS.previewToken ~= token or not DoesEntityExist(obj) then return destroy(o) end -- entretanto mudou
+    if not o then return end
+    attach(o, obj)
+    hide(obj, true)
+    WS.preview = { gun = obj, model = model, obj = o, theme = o.theme }
+end
+
+WS.why = {} -- [ped] = último motivo do ciclo (para o /pvp_skin)
+
+local function tick()
+    do
+        local me, live, themes, count, near = GetEntityCoords(PlayerPedId()), {}, {}, 0, {}
+        if WS.preview then themes[WS.preview.theme] = true count = 1 end
+        for _, ply in ipairs(GetActivePlayers()) do
+            local ped = GetPlayerPed(ply)
+            if DoesEntityExist(ped) then
+                local d = #(GetEntityCoords(ped) - me)
+                if d < RANGE then near[#near + 1] = { ply = ply, ped = ped, d = d } end
+            end
+        end
+        table.sort(near, function(a, b) return a.d < b.d end)
+        for _, n in ipairs(near) do
+            local weaponId = weaponByHash[GetSelectedPedWeapon(n.ped) & 0xFFFFFFFF]
+            local skins = weaponId and Player(GetPlayerServerId(n.ply)).state.pvpSkins
+            local model = type(skins) == 'table' and skins[weaponId]
+            local gun = model and Shop.SkinData[model] and GetCurrentPedWeaponEntityIndex(n.ped) or 0
+            WS.why[n.ped] = not model and 'sem skin para a arma na mão' or gun == 0 and 'sem objeto da arma na mão'
+                or not IsEntityVisible(n.ped) and 'jogador invisível' or 'ok'
+            if gun ~= 0 and DoesEntityExist(gun) and IsEntityVisible(n.ped) then
+                live[n.ped] = true
+                local theme = Shop.SkinData[model].t
+                if not themes[theme] and count < MAX_ANIMATED then themes[theme] = true count = count + 1 end
+                local r = WS.rigs[n.ped]
+                if r and (r.gun ~= gun or r.model ~= model) then drop(n.ped) r = nil end
+                if not r then
+                    local obj = build(model, GetEntityCoords(n.ped))
+                    -- carregar pode demorar: confirma que a mesma arma continua na mão
+                    if obj and DoesEntityExist(gun) and GetCurrentPedWeaponEntityIndex(n.ped) == gun then
+                        WS.rigs[n.ped] = { gun = gun, model = model, obj = obj }
+                        attach(obj, gun)
+                        hide(gun, true)
+                        WS.why[n.ped] = 'criada'
+                    else
+                        WS.why[n.ped] = not obj and 'o modelo não criou' or ('a arma mudou durante o carregamento (%s → %s)'):format(gun, GetCurrentPedWeaponEntityIndex(n.ped))
+                        destroy(obj)
+                    end
+                end
+            end
+        end
+        for ped in pairs(WS.rigs) do if not live[ped] then drop(ped) end end
+        for theme in pairs(themes) do
+            if #SkinThemes[theme].anim > 0 then CreateThread(function() startGlow(theme) end) end
+        end
+        for theme, set in pairs(WS.duis) do
+            if not themes[theme] and GetGameTimer() - set.seen > 8000 then stopGlow(theme) end
+        end
+    end
+end
+
+CreateThread(function()
+    while true do
+        local ok, err = pcall(tick) -- um erro não pode parar o ciclo (a arma ficava escondida sem skin)
+        if not ok then print('^1[pvp] skins: ' .. tostring(err) .. '^7') end
+        Wait(250)
+    end
+end)
+
+CreateThread(function()
+    while true do
+        local busy = false
+        for _, r in pairs(WS.rigs) do
+            if DoesEntityExist(r.gun) and DoesEntityExist(r.obj.body) then
+                busy = true
+                hide(r.gun, true) -- o jogo volta a mostrar a arma em algumas ações
+                animate(r.obj)
+            end
+        end
+        local p = WS.preview
+        if p and DoesEntityExist(p.obj.body) then busy = true animate(p.obj) end
+        Wait(busy and 0 or 200)
+    end
+end)
+
+-- -- Diagnóstico (F8): /pvp_skin com a arma na mão mostra se a skin carregou e onde está.
+-- RegisterCommand('pvp_skin', function()
+--     local ped = PlayerPedId()
+--     local weaponId = weaponByHash[GetSelectedPedWeapon(ped) & 0xFFFFFFFF]
+--     local skins = Player(GetPlayerServerId(PlayerId())).state.pvpSkins
+--     local model = weaponId and type(skins) == 'table' and skins[weaponId]
+--     print(('[pvp_skin] arma=%s skins=%s'):format(tostring(weaponId), json.encode(skins or {})))
+--     if not model then return print('[pvp_skin] sem skin equipada para esta arma') end
+--     local s = Shop.SkinData[model]
+--     print(('[pvp_skin] modelo=%s noJogo=%s carregado=%s texturas(vgt_%s)=%s'):format(model,
+--         tostring(IsModelInCdimage(joaat(model))), tostring(HasModelLoaded(joaat(model))), s and s.t, tostring(s and HasStreamedTextureDictLoaded('vgt_' .. s.t))))
+--     local r = WS.rigs[ped]
+--     print(('[pvp_skin] ciclo: %s | arma na mão=%s visível=%s'):format(tostring(WS.why[ped]), GetCurrentPedWeaponEntityIndex(ped), tostring(IsEntityVisible(GetCurrentPedWeaponEntityIndex(ped)))))
+--     if not r then return print('[pvp_skin] a skin não foi criada') end
+--     local body = r.obj.body
+--     print(('[pvp_skin] skin existe=%s visível=%s alpha=%s distância à arma=%.2f m'):format(tostring(DoesEntityExist(body)),
+--         tostring(IsEntityVisible(body)), tostring(GetEntityAlpha(body)), #(GetEntityCoords(body) - GetEntityCoords(r.gun))))
+-- end, false)
+
+AddEventHandler('onResourceStop', function(name)
+    if name ~= resource then return end
+    for ped in pairs(WS.rigs) do drop(ped) end
+    WS.Preview(nil, nil)
+    for theme in pairs(WS.duis) do stopGlow(theme) end
+end)

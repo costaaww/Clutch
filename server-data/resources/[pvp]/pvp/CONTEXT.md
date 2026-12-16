@@ -1,0 +1,785 @@
+# Clutch PVP — contexto completo do servidor (para IA)
+
+Este documento descreve tudo o que é preciso saber sobre o servidor **Clutch PVP** para trabalhar no código sem o ler todo primeiro. Está escrito a partir do código real (dezembro de 2026). Quando houver dúvida entre este texto e o código, **o código manda**.
+
+---
+
+## 1. O que é
+
+**Clutch PVP** é um servidor **FiveM (GTA V)** de PvP competitivo, inspirado em **Valorant**, **CS2** e **Fortnite**:
+
+- Lobby 3D com o grupo, separadores e loja ao estilo Valorant/Fortnite.
+- Partidas por rondas (atacantes contra defensores) com fase de compra, economia, troca de lados ao intervalo e prolongamento.
+- Matchmaking por MMR, ranks com divisões e temporadas.
+- Cosméticos: skins de armas (modelos 3D com efeitos), editor de personagem, loja diária, pacotes mensais e passe de batalha.
+- Social: grupos de até 5, convites, lista de amigos, bloqueios, chat e voz de grupo, reports para o Discord.
+
+Não há roleplay, economia "real" do ESX, veículos nem mundo aberto. O jogador entra, vai direto para o lobby e só sai do lobby para jogar partidas.
+
+O dono do projeto escreve em **português europeu**. As respostas, comentários de código e textos do jogo são em **pt-PT**, com tradução para inglês.
+
+---
+
+## 2. Regras do projeto (obrigatórias)
+
+Estas regras foram pedidas pelo dono e valem para qualquer alteração:
+
+1. **Um único resource: `pvp`.** Nada de resources ou scripts independentes novos. Tudo vive em `server-data/resources/[pvp]/pvp/`.
+2. **O servidor é autoritário.** Todas as operações importantes são validadas no servidor. Nunca confiar só no client. A NUI só envia *intenções*; o servidor decide e responde.
+3. **O client nunca adiciona Coins.** Coins só mudam no servidor: compras, recompensas, comandos de admin, reembolsos e, no futuro, Tebex.
+4. **Não inventar exports nem funções de bibliotecas.** Verificar sempre que existem antes de usar (ESX, ox_lib, oxmysql, pma-voice, esx_skin). Os componentes de armas, por exemplo, foram confirmados em `es_extended/shared/config/weapons.lua`.
+5. **Não criar opções falsas.** Cada definição na NUI tem de ter efeito real no jogo.
+6. **Código completo e funcional.** Sem pseudocódigo.
+7. **Segurança:**
+   - `server.cfg` tem a `sv_licenseKey` em texto simples. Nunca a mostrar, copiar ou enviar. Ler só linhas específicas (`ensure`, `add_ace`, voz).
+   - O mesmo vale para `sv_tebexSecret`.
+   - O webhook do Discord vem do convar **`set pvp_reports_webhook "..."`**. Tem de ser `set`, não `setr`, para nunca chegar aos clients. Nunca o pôr no código, pedir ou imprimir.
+   - Nunca enviar o `identifier` do ESX para a NUI. A NUI só vê o **ID fixo (`pid`)** e o nome.
+   - Não pôr dados pessoais do dono (nome, email, identificadores) em pedidos externos.
+8. **Estilo de trabalho (modo "ponytail").** Fazer a alteração mais pequena que resolva o pedido por completo. Reutilizar o que já existe. Lógica nova não trivial deixa um `assert` de autoverificação. No fim de cada resposta, 1–2 linhas sobre o que ficou por fazer e os riscos.
+
+---
+
+## 3. Stack e dependências
+
+| Peça | Uso |
+|---|---|
+| **FiveM**, `fx_version 'cerulean'`, `lua54 'yes'` | Plataforma. Lua 5.4 (CfxLua): inteiros, `math.tointeger`, `//`, `&`, `>>`, `utf8`. |
+| **ESX Legacy** (`es_extended`) | Identidade do jogador (`xPlayer.identifier`), evento `esx:playerLoaded`, `ESX.GetExtendedPlayers()`. Não se usa o dinheiro nem os jobs do ESX. |
+| **esx_skin + skinchanger** | Aparência do personagem. O pvp grava com o export `exports.esx_skin:SaveSkin(src, skin, cb)` e lê `users.skin` diretamente. O editor do esx_skin **não** é usado (precisa de esx_identity/multicharacter, que não existem). |
+| **ox_lib** | `lib.callback.register` / `lib.callback.await` (toda a comunicação client↔servidor de pedidos), `lib.progressBar` (consumíveis), `lib.notify`. |
+| **oxmysql** | `MySQL.query/scalar/single/prepare/insert/update/transaction`, todas com `.await`. Também `MySQL.ready`. |
+| **pma-voice** | Voz de grupo: export de servidor `exports['pma-voice']:setPlayerCall(src, canal)`. O servidor verifica `GetResourceState('pma-voice') == 'started'`. |
+| **React 18 + TypeScript + Vite** | NUI em `web/`. `npm run build` corre `tsc && vite build` e gera `web/dist`. |
+| **MySQL 8 / MariaDB 10.5+** | Base de dados do ESX, com tabelas `pvp_*`. |
+
+Resources instalados:
+
+- `[core]`: esx_lib, esx_loadingscreen, esx_notify, esx_skin, es_extended, skinchanger.
+- `[standalone]`: oxmysql, ox_lib, pma-voice.
+- Removidos por não serem usados (guardados em `D:\pvp\backup\resources-removidos`): bob74_ipl, cfxlua-require, esx_context, esx_progressbar, esx_textui.
+- `[pvp]`: `pvp`.
+- `resources/skinforge` existe mas **não é iniciado**. Serve só de fonte de modelos e ícones das skins (ver §13).
+
+Ordem no `server.cfg`: `ensure chat`, `oxmysql`, `esx_lib`, `es_extended`, `[core]`, `[standalone]`, `pvp`. `sv_maxclients 48`. Convars de voz: `voice_useNativeAudio true`, `voice_useSendingRangeOnly true`, `voice_enableUi 0`, `voice_enableRadioAnim 1`. Os admins são `group.admin`, que tem `command allow`; os comandos do pvp são restritos e por isso só admins e consola os podem usar.
+
+---
+
+## 4. Estrutura de ficheiros
+
+```
+pvp/
+├─ fxmanifest.lua            ordem dos scripts, ui_page, stream, dependências
+├─ CONTEXT.md                este documento
+├─ sql/install.sql           estrutura completa da BD (as tabelas novas também são criadas por DB.Migrate)
+├─ shared/                   carregado no servidor E no client, por esta ordem:
+│  ├─ config.lua             Config.* — modos, matchmaking, veto, economia, jogo, itens, vestuário, definições,
+│  │                         desafios, passe, reports, amigos, grupo, lobby, textos (Config.Text)
+│  ├─ lang.lua               idiomas: Lang.List, Lang.en (dicionário "texto pt" → "texto en"), Lang.T
+│  ├─ ranks.lua              Ranks: MMR → rank/divisão, pontos de vitória/derrota
+│  ├─ utils.lua              Utils.Ratio, Utils.Truncate (UTF-8), Utils.Throttle (só servidor)
+│  ├─ maps.lua               Maps: lista de mapas (zona e spawns)
+│  ├─ weapons.lua            Weapons: armas das partidas, preços, categorias, pistola grátis, faca
+│  ├─ weaponskins.lua        SkinThemes e SkinGuns: dados das skins (modelos, efeitos, peças que rodam)
+│  ├─ loadout.lua            Loadout: níveis de arma, XP, acessórios por arma
+│  └─ shop.lua               Shop: catálogo de skins (preço por raridade), pacotes, skins exclusivas do passe
+├─ server/
+│  ├─ database.lua           DB.*: migrações e todas as consultas partilhadas
+│  ├─ main.lua               PVP.*: registo de jogadores, perfil, nome, ciclo de vida, arranque
+│  ├─ party.lua              Party.*: grupos, convites, expulsar, sair, promover, voz e chat de grupo
+│  ├─ matchmaker.lua         Matchmaker.Find: algoritmo puro de emparelhamento
+│  ├─ matchmaking.lua        Matchmaking.*: filas por modo, iniciar/cancelar procura
+│  ├─ matches.lua            Matches.*: partida criada, sorteio, banimento de mapas, passagem ao jogo
+│  ├─ game.lua               Game.*: rondas, economia, compras, mortes, validação de tiros, resultado
+│  ├─ ranking.lua            Ranking: classificação geral (top 100 em cache)
+│  ├─ settings.lua           Settings.Sanitize + gravar definições
+│  ├─ shop.lua               Coins.Add, loja diária, pacote do mês, compra, comandos de admin, reembolso das pinturas
+│  ├─ wardrobe.lua           skins de armas (ver/equipar), state bag pvpSkins, gravar aparência
+│  ├─ loadout.lua            XP de arma, acessórios, comando pvp_setweaponlevel
+│  ├─ reports.lua            Reports: webhook do Discord (reports e alertas anti-batota)
+│  ├─ seasons.lua            Seasons: temporada ativa, mudança de temporada, comando pvp_newseason
+│  ├─ progression.lua        Progression: desafios diários/semanais e passe de batalha
+│  └─ friends.lua            Friends: amigos, pedidos, bloqueios
+├─ client/
+│  ├─ appearance.lua         aplica skins do esx_skin a qualquer PED (os do lobby)
+│  ├─ lobby.lua              cena 3D do lobby: câmaras, PEDs do grupo, editor, clone da arma
+│  ├─ main.lua               PVP.SendUI / PVP.Forward / PVP.T, abrir/fechar lobby, notificações
+│  ├─ party.lua              eventos do grupo + reencaminhamento de grupo, amigos, passe, report, desafios
+│  ├─ matchmaking.lua        mm:start / mm:cancel / ranking:get + contadores
+│  ├─ matches.lua            fase de banimento
+│  ├─ game.lua               jogo no client: spawn, zona, morte, espectador, consumíveis, HUD, teclas
+│  ├─ settings.lua           gravar definições, pré-ouvir som de kill
+│  ├─ shop.lua               shop:get / shop:buy + saldo
+│  ├─ wardrobe.lua           editor de personagem, equipar skins, clone 3D da arma, loadout
+│  └─ weaponskins.lua        desenha as skins por cima das armas (adaptado do pack Skinforge)
+├─ stream/                   93 ficheiros: modelos .ydr das skins (w_vg_*), texturas vgt_*.ytd,
+│                            peças que rodam w_vg_p_*.ydr, skinforge.ytyp
+└─ web/                      NUI (React)
+   ├─ src/App.tsx            raiz: estado global, eventos NUI, separadores, modais
+   ├─ src/types.ts           tipos de todos os dados vindos do Lua
+   ├─ src/i18n.ts            t('texto pt') + dicionário en
+   ├─ src/mock.ts            dados falsos para desenvolver no browser
+   ├─ src/hooks/             useNui (fetchNui, useNuiEvent, isBrowser), useToasts, useNow
+   ├─ src/pages/             PlayPage, LoadoutPage, PassPage, WardrobePage, ShopPage, SettingsPage, RankingPage
+   ├─ src/components/        TopBar, FriendsPanel, InviteModal, InviteStack, PartyPanel, PartyChat,
+   │                         DailyChallenges, VetoScreen, GameHud, BuyMenu, ResultScreen, ReportModal,
+   │                         NamePrompt, Nameplates, RankBadge, WeaponStage, Toasts, Logo, Icons, Status
+   ├─ src/styles/global.css  todo o CSS
+   └─ public/                skins/icons (*.webp), skins/fx (vídeos dos efeitos), weapons/gta (ícones das armas)
+```
+
+Ordem do manifesto: `@ox_lib/init.lua`, `@es_extended/imports.lua`, depois os shared pela ordem acima. No servidor vem primeiro `@oxmysql/lib/MySQL.lua`, depois os ficheiros pela ordem da árvore. A ordem importa porque os módulos são globais (`PVP`, `Party`, `Game`, …) e alguns usam outros no carregamento (asserts).
+
+`ui_page 'web/dist/index.html'`. `files` inclui `web/dist/**/*` e `stream/skinforge.ytyp`. `data_file 'DLC_ITYP_REQUEST' 'stream/skinforge.ytyp'` regista os modelos das skins.
+
+---
+
+## 5. Identidade do jogador e ciclo de vida
+
+### IDs
+
+- **`identifier`** (ESX, ex.: `char1:...`): chave de todas as tabelas. **Nunca** vai para a NUI.
+- **`pid`** ("ID fixo"): número permanente por ordem de chegada (`pvp_players.pid`, AUTO_INCREMENT). É o ID que os jogadores veem, usam para adicionar amigos, convidar e reportar, e que os **comandos de staff** recebem. `PVP.SourceFromPid(pid)` converte-o no `source` de um jogador ligado.
+- **`source`** (id de servidor FiveM): muda a cada ligação. Usado internamente e nas payloads de grupo e partida (`id`).
+- **Nome:** escolhido uma única vez na primeira entrada (`pvp_players.nickname`, único, 3–16 caracteres `[A-Za-z0-9_]`). Até escolher, aparece como `Jogador #<pid>`. O nome do FiveM só fica gravado em `pvp_players.name` e nunca é mostrado. Sem nome não se pode procurar partida (`T.NameRequired`).
+
+### Carregamento (`server/main.lua`)
+
+1. `onResourceStart` → `DB.Migrate()` → `Seasons.Load()` → `PVP.dbReady = true` → carrega quem já está ligado. Isto permite `restart pvp` com jogadores dentro.
+2. `esx:playerLoaded` → `loadPlayer`:
+   - `DB.LoadPlayer` cria ou atualiza a conta, as stats e a linha de ranking da temporada.
+   - Constrói `PVP.Players[src]` com `identifier, pid, name, named, status, coins, mmr, peakMmr, wins, losses, bestStreak, kills, deaths, assists, matches, settings, inventory, equipped, skin, skinRev, weaponXp, attachments, weaponStats`.
+   - Garante uma aparência por defeito (`{ sex = 0 }`) através do esx_skin.
+   - Põe o jogador no routing bucket **`Config.Lobby.BucketOffset + src`** (1000 + src). Cada jogador fica sozinho no lobby e sem população.
+   - Partilha as skins equipadas (`PVP.ShareSkins`), cria o grupo de 1 (`Party.OnPlayerLoaded`) e envia `pvp:client:ready`.
+3. `playerDropped`, por esta ordem: `Matchmaking.OnPlayerDropped` → `Matches.OnPlayerDropped` → `Game.OnPlayerDropped` → `Party.OnPlayerDropped` → apaga `PVP.Players[src]` e os throttles.
+
+### Estado do jogador
+
+`PVP.Status`: `available` | `searching` | `in_match`. A maior parte das ações (convites, sair do grupo, editar personagem, procurar partida) exige `available`.
+
+### Client
+
+- `client/main.lua` abre o lobby sozinho depois do spawn do ESX (`pvp:client:ready`) e no fim de cada partida.
+- **O jogador não consegue fechar o lobby.** Só fecha quando a partida começa (`PVP.CloseLobby` em `pvp:game:start`).
+- O minimapa fica sempre escondido (`DisplayRadar(false)` em ciclo). O HUD é todo da NUI.
+
+---
+
+## 6. Comunicação client ↔ servidor ↔ NUI
+
+### Padrão de pedido (ações do jogador)
+
+```
+NUI  fetchNui('party:invite', { pid })            (web/src/hooks/useNui.ts)
+  → Lua client  PVP.Forward('party:invite', 'pvp:party:invite')
+      RegisterNUICallback → lib.callback.await(servidor) → PVP.Localize(res) → cb(res)
+  → Servidor  lib.callback.register('pvp:party:invite', function(src, data) ... return { ok, error?, message?, ... } end)
+```
+
+- Todas as respostas seguem `{ ok = true|false, error = 'texto pt', message = 'texto pt', ...dados }`.
+- `PVP.Localize` traduz `error` e `message` para o idioma do jogador (`Lang.T`).
+- Na NUI, `run(event, data)` (em `App.tsx`) chama `fetchNui` e mostra um toast vermelho com o erro ou verde com a mensagem.
+- No browser (`isBrowser`), `mockRun` e `loadMock` em `mock.ts` simulam o servidor.
+
+### Push do servidor
+
+- O servidor envia `TriggerClientEvent('pvp:...')` ao client.
+- O client reenvia à NUI com `PVP.SendUI(action, data)`, que é um `SendNUIMessage({ action, data })`.
+- A NUI recebe com `useNuiEvent(action, handler)`.
+
+### Regras práticas
+
+- Lua envia `{}` para arrays vazias, por isso a NUI usa `Array.isArray(x) ? x : []`.
+- Tempos chegam relativos (`timeLeft`, `elapsed`, `endsIn` em segundos) e a NUI converte-os para instantes absolutos.
+- `Utils.Throttle(src, key, ms)` limita a frequência em quase todos os callbacks (anti-spam). Devolve `T.TooFast`.
+- Validar sempre o tipo de `data` (`type(data) == 'table'`, `math.tointeger(tonumber(x))`, listas conhecidas).
+
+### Lista de callbacks do servidor (`lib.callback`)
+
+| Callback | Ficheiro | O que faz |
+|---|---|---|
+| `pvp:getLobbyData` | main | perfil, grupo, contadores, partida, definições, equipados |
+| `pvp:profile:setName` | main | escolher nome (uma vez) |
+| `pvp:party:invite/respond/kick/leave/promote/voice/chat` | party | grupo |
+| `pvp:mm:start`, `pvp:mm:cancel` | matchmaking | procura de partida |
+| `pvp:match:ban` | matches | banir mapa |
+| `pvp:game:buy`, `pvp:game:sell`, `pvp:game:use` | game | compra/venda na fase de compra, usar consumível |
+| `pvp:ranking:get` | ranking | top 100 + linha própria + temporada |
+| `pvp:settings:save` | settings | gravar definições |
+| `pvp:shop:get`, `pvp:shop:buy` | shop | loja |
+| `pvp:wardrobe:get`, `pvp:wardrobe:equip`, `pvp:wardrobe:saveSkin` | wardrobe | skins de armas e aparência |
+| `pvp:loadout:get`, `pvp:loadout:attach` | loadout | níveis e acessórios |
+| `pvp:report` | reports | report de jogador |
+| `pvp:challenges:get` | progression | desafios diários (painel do Jogar) |
+| `pvp:pass:get`, `pvp:pass:claim`, `pvp:pass:buy` | progression | passe de batalha |
+| `pvp:friends:get/add/respond/remove/block/unblock` | friends | amigos e bloqueios |
+
+### Eventos servidor → client
+
+`pvp:client:ready`, `pvp:notify(kind, text)`, `pvp:coins(n)`, `pvp:party:update`, `pvp:party:invited`, `pvp:party:chat`, `pvp:mm:counts`, `pvp:match:update`, `pvp:match:ended`, `pvp:game:start`, `pvp:game:spawn`, `pvp:game:state`, `pvp:game:kill`, `pvp:game:result`, `pvp:friends:changed`.
+
+### Evento client → servidor
+
+Só um: `pvp:game:died(killerId, weaponHash, headshot, assisters)`. É validado no servidor (ver §9).
+
+### Callbacks NUI locais (sem servidor)
+
+`ui:ready`, `lobby:focus`, `game:buyClose`, `settings:preview`, `wardrobe:preview/editor/camera/turn/weaponPreview/weaponRotate`. `wardrobe:equip` e `settings:save` passam pelo client antes de irem ao servidor.
+
+---
+
+## 7. Lobby (cena 3D e NUI)
+
+### Cena
+
+- Topo da Maze Bank Tower: `Config.Lobby.Origin = vec4(-75.0, -818.5, 326.18, 160.0)`. Hora 21, tempo `CLEAR`.
+- **PEDs locais, não networked**, um por membro do grupo, em `Config.Lobby.Slots`. O jogador local fica sempre no centro. Cada PED tem uma animação de `Config.Lobby.Animations` e a aparência é lida do servidor (`members[].skin`, com `skinRev` para saber quando mudou).
+- Clicar no nome de um membro foca a câmara nele (`lobby:focus`, `FocusCamera`).
+- **Editor de personagem:** o próprio PED fica de pé sem animação. Há câmaras por zona (`EditCameras`: corpo, cara, tronco, pernas, pés), A/D rodam o boneco, e um fundo próprio (parede e chão na cor dos menus).
+- **Clone 3D da arma** (Loadout e Loja): câmara própria bem acima do lobby. Pode rodar-se arrastando com o rato e mostra a skin e os acessórios escolhidos.
+
+### Barra de topo (`TopBar.tsx`)
+
+Separadores: **Jogar**, **Loadout**, **Passe**, **Vestuário**, **Loja**, **Definições**, **Ranking**. À direita estão as Coins, o botão de **amigos** (ícone de pessoas) e o cartão de perfil com nome, ID e rank.
+
+### Separadores
+
+- **Jogar (`PlayPage`):**
+  - Painel do grupo.
+  - Chat de grupo no canto inferior esquerdo (`PartyChat`).
+  - Botão de convidar, que abre o `InviteModal` com os **amigos online** e um campo para convidar por ID fixo.
+  - Seletor de modo **por cima** do botão JOGAR, com contadores de jogadores em procura por modo.
+  - Painel de **desafios diários** no canto superior direito (`DailyChallenges`, callback `pvp:challenges:get`).
+  - A cena 3D fica visível neste separador e no Vestuário (`SCENE_TABS`); os outros cobrem o ecrã.
+- **Loadout (`LoadoutPage`):** todas as armas por secção (pistolas, principais, corpo a corpo), com nível, barra de XP e estatísticas por arma (kills, headshots, acertos). Dentro de cada arma:
+  - Acessórios por slot, bloqueados até ao nível da arma.
+  - **Todas** as skins dessa arma: as compradas primeiro, as outras com cadeado. Uma skin bloqueada pode ser vista no clone 3D mas não equipada ("🔒 Não comprada", "Compra na Loja para equipar").
+- **Passe (`PassPage`):** níveis grátis e premium, botão de comprar o premium, desafios diários e semanais.
+- **Vestuário (`WardrobePage`):** editor de personagem com as secções de `Config.Wardrobe`. Grava pelo esx_skin.
+- **Loja (`ShopPage`):** 4 ofertas diárias pessoais e o pacote do mês, numa vista grande ao estilo Valorant com o clone 3D.
+- **Definições (`SettingsPage`):**
+  - Geral: idioma, pedidos de amizade.
+  - Gameplay: hitmarker, som de kill com pré-escuta, clima, hora do dia.
+- **Ranking (`RankingPage`):** top 100 da temporada com a linha do próprio jogador fixa em baixo, rank atual, MMR e temporada com contagem decrescente.
+
+### Painéis e modais
+
+- **`FriendsPanel`:** gaveta à direita com 440 px de largura, ao estilo Fortnite.
+  - Em cima, o formulário para adicionar por ID fixo.
+  - Separadores **Amigos** (online primeiro; convidar, bloquear, remover), **Pedidos** (com contador dos recebidos; aceitar, recusar, bloquear; cancelar os enviados) e **Bloqueados** (desbloquear).
+  - Fecha com Esc, ao começar uma partida e quando o lobby fecha.
+- **`InviteStack`:** convites recebidos, com contagem decrescente.
+- **`NamePrompt`:** escolha obrigatória do nome na primeira entrada.
+- **`VetoScreen`:** banimento de mapas.
+- **`ResultScreen`:** resultado da partida, com a variação de MMR e o rank. Daqui abre-se o `ReportModal` para reportar alguém da partida.
+- **`Toasts`:** notificações.
+
+---
+
+## 8. Grupos, matchmaking e banimento de mapas
+
+### Grupos (`server/party.lua`)
+
+- **Todo o jogador carregado está sempre em exatamente um grupo.** Sozinho, é um grupo de 1. `MaxSize = 5`.
+- Convite por `pid` ou `source`. O servidor verifica:
+  - throttle (2 s);
+  - alvo existe e não é o próprio;
+  - quem convida é o líder;
+  - o grupo não está cheio;
+  - os dois estão disponíveis;
+  - o alvo ainda não está no grupo;
+  - **nenhum dos dois bloqueou o outro** (`Friends.IsBlocked`).
+- Os convites expiram ao fim de 60 s (`invites[target][partyId] = expiresAt`).
+- Ações: `respond` (aceitar ou recusar), `kick` e `promote` (só o líder), `leave`.
+- Se o líder sai, o líder passa ao membro seguinte.
+- **Voz de grupo:** liga ou desliga por jogador. Cada grupo usa o canal de chamada do pma-voice `VoiceChannelBase (50000) + party.id`, e fala-se com a tecla normal de voz.
+- **Chat de grupo:** só no lobby. Limpa caracteres de controlo e corta a 120 caracteres (UTF-8), com 600 ms entre mensagens. O servidor reenvia a todos os membros.
+- A payload do grupo inclui os membros (`id, pid, name, status, isLeader, voice, rank, skin, skinRev`) e a procura (`queue = { mode, elapsed }`).
+
+### Modos (`Config.Modes`)
+
+| id | equipa | mapas |
+|---|---|---|
+| `1v1` | 1 | construction, docks, quarry |
+| `2v2` | 2 | construction, docks, refinery, quarry |
+| `5v5` | 5 | docks, refinery, construction, airport, quarry |
+
+Para adicionar um modo, adiciona-se uma entrada. Cada modo precisa de pelo menos `Config.Veto.MapsOffered` (3) mapas; há asserts em `maps.lua`. **Todas as partidas são competitivas** e mexem no MMR: não há modo casual.
+
+### Matchmaking (`server/matchmaking.lua` + `server/matchmaker.lua`)
+
+- Só o líder inicia a procura. O grupo tem de caber no modo, todos têm de estar `available` e com nome escolhido. Qualquer membro pode cancelar.
+- Uma fila por modo. Entrada: `{ partyId, members, size, mmr = média do grupo, joinedAt }`.
+- De 2 em 2 segundos, `Matchmaker.Find(lista, teamSize, now)` corre e é uma função pura:
+  - **O grupo mais antigo (âncora) entra sempre** e fica na equipa A. Assim não há starvation nem soluções espelhadas.
+  - Só entram grupos dentro da janela de MMR: `min(1000, 150 + 50 × (espera // 10 s))`.
+  - Avalia no máximo 10 grupos.
+  - **Os grupos nunca são divididos.**
+  - Faz uma procura com backtracking (orçamento de 20 000 nós) pela menor diferença de MMR médio entre equipas e para quando chega a ≤ 50.
+- Quando encontra equipas, tira-as da fila e chama `Matches.Create`. Os contadores por modo são difundidos a todos (`pvp:mm:counts`) quando mudam.
+- Se um membro sai do servidor, a procura do grupo é cancelada.
+
+### Banimento de mapas (`server/matches.lua`)
+
+1. **draw (5 s):** as equipas são sorteadas para atacantes e defensores, e é sorteado quem bane primeiro. São oferecidos 3 mapas ao acaso da lista do modo.
+2. **veto (30 s por vez):** cada equipa bane um mapa à vez (qualquer membro da equipa da vez pode banir). Se o tempo acabar, é banido um mapa ao acaso.
+3. **ready (5 s):** mostra o mapa que sobrou.
+4. `Matches.Start` → `Game.Start(match)`.
+
+Se alguém sai durante esta fase, a partida é cancelada e todos voltam a `available`.
+
+---
+
+## 9. Gameplay (`server/game.lua` + `client/game.lua`)
+
+O servidor é autoritário. O dinheiro, as armas, os consumíveis, as fases e o resultado só existem no servidor. O client executa (spawn, animações, vida) e reporta a sua própria morte.
+
+### Início
+
+- Cada partida corre no routing bucket **`Config.Game.BucketOffset + match.id`** (1 000 000 + id), sem população e com entity lockdown `relaxed`: os clients não criam entidades por script.
+- Cria-se a linha em `pvp_matches` (`DB.CreateMatch`).
+- O client recebe `pvp:game:start` com a zona. Fecha o lobby e aplica **o clima e a hora escolhidos nas Definições, só no ecrã dele** (`SetOverrideWeather`, `NetworkOverrideClockTime` em todos os frames).
+
+### Rondas
+
+| Fase | Duração | O que acontece |
+|---|---|---|
+| `buy` | 10 s | Spawn: o servidor manda `pvp:game:spawn` e o client corrige a altura ao chão e vira o jogador para o centro. Os jogadores ficam **congelados**. Menu de compra na tecla **B**. |
+| `live` | 180 s | O servidor entrega as armas (`giveWeapons`) com os acessórios do Loadout e veste o **colete grátis (100 de armadura)**. Combate. |
+| `end` | 6 s | Mostra quem ganhou a ronda e paga o dinheiro. |
+
+- A ronda acaba quando uma equipa fica sem vivos. Se o tempo acabar, ganha a equipa com mais vivos; com empate, ganham os defensores.
+- **Zona:** fora do círculo do mapa perdem-se 10 de vida por segundo (aplicado no client). Há um marcador vermelho no mundo e um aviso no HUD.
+- **Intervalo:** depois de `RoundsToWin - 1` rondas, as equipas trocam de lado (`Game.SwapSides`; o resultado acompanha a equipa), a economia volta ao início e as armas perdem-se.
+- **Vitória:** chegar a `RoundsToWin` com 2 rondas de vantagem.
+  - ⚠️ **`Config.Game.RoundsToWin = 13` é um valor de TESTE.** O comentário diz para voltar a 10 quando o servidor abrir. A descrição do 5v5 diz "10 rondas".
+- **Prolongamento:** quando as duas equipas chegam a `RoundsToWin - 1`, ganha quem tiver 2 rondas de vantagem. Cada ronda de prolongamento dá pelo menos 5000 de dinheiro. Ao fim de 6 rondas de prolongamento, a ronda seguinte decide (morte súbita). A lógica está em `Game.Winner` / `Game.InOvertime` e tem asserts.
+
+### Economia (`Config.Economy`)
+
+- Dinheiro inicial 800, máximo 9000.
+- Kill: +200. Ronda ganha: +3500 para cada jogador da equipa.
+- Ronda perdida: 2700 / 2900 / 3100 conforme as derrotas seguidas (1, 2, 3 ou mais).
+- Colegas de equipa veem o dinheiro uns dos outros em tempo real. Os adversários só veem o valor do início da ronda.
+- O HUD mostra o **mínimo garantido na próxima ronda** (`Game.NextMinMoney`).
+- **Compra (`Game.Buy`):** uma arma por categoria (`primary`, `pistol`). Trocar por outra na mesma ronda devolve o dinheiro da anterior. Comprar a pistola grátis equivale a vender a outra.
+- **Venda (`Game.Sell`, como no Valorant):** só o que foi comprado nesta ronda, com reembolso total.
+- **Quem morre perde as armas e os consumíveis.** Quem sobrevive mantém-nos na ronda seguinte.
+
+### Armas (`shared/weapons.lua`)
+
+| id | categoria | preço |
+|---|---|---|
+| `pistol` (WEAPON_PISTOL) | pistol | 0 (**grátis**, `default = true`) |
+| `pistol_mk2` | pistol | 500 |
+| `pistol50` | pistol | 700 |
+| `microsmg` | primary | 1250 |
+| `combatpdw` | primary | 1600 |
+| `smg` | primary | 1750 |
+| `assaultsmg` | primary | 1900 |
+| `bullpuprifle` | primary | 2500 |
+| `specialcarbine` | primary | 2900 |
+| `advancedrifle` | primary | 3000 |
+| `bullpuprifle_mk2` | primary | 3100 |
+| `specialcarbine_mk2` | primary | 3300 |
+| `knife` (WEAPON_KNIFE) | melee | 0 — **sempre entregue, nunca à venda nem vendável** |
+
+- Pistolas têm 120 balas, principais 300.
+- `weapon.hashKey` é o hash sem sinal (`& 0xFFFFFFFF`), usado para comparar com hashes vindos do jogo.
+- Para adicionar uma arma: uma entrada aqui, o ícone em `web/public/weapons/gta/<nome>.webp` e o mapa `GTA_ICON` em `BuyMenu.tsx` se o nome for diferente do id. Opcionalmente, acessórios em `shared/loadout.lua`, skins em `weaponskins.lua` e tradução em `lang.lua`.
+
+### Barra de armas e teclas (client)
+
+| Tecla | Comando | Ação |
+|---|---|---|
+| 1 | `pvp_slot1` | arma principal |
+| 2 | `pvp_slot2` | pistola |
+| 3 | `pvp_slot3` | faca |
+| 4 | `pvp_slot4` | adrenalina |
+| 5 | `pvp_slot5` | colete |
+| 6 | `pvp_slot6` | medkit |
+| B | `pvp_buy` | menu de compra |
+| TAB (segurar) | `+pvp_scoreboard` | tabela da partida |
+
+- Todas usam `RegisterKeyMapping`, por isso cada jogador pode mudá-las nas teclas do FiveM.
+- A roda de armas e as teclas nativas de troca ficam desativadas.
+- Os ataques corpo a corpo (controlos 140–142) **só funcionam com a faca na mão**: não há coronhadas. Além disso, o servidor cancela todo o dano `WEAPON_UNARMED`.
+
+### Consumíveis (`Config.Game.Items`)
+
+| id | tecla | preço | máx. | efeito |
+|---|---|---|---|---|
+| `adrenaline` | 4 | 200 | 2 | +10 de vida, sprint ×1.2 durante 10 s (barra de 1,5 s) |
+| `vest` | 5 | 1000 | 1 | armadura 100, aplicada **no servidor** (barra de 2,5 s) |
+| `medkit` | 6 | 400 | 1 | cura total (barra de 3,5 s) |
+
+- Usar um item: barra de progresso no client (`lib.progressBar`, cancelável) → `pvp:game:use` → o servidor confirma e desconta → o client aplica a vida ou o sprint. O servidor não consegue mudar a vida, por isso essa parte é feita no client.
+- **Colete:** todos começam cada ronda com 100 de armadura grátis (`SpawnArmour`). Quem **faz uma kill e não tem nenhum colete no inventário ganha um** (`Game.KillVest`). Esse colete não se pode vender porque não foi comprado.
+
+### Mortes, kills e assistências
+
+- O client deteta a própria morte e envia `pvp:game:died(killerId, causa, headshot, assisters)`. Headshot quer dizer que o último osso atingido foi 31086.
+- **O servidor valida o autor da kill:**
+  - está na partida, é da outra equipa e não saiu;
+  - a arma é uma das que o servidor **lhe entregou nesta vida**, ou na vida anterior se os dois morreram ao mesmo tempo (`lastWeapons`);
+  - a distância é ≤ 350 m.
+  - Se algo falhar, a kill não conta para ninguém e fica registada na consola.
+- Kill válida: +1 kill, +200 de dinheiro, headshot, estatística da arma, **XP da arma** (`PVP.GrantWeaponXp`) e colete por kill.
+- Assistências: a vítima envia quem a atingiu nesta vida (máximo 10). O servidor conta só adversários diferentes do autor.
+- Feed de kills para todos. O autor ouve o som de kill e vê o hitmarker de kill, se tiver isso ativado.
+- **Espectador:** depois de morrer (2 s), segue um colega de equipa vivo. Clique esquerdo passa ao seguinte, clique direito ao anterior.
+
+### Anti-batota (validação de tiros)
+
+O handler `weaponDamageEvent` no servidor vê cada tiro que acerta noutro jogador e **cancela o dano** (`CancelEvent`) quando:
+
+- É dano desarmado (sempre cancelado).
+- Quem dispara já saiu, ou está morto há mais de 500 ms (`TradeWindow`; a troca de tiros simultânea é permitida). Fora da fase `live`, o dano é cancelado sem ficar suspeito.
+- A arma não foi entregue pelo servidor.
+- O acerto é a mais de 350 m.
+- Há mais de 15 acertos num segundo (janela deslizante).
+
+Cada tiro rejeitado (exceto o caso "fora da fase") conta como suspeito. Ao **5.º** suspeito numa partida, é enviado **um** alerta para o Discord (`Reports.Anticheat`) com os motivos. Os acertos válidos contam para as estatísticas da arma.
+
+Além disso, de 2 em 2 segundos o servidor verifica a arma na mão de cada jogador vivo. Se não for uma arma entregue, volta a entregar as armas certas, o que remove a arma ilegal.
+
+### Fim da partida (`finishGame`)
+
+- **MMR:** vitória +25, derrota −20, abandono −70 (−20 − 50). Nunca abaixo de 0.
+- **MVP:** quem tem mais kills; em empate, o que tem menos mortes. Quem saiu não pode ser MVP.
+- `DB.SaveMatch` grava tudo numa **única transação**: `pvp_matches` (finished, resultado, vencedor), `pvp_match_players` (com MMR antes e depois), `pvp_stats`, `pvp_ranking` (MMR, pico, vitórias/derrotas, sequência de vitórias) e `pvp_penalties` (abandono). A mesma conta ligada duas vezes conta uma só vez.
+- Depois: `Ranking.Invalidate()`, `Progression.OnMatchFinished` (desafios e XP do passe; quem abandonou não conta), estatísticas por arma (`pvp_weapon_xp.kills/headshots/hits`) e `lastMatch` guardado em cada jogador (para reportar a partir do ecrã final).
+- Os jogadores voltam ao bucket do lobby, ficam sem armas nem colete e recebem `pvp:game:result`. O client faz `stop()` (repõe o clima e a hora) e abre o lobby com o `ResultScreen`.
+- **Abandono:** quem sai fica `left`. Uma equipa sem ninguém perde a partida de imediato.
+
+---
+
+## 10. Ranks, MMR, ranking e temporadas
+
+### Ranks (`shared/ranks.lua`)
+
+- Todos começam com MMR 0 (Bronze I).
+- Cada rank tem 3 divisões (I, II, III), exceto Mestre.
+
+| Rank | MMR |
+|---|---|
+| Bronze | 0–799 |
+| Prata | 800–1199 |
+| Ouro | 1200–1599 |
+| Platina | 1600–1999 |
+| Diamante | 2000–2399 |
+| Esmeralda | 2400–2799 |
+| Mestre | 2800+ |
+
+`Ranks.FromMMR(mmr)` devolve `{ id, name, color, mmr, min, max, division, divisionLabel, progress, toNext }` e usa aritmética inteira. Tem asserts.
+
+### Ranking
+
+- **Um só MMR geral** para todos os modos (`Config.RankingKey = 'geral'`, guardado em `pvp_ranking.mode`).
+- As linhas antigas por modo foram juntadas nesta pelo `DB.Migrate`.
+- Top 100 em cache durante 30 s, limpo a cada partida gravada.
+
+### Temporadas (`server/seasons.lua`)
+
+- A temporada ativa vem de `pvp_seasons.active = 1`. `Config.Season` é preenchido no arranque.
+- Cada temporada dura 60 dias.
+- Quando `ends_at` passa (verificado de minuto a minuto), ou com o comando `pvp_newseason`, `Seasons.Rollover()` faz tudo **numa única transação**:
+  1. snapshot em `pvp_season_history` (rank final, só quem jogou);
+  2. **Coins por rank final:** bronze 100, prata 200, ouro 350, platina 500, diamante 750, esmeralda 1000, mestre 1500;
+  3. fecha a temporada e abre `Temporada N+1`;
+  4. **reset parcial do MMR:** novo = 0 + 50% do anterior.
+- Os jogadores ligados são atualizados e notificados.
+- O passe de batalha e os seus resgates são **por temporada** (`season_id`).
+
+---
+
+## 11. Progressão: desafios e passe de batalha (`server/progression.lua`)
+
+### Desafios
+
+- **3 diários e 3 semanais.** São os mesmos para todos os jogadores.
+- São sorteados de forma determinística a partir do número do dia ou da semana (UTC; a semana começa à segunda).
+- Contam no fim de cada partida terminada. Quem abandona não conta.
+- Estatísticas possíveis: `kills, headshots, assists, matches, wins, mvps, kills_pistol, kills_primary, kills_melee`. As três últimas vêm da categoria da arma.
+- Cada desafio paga Coins e XP do passe **uma única vez**. Isto é garantido por `UPDATE ... SET completed = 1 WHERE completed = 0 AND progress >= goal`: só um pedido consegue mudar a linha.
+- A lista de desafios possíveis (`Config.Challenges.Pool`) está na config, com objetivos e recompensas.
+
+### Passe de batalha (`Config.BattlePass`)
+
+- 20 níveis, 1000 XP por nível. Nível = XP // 1000, até 20.
+- XP: 100 por partida terminada, +150 por vitória, mais o XP dos desafios.
+- **Grátis:** 50 Coins por nível, 150 nos níveis múltiplos de 5.
+- **Premium:** custa **1500 Coins**. Dá 100 Coins por nível, exceto nos níveis **5, 10, 15 e 20**, que dão as skins **Winter Gala** (Pistola, SMG, Combat PDW, Espingarda Avançada).
+- **O pacote Winter Gala é exclusivo do passe** (ver §12).
+- Resgatar: `pvp:pass:claim { level, track }`. O servidor verifica o nível e o premium. A chave primária de `pvp_battlepass_claims` impede receber duas vezes. As Coins ou a skin e o log ficam na mesma transação.
+- Comprar o premium: transação que desconta as Coins (a coluna `coins UNSIGNED` faz a transação falhar se o saldo não chegar), regista no log e marca `premium = 1`.
+
+---
+
+## 12. Loja, Coins e cosméticos
+
+### Coins
+
+- Moeda premium guardada em `pvp_players.coins` (`INT UNSIGNED`, nunca negativa).
+- Todos os movimentos ficam em `pvp_coin_log` (`reason`: tebex, shop, refund, admin, reward; mais `reference`).
+- `Coins.Add(src, n, reason, ref)` é o único caminho para jogadores ligados.
+- Fontes atuais: desafios, passe grátis/premium, recompensas de temporada, comando de admin e reembolsos.
+- **Tebex ainda não está integrado.** Existem a tabela `pvp_tebex_transactions` e o valor 'tebex' no enum, mas não há código. A integração futura tem de validar no servidor e usar `transaction_id` único.
+
+### Catálogo (`shared/shop.lua`)
+
+- Só há **skins de armas** (categoria `weapon_skin`).
+- O id é `skin:<weaponId>:<tema>`, ex.: `skin:pistol50:rally`.
+- **60 skins** no total (há um assert que confirma este número).
+- O preço vem da raridade do tema:
+
+| Raridade | Preço | Temas |
+|---|---|---|
+| Comum | 1000 | Field Worn, Heirloom |
+| Incomum | 2000 | Rally Sport, Site Crew |
+| Rara | 3500 | Sunken, Insert Coin |
+| Épica | 5000 | Boiler Works, Cryo Lab, Ossuary |
+| Lendária | 8000 | Winter Gala, Sugar Rush, Emberforge |
+
+- O ícone de cada skin é `skins/icons/<modelo sem "w_vg_">.webp`.
+- `Shop.SkinData[model]` guarda os dados de desenho (efeitos e peças que rodam) para o client.
+- A faca **não tem skins**: o skinforge não tem nenhuma para ela. As skins de faca estão previstas para o futuro.
+
+### Loja diária e pacote do mês (`server/shop.lua`)
+
+- **4 ofertas diárias pessoais** (`Shop.DailyFor`). São determinísticas por (jogador, dia do servidor), não precisam de tabela e não mudam com restarts.
+- As ofertas diárias **excluem**:
+  - itens comprados antes de hoje (comprar uma oferta não muda as outras);
+  - **skins exclusivas do passe**;
+  - **skins do pacote deste mês**.
+- **Pacote do mês:** roda pela lista `Shop.Bundles` (`(ano × 12 + mês − 1) % #pacotes`).
+  - O preço é calculado só sobre os itens que o jogador ainda não tem, com desconto e arredondado às 50 Coins abaixo.
+  - Também se pode comprar cada item do pacote em separado, a preço normal.
+- **7 pacotes na loja:** Sunken (25%), Emberforge (30%), Insert Coin (25%), Rally Sport (25%), Cryo Lab (25%), Sugar Rush (30%), Boiler Works (25%).
+- **Winter Gala** é o pacote do passe e não está na loja.
+- **`Shop.PassOnly`** é construído a partir das recompensas `item` de `Config.BattlePass`. Regras:
+  - As skins do passe **nunca aparecem na loja**: nem nas diárias, nem nos pacotes.
+  - Uma compra pedida pelo client para uma delas é recusada (`ItemNotFound`).
+  - Se um pacote da loja contiver uma skin do passe, um assert faz o resource falhar no arranque.
+- **Compra (`pvp:shop:buy`):**
+  - Um item solto tem de estar nas ofertas de hoje ou no pacote do mês. Com `{ bundle = true, id }`, compra o pacote atual (se o id já não for o do mês: `OfferExpired`).
+  - Não se pode comprar duas vezes ao mesmo tempo (`buying[src]`).
+  - `DB.Purchase` é atómico: inventário, desconto e log na mesma transação. A chave primária do inventário impede duplicados.
+- Há um **reembolso automático** das antigas "pinturas" (tints), que foram removidas da loja. Corre em cada arranque e não paga duas vezes. Imprime uma linha `[pvp] Pinturas removidas: ...`.
+
+### Skins de armas no jogo
+
+- `pvp_equipped` (slot `weapon:<weaponId>`) guarda uma skin por arma. Uma chave estrangeira obriga a que o item esteja no inventário.
+- Equipar (`pvp:wardrobe:equip`) exige ser dono da skin e que a skin seja da arma certa.
+- `PVP.ShareSkins` publica as skins equipadas no **state bag `pvpSkins`** do jogador (`{ [weaponId] = modelo }`, só o servidor escreve).
+- `client/weaponskins.lua` (adaptado do pack Skinforge) desenha o modelo da skin preso ao osso `Gun_GripR` da arma de cada jogador próximo:
+  - a arma original fica com alpha 0 (não invisível, porque isso escondia também a skin);
+  - há peças que rodam, luz e texturas animadas (o fumo de partículas foi removido) (vídeos em `web/public/skins/fx`, um por tema).
+- **Só muda o aspeto.** Dano, munição e recuo ficam iguais.
+
+### Aparência do personagem
+
+- Guardada pelo **esx_skin** em `users.skin`. A tabela `pvp_appearance` existe mas não é usada.
+- O editor só aceita os campos de `Config.Wardrobe`:
+  - **Base:** sexo, pais, semelhança, tom de pele, olhos.
+  - **Cara:** 20 valores de -10 a 10.
+  - **Cabelo:** cabelo, cores, sobrancelhas, barba.
+  - **Roupa:** casaco, t-shirt, braços, calças, sapatos, máscara, colar.
+  - **Acessórios:** chapéu, óculos, brincos, relógio, pulseira.
+- O servidor junta só os campos editáveis e inteiros com a skin guardada (`PVP.MergeSkin`). O resto vem sempre da base de dados.
+- Só se pode gravar estando `available`. Os limites reais de cada campo são lidos no client a partir do modelo.
+
+---
+
+## 13. Pasta skinforge e como adicionar skins
+
+`resources/skinforge` **não é iniciado**. É a fonte dos modelos:
+
+- `data/skins.lua`: blocos `SkinGuns` com os dados de cada skin (modelo, `kind`, `fx`, `sp`).
+- `stream/*.ydr`: os modelos.
+- `html/icons/*.webp`: os ícones.
+
+Para adicionar skins a uma arma do pvp:
+
+1. Copiar os `.ydr` de `skinforge/stream` para `pvp/stream` (as texturas `vgt_*.ytd`, as peças `w_vg_p_*.ydr` e o `skinforge.ytyp` já lá estão).
+2. Copiar os ícones para `pvp/web/public/skins/icons`.
+3. Copiar o bloco `SkinGuns` da arma, tal como está, para `shared/weaponskins.lua`. O `weapon` tem de corresponder ao `hash` de uma arma de `weapons.lua`.
+4. Atualizar o assert de contagem em `shared/shop.lua` (atualmente 60).
+5. Opcional: pôr as skins em pacotes ou no passe.
+6. Correr `refresh` e depois `restart pvp`, porque mudam ficheiros em stream.
+
+---
+
+## 14. Loadout (níveis e acessórios de arma)
+
+- Cada arma tem o seu XP (`pvp_weapon_xp`): **+100 por kill e +50 extra por headshot**.
+- 10 níveis, com o XP total por nível: 0, 300, 700, 1200, 1800, 2600, 3600, 4800, 6200, 8000.
+- Quando uma arma sobe de nível, aparece uma notificação.
+- Slots de acessório: `sight` (mira), `muzzle` (boca do cano; o silenciador e os freios de boca ocupam o mesmo encaixe), `barrel` (cano), `mag` (carregador), `grip` (punho), `flash` (lanterna).
+- `Loadout.Weapons[weaponId]` lista os acessórios de cada arma com o componente do GTA (confirmado na lista do ESX) e o nível necessário. A faca não tem acessórios.
+- Equipar (`pvp:loadout:attach`) verifica o nível. Na entrega das armas, `PVP.WeaponComponents` **volta a confirmar o nível**.
+
+---
+
+## 15. Amigos, bloqueios e reports
+
+### Amigos (`server/friends.lua`)
+
+- `pvp_friends` tem uma linha por relação (`identifier` = quem pediu) com `status` `pending` ou `accepted`.
+- Adicionar por **ID fixo**:
+  - Se o outro já tinha pedido, a amizade fica logo aceite.
+  - Se o alvo tiver **"Pedidos de amizade" desligado** nas Definições, o pedido é recusado (`FriendRequestsOff`). A definição é lida da memória se o alvo estiver online, ou da BD se não estiver. Esta opção existe para proteger streamers de spam.
+  - Máximo de 100 entre amigos e pedidos.
+- `friends:get` devolve `friends` (online primeiro, com estado), `incoming`, `outgoing`, `blocked` e `max`. Os jogadores ligados recebem `pvp:friends:changed` quando algo muda.
+
+### Bloqueios
+
+- `pvp_blocks(identifier, blocked_identifier)`.
+- Bloquear apaga a amizade e os pedidos entre os dois e insere o bloqueio na mesma transação.
+- `Friends.IsBlocked(a, b)` verifica **os dois sentidos** e impede pedidos de amizade e convites de grupo.
+
+### Reports (`server/reports.lua`)
+
+- Motivos: batota, comportamento tóxico, antijogo, nome ofensivo, outro.
+- Pode reportar-se alguém da **última partida** (por `source`, a partir do ecrã de resultado) ou qualquer conta pelo **ID fixo**.
+- Limites: 60 s entre reports, 10 min para voltar a reportar o mesmo jogador, descrição até 300 caracteres (limpa e sem crases).
+- Vai para o **webhook do Discord** (convar `pvp_reports_webhook`; só aceita URLs `discord.com/api/webhooks/`) como embed, com `allowed_mentions` vazio para que `@everyone` nunca notifique.
+- Sem webhook configurado, o jogador vê "Os reports não estão configurados neste servidor."
+- Os alertas anti-batota automáticos usam o mesmo webhook.
+
+---
+
+## 16. Definições do jogador (`Config.Settings`, `server/settings.lua`)
+
+Guardadas em JSON em `pvp_settings`. **`Settings.Sanitize`** aceita só as chaves dos valores por defeito, com o tipo certo, e verifica-as contra as listas.
+
+| Chave | Por defeito | Efeito real |
+|---|---|---|
+| `language` | `'pt'` | idioma da NUI e das mensagens (`pt`, `en`) |
+| `hitmarker` | true | marcador ao acertar e ao matar |
+| `killSound` / `killSoundId` | true / `'perfect'` | som nativo do GTA ao matar (5 opções, com pré-escuta) |
+| `weather` | `'EXTRASUNNY'` | clima nas partidas, só no próprio ecrã (8 opções) |
+| `hour` | 12 | hora nas partidas, só no próprio ecrã (6, 9, 12, 16, 19, 22, 2) |
+| `friendRequests` | true | aceitar ou não pedidos de amizade |
+
+---
+
+## 17. Idiomas e textos
+
+- **O texto de origem é sempre português.** As mensagens do servidor estão em `Config.Text`; os labels nas configs.
+- `shared/lang.lua` → `Lang.en['texto pt'] = 'texto en'`. `Lang.T(texto, lang)` traduz e, se não houver tradução, devolve o texto em português.
+  - Cuidado com apóstrofos dentro de strings `'...'` em Lua: usar `"..."`.
+- `web/src/i18n.ts` → `t('texto pt')` com o dicionário `en` da NUI. **Chaves duplicadas partem o `tsc`.** O dicionário de `lang.lua` também é enviado à NUI (`lang = { en = Lang.en }`) para traduzir os labels das configs.
+- Para adicionar um idioma: uma entrada em `Lang.List`, mais um dicionário em `lang.lua` e outro em `i18n.ts`.
+
+---
+
+## 18. Base de dados (resumo das tabelas)
+
+Todas usam o `identifier` do ESX e têm chaves estrangeiras para `pvp_players` com `ON DELETE CASCADE`. `sql/install.sql` tem a estrutura completa. `DB.Migrate()` cria as tabelas novas e atualiza bases antigas no arranque: colunas `pid` e `nickname`, estatísticas por arma, junção do ranking por modo.
+
+| Tabela | Conteúdo |
+|---|---|
+| `pvp_seasons` | temporadas (id, name, starts_at, ends_at, active) |
+| `pvp_players` | conta: identifier, **pid**, name (FiveM), **nickname**, **coins**, datas |
+| `pvp_stats` | totais: kills, deaths, assists, headshots, matches_played, wins, losses, mvps |
+| `pvp_ranking` | por (identifier, season_id, mode='geral'): mmr, peak, wins, losses, streaks |
+| `pvp_season_history` | snapshot final da temporada + `rewarded` |
+| `pvp_matches` | partidas (modo, mapa, estado, resultado, vencedor) |
+| `pvp_match_players` | participação + MMR antes e depois + mvp/abandono |
+| `pvp_penalties` | penalizações (hoje só `abandon` é escrito) |
+| `pvp_inventory` | itens possuídos (item_id, source: shop/tebex/reward/admin, acquired_at) |
+| `pvp_equipped` | skin equipada por slot `weapon:<id>` (FK para o inventário) |
+| `pvp_appearance` | **não usada** (a aparência está em `users.skin`) |
+| `pvp_settings` | JSON das definições |
+| `pvp_tebex_transactions` | pronta, **sem código** |
+| `pvp_coin_log` | livro de movimentos de Coins |
+| `pvp_weapon_xp` | XP + kills/headshots/hits por arma |
+| `pvp_weapon_attachments` | acessório por (arma, slot) |
+| `pvp_challenge_progress` | progresso por (período `dN`/`wN`, desafio) + completed |
+| `pvp_battlepass` | XP e premium por temporada |
+| `pvp_battlepass_claims` | recompensas recebidas (nível, track) |
+| `pvp_friends` | amizades e pedidos |
+| `pvp_blocks` | bloqueios |
+
+Regras usadas no código:
+
+- Dinheiro e itens alteram-se sempre em **transações** (`MySQL.transaction.await`).
+- `coins UNSIGNED` faz a transação falhar se o saldo ficar negativo.
+- As chaves primárias impedem duplicados: inventário, resgates do passe, desafios.
+
+---
+
+## 19. Comandos de staff
+
+Todos são restritos (`RegisterCommand(..., true)`): só funcionam na consola ou para quem tem o ace `command.<nome>`. No `server.cfg` isso é `group.admin`. **Recebem o ID fixo (pid)** de um jogador **online**.
+
+| Comando | Uso |
+|---|---|
+| `pvp_givecoins <ID fixo> <quantidade>` | dá ou tira Coins (o saldo não pode ficar negativo) |
+| `pvp_giveskin <ID fixo> <skin:arma:tema \| all>` | dá uma skin ou todas |
+| `pvp_setweaponlevel <ID fixo> <arma \| all> <nível 1-10>` | define o nível de arma |
+| `pvp_newseason` | fecha a temporada atual e abre a seguinte |
+
+---
+
+## 20. Mapas (`shared/maps.lua`)
+
+| id | Nome | Centro | Raio |
+|---|---|---|---|
+| `docks` | Porto | (1015, -3105, 5.9) | 120 |
+| `refinery` | Refinaria | (1700, -1620, 112.5) | 110 |
+| `construction` | Estaleiro | (-150, -990, 29.3) | 75 |
+| `airport` | Aeroporto | (-1200, -3350, 13.9) | 140 |
+| `quarry` | Pedreira | (2950, 2800, 41) | 130 |
+
+- Cada mapa tem um spawn por equipa (o z é aproximado; o client corrige-o para o chão). Há 2,5 m entre jogadores da mesma equipa, em círculo.
+- As posições são aproximadas e devem ser afinadas em jogo.
+- Imagem opcional em `web/public/maps/<id>.jpg`. Hoje não há nenhuma, e a NUI usa a cor do mapa.
+- Para adicionar um mapa: uma entrada aqui e o id na lista `maps` de um ou mais modos.
+
+---
+
+## 21. Desenvolvimento, testes e deploy
+
+### Compilar a NUI
+
+```powershell
+Set-Location -LiteralPath "D:\pvp\server-data\resources\[pvp]\pvp\web"; npm run build
+```
+
+- Para ver no browser: `npx vite --port 5179 --strictPort`. Os mocks (`mock.ts`) simulam o servidor.
+- Se der `EPERM` na pasta `dist` logo depois de parar o Vite, basta repetir.
+
+### Autoverificações
+
+Muitos módulos têm blocos `assert` que correm no arranque: ranks, matchmaker, game (economia, compras, vendas, prolongamento, troca de lados, colete por kill, validação de tiros), loadout, settings, party, reports, progression, seasons, shop (ofertas diárias sem skins do passe nem do pacote ao longo de 40 dias), weapons, maps, utils. Se algum falhar, o resource não arranca e a consola mostra a linha.
+
+### Aplicar alterações no servidor
+
+- Só Lua ou NUI: `restart pvp`.
+- Mudou o `fxmanifest.lua` ou ficheiros em `stream/`: `refresh` e depois `restart pvp`. Sem `refresh` aparecem erros como `attempt to index a nil value (global 'Seasons')`.
+
+### Editar ficheiros em Windows/PowerShell
+
+- Os caminhos têm `[pvp]`, que é um wildcard. Usar `-LiteralPath`.
+- Os ficheiros estão em UTF-8 sem BOM.
+- Scripts `.ps1` com texto acentuado precisam de ser gravados **com BOM** no Windows PowerShell 5.1.
+
+---
+
+## 22. Estado atual, limitações e coisas a lembrar
+
+- ⚠️ `Config.Game.RoundsToWin = 13` é um **valor de teste**. Voltar a 10 antes de abrir.
+- **Nada foi testado em jogo com vários jogadores reais** além dos testes do dono. Os asserts e o build passam.
+- **Tebex por integrar.** Só existem a tabela e o enum.
+- **`pvp_appearance` e a maior parte de `pvp_penalties` não são usadas.** Não há penalização por AFK nem banimentos temporários de fila.
+- **Faca sem skins.** Previstas para o futuro.
+- **Imagens de mapas** em falta (usa-se a cor).
+- **Spawns e zonas dos mapas** são aproximados.
+- **A mudança de temporada com partidas a decorrer** grava o MMR calculado da temporada antiga na nova. Está marcado no código como `shortcut:` e é aceitável porque é raro.
+- **A rotação do pacote do mês depende do número de pacotes.** Adicionar ou remover pacotes muda o pacote do mês atual.
+- **A loja diária depende da lista de skins disponíveis.** Mudar o catálogo, os pacotes ou o passe muda as ofertas de hoje para quem já as viu.
+- O lobby usa um bucket por jogador (1000 + src). As partidas usam 1 000 000 + id. Os intervalos nunca se cruzam.
+- A vida só pode ser alterada no client: medkit e adrenalina são aplicados no client **depois** de o servidor confirmar e descontar o item. A armadura é aplicada no servidor.

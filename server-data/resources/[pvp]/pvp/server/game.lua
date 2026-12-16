@@ -1,0 +1,874 @@
+-- Gameplay (servidor, autoritário): rondas, economia, armas, consumíveis, mortes e resultado final.
+-- Começa em Game.Start(match), chamado por Matches.Start quando o mapa está escolhido.
+-- Fases de cada ronda: buy (compra) → live (combate) → end (vencedor da ronda) → próxima ronda.
+-- Economia: o dinheiro só existe no servidor; o client só pede compras (pvp:game:buy).
+Game = {}
+
+local cfg = Config.Game
+local E = Config.Economy
+local T = Config.Text
+local SIDES = { 'attackers', 'defenders' }
+local OTHER = { attackers = 'defenders', defenders = 'attackers' }
+local games = {}      -- [matchId] = game
+local playerGame = {} -- [src] = game
+local spectating = {} -- [src] = game (admins a assistir; ver Game.Spectate)
+
+local UNARMED = GetHashKey('WEAPON_UNARMED') & 0xFFFFFFFF
+local ITEMS = {}
+for _, def in ipairs(cfg.Items) do ITEMS[def.id] = def end
+
+local function fail(message) return { ok = false, error = message } end
+
+-- Intervalo: troca de lados depois de RoundsToWin - 1 rondas (9 com RoundsToWin = 10).
+local HALF = cfg.RoundsToWin - 1
+
+-- Catálogo da fase de compra (igual para todos).
+local CATALOG = {}
+for _, w in ipairs(Weapons.List) do
+    if w.category ~= 'melee' then CATALOG[#CATALOG + 1] = { id = w.id, label = w.label, category = w.category, price = w.price } end
+end
+
+--- Prolongamento: as duas equipas chegaram a RoundsToWin - 1.
+function Game.InOvertime(score, n)
+    return score.attackers >= n - 1 and score.defenders >= n - 1
+end
+
+--- Vencedor da partida ou nil. Chegar a n chega se a vantagem for de 2 (fora do prolongamento é sempre);
+--- depois de maxOt rondas de prolongamento, basta estar à frente (morte súbita).
+function Game.Winner(score, n, maxOt)
+    for _, w in ipairs(SIDES) do
+        local lead = score[w] - score[OTHER[w]]
+        if score[w] >= n and lead >= 2 then return w end
+        if lead > 0 and Game.InOvertime(score, n) and score.attackers + score.defenders - 2 * (n - 1) > maxOt then return w end
+    end
+end
+
+--- Dinheiro inicial: 1.ª ronda e 1.ª ronda depois da troca de lados (também perde as armas).
+local function resetEconomy(pl)
+    pl.money, pl.primary, pl.pistol, pl.bought, pl.items = E.Start, nil, Weapons.Default, {}, {}
+end
+
+local function addMoney(pl, amount)
+    pl.money = math.min(E.Max, pl.money + amount)
+end
+
+--- Prémio de derrota conforme as derrotas seguidas da equipa (1, 2, 3 ou mais).
+function Game.LossReward(streak)
+    return E.Loss[math.min(math.max(streak, 1), #E.Loss)]
+end
+
+--- Compra de uma arma (validação pura, sem efeitos fora de `pl`). Devolve nil ou a mensagem de erro.
+--- Trocar uma arma comprada nesta ronda devolve o dinheiro dela (comprar a pistola grátis = vender a outra).
+function Game.Buy(pl, weapon)
+    if weapon.category == 'melee' then return T.InvalidWeapon end
+    local slot = weapon.category
+    if pl[slot] == weapon.id then return T.AlreadyHaveWeapon end
+    local refund = pl.bought[slot] or 0
+    if pl.money + refund < weapon.price then return T.NotEnoughMoney end
+    pl.money = pl.money + refund - weapon.price
+    pl[slot] = weapon.id
+    pl.bought[slot] = weapon.price > 0 and weapon.price or nil
+end
+
+--- Compra de um consumível (colete, medkit, adrenalina), até ao máximo do item. Devolve nil ou a mensagem de erro.
+function Game.BuyItem(pl, def)
+    if (pl.items[def.id] or 0) >= def.max then return T.ItemMax:format(def.label:lower()) end
+    if pl.money < def.price then return T.NotEnoughMoney end
+    pl.money = pl.money - def.price
+    pl.items[def.id] = (pl.items[def.id] or 0) + 1
+    pl.bought['item:' .. def.id] = (pl.bought['item:' .. def.id] or 0) + 1
+end
+
+--- Venda (como no Valorant): só o que foi comprado nesta ronda, com o dinheiro todo de volta.
+--- weapon = id da arma OU item = def do consumível. Devolve nil ou a mensagem de erro.
+function Game.Sell(pl, weapon, item)
+    if weapon and weapon.category == 'melee' then return T.CannotSell end
+    if weapon then
+        local slot = weapon.category
+        local paid = pl.bought[slot]
+        if pl[slot] ~= weapon.id or not paid then return T.CannotSell end
+        pl.money = pl.money + paid
+        pl[slot] = slot == 'pistol' and Weapons.Default or nil
+        pl.bought[slot] = nil
+        return
+    end
+    local key = 'item:' .. item.id
+    if (pl.bought[key] or 0) <= 0 or (pl.items[item.id] or 0) <= 0 then return T.CannotSell end
+    pl.money = pl.money + item.price
+    pl.items[item.id] = pl.items[item.id] - 1
+    pl.bought[key] = pl.bought[key] - 1
+end
+
+--- Dinheiro garantido na próxima ronda (o que se recebe se a equipa perder). Depois do intervalo volta ao inicial.
+function Game.NextMinMoney(game, pl)
+    if game.round == HALF then return E.Start end
+    if game.overtime or (game.score and Game.InOvertime(game.score, cfg.RoundsToWin)) then
+        return math.max(cfg.Overtime.Money, math.min(E.Max, pl.money + Game.LossReward(1)))
+    end
+    local streak = game.lossStreak[pl.side] or 0
+    if game.phase == 'end' then -- o prémio desta ronda já foi pago: conta a ronda seguinte
+        return math.min(E.Max, pl.money + (game.roundWinner == pl.side and Game.LossReward(1) or Game.LossReward(streak + 1)))
+    end
+    return math.min(E.Max, pl.money + Game.LossReward(streak + 1))
+end
+
+--- A arma (hash) é uma das que o servidor entregou a este jogador nesta vida?
+-- Sem ipairs: com pl.primary = nil o ipairs parava logo e a pistola nunca contava (a arma era tirada e devolvida
+-- a cada verificação, a "entrar e sair da mão").
+local function carried(pl, hash)
+    for _, id in pairs({ pl.primary or false, pl.pistol or false, Weapons.Knife }) do
+        local weapon = id and Weapons.ById[id]
+        if weapon and weapon.hashKey == hash then return weapon end
+    end
+end
+
+local function hashOf(value)
+    local n = math.tointeger(tonumber(value))
+    return n and (n & 0xFFFFFFFF)
+end
+
+--- Estatísticas de uma arma nesta partida (gravadas em finishGame).
+local function wstat(pl, weaponId)
+    pl.wstats = pl.wstats or {}
+    local s = pl.wstats[weaponId]
+    if not s then s = { kills = 0, headshots = 0, hits = 0 }; pl.wstats[weaponId] = s end
+    return s
+end
+
+local function active(game)
+    local list = {}
+    for src, pl in pairs(game.players) do
+        if not pl.left then list[#list + 1] = src end
+    end
+    return list
+end
+
+local function state(game, src)
+    local me = game.players[src]
+
+    local items = {}
+    for _, def in ipairs(cfg.Items) do
+        items[#items + 1] = { id = def.id, label = def.label, key = def.key, count = me.items[def.id] or 0, price = def.price, max = def.max,
+            sellable = me.bought['item:' .. def.id] or 0 }
+    end
+
+    local teams = {}
+    for _, side in ipairs(SIDES) do
+        local list = {}
+        for _, id in ipairs(game.match.teams[side]) do
+            local pl = game.players[id]
+            -- Colegas: dinheiro atual (muda a cada compra). Adversários: só o valor do início da ronda.
+            local money = pl.side == me.side and pl.money or pl.roundMoney
+            list[#list + 1] = { id = id, name = pl.name, alive = pl.alive, left = pl.left, kills = pl.kills, deaths = pl.deaths, assists = pl.assists, money = money }
+        end
+        teams[side] = list
+    end
+
+    return {
+        mode = game.match.mode,
+        myId = src,
+        map = game.map.label,
+        round = game.round,
+        roundsToWin = cfg.RoundsToWin,
+        swapped = game.round == HALF + 1 and game.phase == 'buy', -- primeira preparação depois da troca
+        overtime = game.overtime or nil,
+        phase = game.phase,
+        timeLeft = math.max(0, game.deadline - os.time()),
+        score = game.score,
+        roundWinner = game.roundWinner,
+        myTeam = me.side,
+        teams = teams,
+        economy = {
+            money = me.money,
+            nextMin = Game.NextMinMoney(game, me),
+            primary = me.primary,
+            pistol = me.pistol,
+            -- Armas compradas nesta ronda (podem ser vendidas): slot = true.
+            sellable = { primary = me.bought.primary ~= nil, pistol = me.bought.pistol ~= nil },
+            canBuy = game.phase == 'buy' and me.alive and not me.left,
+            catalog = CATALOG,
+        },
+        items = items,
+    }
+end
+
+--- Estado reduzido para os admins a assistir: marcador e quem está vivo (para trocar de jogador).
+local function spectatorState(game)
+    local teams = {}
+    for _, side in ipairs(SIDES) do
+        local list = {}
+        for _, id in ipairs(game.match.teams[side]) do
+            local pl = game.players[id]
+            list[#list + 1] = { id = id, name = pl.name, alive = pl.alive, left = pl.left, kills = pl.kills, deaths = pl.deaths }
+        end
+        teams[side] = list
+    end
+    return { round = game.round, phase = game.phase, score = game.score, teams = teams }
+end
+
+local function push(game, only)
+    if not only and next(game.spectators) then
+        local view = spectatorState(game)
+        for src in pairs(game.spectators) do TriggerClientEvent('pvp:admin:spectateState', src, view) end
+    end
+    for _, src in ipairs(only and { only } or active(game)) do
+        TriggerClientEvent('pvp:game:state', src, state(game, src))
+    end
+end
+
+local function spawnPoint(game, side, index)
+    local base, count = game.map.spawns[side], #game.match.teams[side]
+    if count <= 1 then return base end
+    local angle = (index - 1) * (2 * math.pi / count)
+    return vec3(base.x + math.cos(angle) * cfg.SpawnSpread, base.y + math.sin(angle) * cfg.SpawnSpread, base.z)
+end
+
+--- Entrega a pistola e (se tiver) a arma principal, que fica na mão.
+local function giveWeapons(src, pl)
+    local ped = GetPlayerPed(src)
+    if ped == 0 then return end
+    RemoveAllPedWeapons(ped, true)
+    local pistol, primary = Weapons.ById[pl.pistol], pl.primary and Weapons.ById[pl.primary]
+    local knife = Weapons.ById[Weapons.Knife]
+    pl.lastWeapons = { [pistol.hashKey] = pistol, [knife.hashKey] = knife }
+    if primary then pl.lastWeapons[primary.hashKey] = primary end
+    GiveWeaponToPed(ped, knife.hashKey, 0, false, false)
+    GiveWeaponToPed(ped, pistol.hashKey, pistol.ammo, false, not primary)
+    if primary then GiveWeaponToPed(ped, primary.hashKey, primary.ammo, false, true) end
+    -- Acessórios do Loadout (o nível de cada um é confirmado em PVP.WeaponComponents)
+    for _, w in ipairs({ pistol, primary }) do
+        for _, component in ipairs(PVP.WeaponComponents(src, w.id)) do GiveWeaponComponentToPed(ped, w.hashKey, component) end
+    end
+end
+
+--- Cada equipa passa para o outro lado; o resultado acompanha a equipa.
+function Game.SwapSides(game)
+    local teams, score = game.match.teams, game.score
+    teams.attackers, teams.defenders = teams.defenders, teams.attackers
+    score.attackers, score.defenders = score.defenders, score.attackers
+    for _, pl in pairs(game.players) do pl.side = OTHER[pl.side] end
+end
+
+local function startRound(game)
+    game.round = game.round + 1
+    game.phase, game.roundWinner = 'buy', nil
+    game.deadline = os.time() + cfg.BuyTime
+
+    if game.round == HALF + 1 then
+        Game.SwapSides(game)
+        game.lossStreak = { attackers = 0, defenders = 0 }
+        for _, pl in pairs(game.players) do resetEconomy(pl) end
+        for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.SidesSwapped) end
+    end
+
+    -- Prolongamento: cada ronda começa com dinheiro suficiente para comprar.
+    if Game.InOvertime(game.score, cfg.RoundsToWin) then
+        if not game.overtime then
+            game.overtime = true
+            for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.Overtime) end
+        end
+        game.lossStreak = { attackers = 0, defenders = 0 }
+        for _, pl in pairs(game.players) do pl.money = math.max(pl.money, cfg.Overtime.Money) end
+    end
+
+    for _, side in ipairs(SIDES) do
+        for index, src in ipairs(game.match.teams[side]) do
+            local pl = game.players[src]
+            if not pl.left then
+                pl.alive = true
+                pl.bought = {}             -- só se recupera o dinheiro de armas compradas nesta ronda
+                pl.roundMoney = pl.money   -- o que os adversários veem durante a ronda
+
+                local ped = GetPlayerPed(src)
+                if ped ~= 0 then
+                    RemoveAllPedWeapons(ped, true)
+                    SetPedArmour(ped, 0)
+                end
+                TriggerClientEvent('pvp:game:spawn', src, spawnPoint(game, side, index))
+            end
+        end
+    end
+    push(game)
+end
+
+local function goLive(game)
+    game.phase = 'live'
+    game.deadline = os.time() + cfg.RoundTime
+    for _, src in ipairs(active(game)) do
+        giveWeapons(src, game.players[src])
+        local ped = GetPlayerPed(src)
+        if ped ~= 0 then SetPedArmour(ped, cfg.SpawnArmour) end -- colete grátis já vestido
+    end
+    push(game)
+end
+
+local function aliveCount(game, side)
+    local n = 0
+    for _, src in ipairs(game.match.teams[side]) do
+        local pl = game.players[src]
+        if pl.alive and not pl.left then n = n + 1 end
+    end
+    return n
+end
+
+local function endRound(game, winner)
+    game.phase, game.roundWinner = 'end', winner
+    game.score[winner] = game.score[winner] + 1
+
+    local loser = OTHER[winner]
+    game.lossStreak[winner] = 0
+    game.lossStreak[loser] = game.lossStreak[loser] + 1
+    local lossReward = Game.LossReward(game.lossStreak[loser])
+    for _, pl in pairs(game.players) do
+        if not pl.left then addMoney(pl, pl.side == winner and E.Win or lossReward) end
+    end
+    game.deadline = os.time() + cfg.RoundEndTime
+    game.winner = Game.Winner(game.score, cfg.RoundsToWin, cfg.Overtime.MaxRounds)
+    push(game)
+end
+
+local function checkElimination(game)
+    if game.phase ~= 'live' then return end
+    if aliveCount(game, 'attackers') == 0 then
+        endRound(game, 'defenders')
+    elseif aliveCount(game, 'defenders') == 0 then
+        endRound(game, 'attackers')
+    end
+end
+
+--- Pontos de MMR de um jogador no fim da partida.
+function Game.MmrDelta(won, abandoned)
+    if abandoned then return -(Ranks.LossPoints + Ranks.AbandonPenalty) end
+    return won and Ranks.WinPoints or -Ranks.LossPoints
+end
+
+--- Admin deixa de assistir: volta ao seu bucket do lobby e fica disponível.
+local function releaseSpectator(src, game)
+    spectating[src] = nil
+    if game then game.spectators[src] = nil end
+    local p = PVP.Players[src]
+    if not p then return end
+    p.status = PVP.Status.Available
+    SetPlayerRoutingBucket(src, Config.Lobby.BucketOffset + src)
+    TriggerClientEvent('pvp:admin:spectateEnd', src)
+end
+
+local function finishGame(game)
+    if game.phase == 'over' then return end
+    game.phase = 'over'
+    games[game.match.id] = nil
+    for src in pairs(game.spectators) do releaseSpectator(src, game) end
+
+    local match, winner = game.match, game.winner
+    local mvp
+    for src, pl in pairs(game.players) do
+        playerGame[src] = nil
+        pl.won = pl.side == winner and not pl.left
+        pl.mmrAfter = math.max(0, pl.mmrBefore + Game.MmrDelta(pl.won, pl.left))
+        if not pl.left and (not mvp or pl.kills > mvp.kills or (pl.kills == mvp.kills and pl.deaths < mvp.deaths)) then mvp = pl end
+    end
+    if mvp then mvp.mvp = true end
+
+    DB.SaveMatch(game.dbId, match, game.score, winner, game.players)
+    Ranking.Invalidate()
+    Progression.OnMatchFinished(game.players)
+
+    -- Estatísticas por arma (também na memória, para o Loadout mostrar sem reler a base de dados)
+    for src, pl in pairs(game.players) do
+        local p = PVP.Players[src]
+        for weaponId, s in pairs(pl.wstats or {}) do
+            if pl.identifier then DB.AddWeaponStats(pl.identifier, weaponId, s) end
+            if p and p.weaponStats and p.identifier == pl.identifier then
+                local t = p.weaponStats[weaponId] or { kills = 0, headshots = 0, hits = 0 }
+                t.kills, t.headshots, t.hits = t.kills + s.kills, t.headshots + s.headshots, t.hits + s.hits
+                p.weaponStats[weaponId] = t
+            end
+        end
+    end
+
+    -- Quem jogou esta partida (para os reports no ecrã final)
+    local roster = {}
+    for src, pl in pairs(game.players) do
+        roster[src] = { identifier = pl.identifier, name = pl.name, pid = PVP.Players[src] and PVP.Players[src].pid }
+    end
+    for src in pairs(game.players) do
+        if PVP.Players[src] then PVP.Players[src].lastMatch = { roster = roster, mode = match.mode, map = game.map.label, id = game.dbId } end
+    end
+
+    for src, pl in pairs(game.players) do
+        if not pl.left then
+            SetPlayerRoutingBucket(src, Config.Lobby.BucketOffset + src)
+            local ped = GetPlayerPed(src)
+            if ped ~= 0 then
+                RemoveAllPedWeapons(ped, true)
+                SetPedArmour(ped, 0)
+            end
+            PVP.Refresh(src)
+        end
+    end
+
+    Matches.Finish(match)
+
+    local teams = {}
+    for _, side in ipairs(SIDES) do
+        local list = {}
+        for _, id in ipairs(match.teams[side]) do
+            local pl = game.players[id]
+            list[#list + 1] = { id = id, name = pl.name, kills = pl.kills, deaths = pl.deaths, assists = pl.assists, left = pl.left, mvp = pl.mvp }
+        end
+        teams[side] = list
+    end
+
+    for _, src in ipairs(active(game)) do
+        local pl = game.players[src]
+        TriggerClientEvent('pvp:game:result', src, {
+            won = pl.won,
+            winner = winner,
+            myTeam = pl.side,
+            score = game.score,
+            map = game.map.label,
+            mode = match.mode,
+            mmrBefore = pl.mmrBefore,
+            mmrAfter = pl.mmrAfter,
+            rank = Ranks.FromMMR(pl.mmrAfter),
+            teams = teams,
+        })
+    end
+end
+
+function Game.Start(match)
+    local map = Maps.ById[match.map]
+    local game = {
+        match = match,
+        map = map,
+        bucket = cfg.BucketOffset + match.id,
+        round = 0,
+        score = { attackers = 0, defenders = 0 },
+        lossStreak = { attackers = 0, defenders = 0 },
+        players = {},
+        spectators = {}, -- [src] = true (admins a assistir)
+    }
+
+    for _, side in ipairs(SIDES) do
+        for _, src in ipairs(match.teams[side]) do
+            local p = PVP.Players[src]
+            game.players[src] = {
+                name = p and p.name or ('#' .. src),
+                identifier = p and p.identifier,
+                side = side,
+                alive = false,
+                left = not p,
+                kills = 0, deaths = 0, assists = 0, headshots = 0,
+                items = {},
+                mmrBefore = p and p.mmr or Ranks.StartMMR,
+            }
+            resetEconomy(game.players[src])
+            playerGame[src] = game
+        end
+    end
+
+    game.dbId = DB.CreateMatch(match)
+    games[match.id] = game
+
+    SetRoutingBucketPopulationEnabled(game.bucket, false)
+    SetRoutingBucketEntityLockdownMode(game.bucket, 'relaxed') -- clients não criam entidades por script (veículos, objetos)
+    for _, src in ipairs(active(game)) do
+        SetPlayerRoutingBucket(src, game.bucket)
+        TriggerClientEvent('pvp:game:start', src, { center = map.center, radius = map.radius, map = map.label })
+    end
+
+    startRound(game)
+end
+
+-- ---------------------------------------------------------------- admin (server/admin.lua)
+
+--- Partidas a decorrer, para a aba Admin.
+function Game.List()
+    local list = {}
+    for id, game in pairs(games) do
+        local players, watching = {}, 0
+        for src, pl in pairs(game.players) do
+            players[#players + 1] = { id = src, name = pl.name, side = pl.side, kills = pl.kills, deaths = pl.deaths, left = pl.left }
+        end
+        for _ in pairs(game.spectators) do watching = watching + 1 end
+        list[#list + 1] = { id = id, mode = game.match.mode, map = game.map.label, round = game.round, phase = game.phase,
+            score = game.score, players = players, spectators = watching }
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    return list
+end
+
+--- Id da partida em que o jogador está a jogar (ou nil).
+function Game.MatchOf(src)
+    local game = playerGame[src]
+    return game and game.match.id
+end
+
+--- Termina uma partida sem vencedor: ninguém ganha nem perde MMR, desafios ou XP. Devolve true se existia.
+function Game.Cancel(matchId)
+    local game = games[matchId]
+    if not game or game.phase == 'over' then return false end
+    game.phase = 'over'
+    games[matchId] = nil
+    DB.CancelMatch(game.dbId)
+    for src, pl in pairs(game.players) do
+        playerGame[src] = nil
+        if not pl.left then
+            SetPlayerRoutingBucket(src, Config.Lobby.BucketOffset + src)
+            local ped = GetPlayerPed(src)
+            if ped ~= 0 then
+                RemoveAllPedWeapons(ped, true)
+                SetPedArmour(ped, 0)
+            end
+            TriggerClientEvent('pvp:game:cancelled', src)
+        end
+    end
+    for src in pairs(game.spectators) do releaseSpectator(src, game) end
+    Matches.Finish(game.match, T.MatchCancelled)
+    return true
+end
+
+--- Admin passa a assistir uma partida (fica invisível no bucket dela). Devolve nil ou a mensagem de erro.
+function Game.Spectate(src, matchId)
+    local game, p = games[matchId], PVP.Players[src]
+    if not game or game.phase == 'over' then return T.MatchNotFound end
+    if not p or spectating[src] or playerGame[src] or p.status ~= PVP.Status.Available then return T.AdminBusy end
+    p.status = PVP.Status.InMatch -- não pode ser convidado nem entrar na fila enquanto assiste
+    spectating[src], game.spectators[src] = game, true
+    SetPlayerRoutingBucket(src, game.bucket)
+    TriggerClientEvent('pvp:admin:spectate', src, { center = game.map.center, map = game.map.label, mode = game.match.mode,
+        state = spectatorState(game) })
+end
+
+function Game.StopSpectate(src)
+    if spectating[src] then releaseSpectator(src, spectating[src]) end
+end
+
+function Game.OnPlayerDropped(src)
+    if spectating[src] then spectating[src].spectators[src] = nil spectating[src] = nil end
+    local game = playerGame[src]
+    if not game then return end
+    playerGame[src] = nil
+
+    local pl = game.players[src]
+    pl.left, pl.alive = true, false
+
+    for _, other in ipairs(active(game)) do PVP.Notify(other, 'error', T.PlayerAbandoned:format(pl.name)) end
+
+    -- Uma equipa sem jogadores perde a partida.
+    for _, side in ipairs(SIDES) do
+        local remaining = 0
+        for _, id in ipairs(game.match.teams[side]) do
+            if not game.players[id].left then remaining = remaining + 1 end
+        end
+        if remaining == 0 then
+            game.winner = OTHER[side]
+            return finishGame(game)
+        end
+    end
+
+    checkElimination(game)
+    push(game)
+end
+
+-- Morte reportada pelo próprio jogador. O servidor valida quem a provocou antes de atribuir a kill.
+RegisterNetEvent('pvp:game:died', function(killerId, weaponHash, headshot, assisters)
+    local src = source
+    local game = playerGame[src]
+    if not game or game.phase ~= 'live' then return end
+    local victim = game.players[src]
+    if not victim.alive then return end
+
+    victim.alive = false
+    victim.diedAt = GetGameTimer()
+    victim.deaths = victim.deaths + 1
+    victim.primary, victim.pistol, victim.items = nil, Weapons.Default, {} -- quem morre perde as armas e os consumíveis
+
+    killerId = math.tointeger(tonumber(killerId))
+    local killer = killerId and game.players[killerId]
+    if killer and (killer.side == victim.side or killer.left) then killer = nil end
+
+    -- Se o autor morreu no mesmo instante já perdeu as armas: vale a última entrega (killer.lastWeapons).
+    local weapon
+    if killer then
+        local hash = hashOf(weaponHash)
+        weapon = carried(killer, hash) or (killer.lastWeapons and killer.lastWeapons[hash])
+        local distance = #(GetEntityCoords(GetPlayerPed(src)) - GetEntityCoords(GetPlayerPed(killerId)))
+        if not weapon or distance > cfg.MaxKillDistance then
+            print(('^3[pvp] kill rejeitada: %s -> %s (arma %s, %.0fm)^7'):format(killer.name, victim.name, tostring(weaponHash), distance))
+            killer = nil
+        end
+    end
+
+    if killer then
+        killer.kills = killer.kills + 1
+        addMoney(killer, E.Kill)
+        if headshot == true then killer.headshots = killer.headshots + 1 end
+        local s = wstat(killer, weapon.id)
+        s.kills = s.kills + 1
+        if headshot == true then s.headshots = s.headshots + 1 end
+        PVP.GrantWeaponXp(killerId, weapon.id, headshot == true)
+        Game.KillVest(killer)
+    end
+
+    if type(assisters) == 'table' then
+        local counted = {}
+        for i = 1, math.min(#assisters, 10) do
+            local id = math.tointeger(tonumber(assisters[i]))
+            local pl = id and game.players[id]
+            if pl and pl ~= killer and not counted[id] and pl.side ~= victim.side then
+                counted[id] = true
+                pl.assists = pl.assists + 1
+            end
+        end
+    end
+
+    local feed = {
+        killerId = killer and killerId, -- o client do autor toca o som de kill (só kills validadas)
+        killer = killer and killer.name,
+        killerSide = killer and killer.side,
+        victim = victim.name,
+        victimId = src,
+        victimSide = victim.side,
+        weapon = killer and weapon.label,
+        headshot = killer and headshot == true,
+    }
+    for _, id in ipairs(active(game)) do TriggerClientEvent('pvp:game:kill', id, feed) end
+
+    push(game)
+    checkElimination(game)
+end)
+
+--- Recompensa por kill: quem está vivo e não tem colete no inventário ganha um (não se vende: não foi comprado).
+function Game.KillVest(pl)
+    if pl.alive and (pl.items.vest or 0) == 0 then pl.items.vest = 1 end
+end
+do
+    local a, b, c = { alive = true, items = {} }, { alive = true, items = { vest = 1 } }, { alive = false, items = {} }
+    Game.KillVest(a); Game.KillVest(b); Game.KillVest(c)
+    assert(a.items.vest == 1 and b.items.vest == 1 and c.items.vest == nil)
+end
+
+--- Quem dispara pode causar dano? nil = sim; false = não, mas sem suspeita (tiro atrasado no fim da ronda);
+--- texto = não, e conta como suspeito.
+function Game.ShooterCheck(phase, pl, now)
+    if pl.left then return 'dano depois de sair da partida' end
+    if phase ~= 'live' then return false end
+    if not pl.alive and now - (pl.diedAt or 0) > cfg.TradeWindow then return 'dano depois de morrer' end
+end
+assert(Game.ShooterCheck('live', { alive = true }, 9000) == nil)
+assert(Game.ShooterCheck('live', { alive = false, diedAt = 9000 }, 9000 + cfg.TradeWindow) == nil) -- troca de tiros
+assert(type(Game.ShooterCheck('live', { alive = false, diedAt = 9000 }, 9001 + cfg.TradeWindow)) == 'string')
+assert(Game.ShooterCheck('end', { alive = true }, 0) == false and type(Game.ShooterCheck('end', { left = true }, 0)) == 'string')
+
+--- Tiro rejeitado: regista e, à FlagsToReport.ª vez na partida, avisa a staff no Discord.
+local function flag(game, src, pl, reason)
+    pl.flags = (pl.flags or 0) + 1
+    pl.flagReasons = pl.flagReasons or {}
+    if #pl.flagReasons < 10 then pl.flagReasons[#pl.flagReasons + 1] = reason end
+    print(('^3[pvp] tiro rejeitado (%s): %s^7'):format(pl.name, reason))
+    if pl.flags == cfg.FlagsToReport then
+        Reports.Anticheat(src, pl, pl.flagReasons, { mode = game.match.mode, map = game.map.label, id = game.dbId, round = game.round })
+    end
+end
+
+--- Validação de cada tiro que acerta noutro jogador (o cliente pede ao servidor para aplicar o dano; com
+--- CancelEvent o dano não acontece). Também conta os acertos de cada arma para as estatísticas.
+AddEventHandler('weaponDamageEvent', function(sender, data)
+    local game = playerGame[sender]
+    if not game or type(data) ~= 'table' then return end
+    local pl = game.players[sender]
+    local hash = hashOf(data.weaponType)
+    if hash == UNARMED then return CancelEvent() end -- sem corpo a corpo (a coronhada foi removida)
+
+    local rejected = Game.ShooterCheck(game.phase, pl, GetGameTimer())
+    if rejected ~= nil then
+        CancelEvent()
+        if rejected then flag(game, sender, pl, rejected) end
+        return
+    end
+    local weapon = hash and (carried(pl, hash) or (pl.lastWeapons and pl.lastWeapons[hash]))
+    if not weapon then
+        CancelEvent()
+        return flag(game, sender, pl, ('arma não entregue pelo servidor (%s)'):format(tostring(data.weaponType)))
+    end
+
+    local victim = NetworkGetEntityFromNetworkId(math.tointeger(tonumber(data.hitGlobalId)) or 0)
+    if victim and victim ~= 0 and DoesEntityExist(victim) then
+        local distance = #(GetEntityCoords(GetPlayerPed(sender)) - GetEntityCoords(victim))
+        if distance > cfg.MaxKillDistance then
+            CancelEvent()
+            return flag(game, sender, pl, ('acerto a %.0fm'):format(distance))
+        end
+    end
+
+    -- Cadência: acertos no último segundo (janela deslizante)
+    local now = GetGameTimer()
+    local times = pl.hitTimes or {}
+    pl.hitTimes = times
+    while times[1] and now - times[1] > 1000 do table.remove(times, 1) end
+    times[#times + 1] = now
+    if #times > cfg.MaxHitsPerSecond then
+        CancelEvent()
+        return flag(game, sender, pl, ('%d acertos num segundo'):format(#times))
+    end
+
+    local s = wstat(pl, weapon.id)
+    s.hits = s.hits + 1
+end)
+
+-- Fase de compra: o servidor confirma fase, vida, arma e dinheiro. Os colegas veem logo o novo saldo.
+lib.callback.register('pvp:game:buy', function(src, data)
+    local game = playerGame[src]
+    local pl = game and game.players[src]
+    if not pl or game.phase ~= 'buy' or not pl.alive or pl.left then return fail(T.BuyClosed) end
+    if not Utils.Throttle(src, 'game:buy', 200) then return fail(T.TooFast) end
+
+    data = type(data) == 'table' and data or {}
+    local item, weapon = ITEMS[data.item], Weapons.ById[data.weapon]
+    if not item and not weapon then return fail(T.InvalidWeapon) end
+    local err = item and Game.BuyItem(pl, item) or (not item and Game.Buy(pl, weapon))
+    if err then return fail(err) end
+    push(game)
+    return { ok = true }
+end)
+
+-- Venda na fase de compra: as mesmas regras da compra (fase, vida); só o que foi comprado nesta ronda.
+lib.callback.register('pvp:game:sell', function(src, data)
+    local game = playerGame[src]
+    local pl = game and game.players[src]
+    if not pl or game.phase ~= 'buy' or not pl.alive or pl.left then return fail(T.BuyClosed) end
+    if not Utils.Throttle(src, 'game:buy', 200) then return fail(T.TooFast) end
+
+    data = type(data) == 'table' and data or {}
+    local item, weapon = ITEMS[data.item], Weapons.ById[data.weapon]
+    if not item and not weapon then return fail(T.InvalidWeapon) end
+    local err = Game.Sell(pl, not item and weapon or nil, item)
+    if err then return fail(err) end
+    push(game)
+    return { ok = true }
+end)
+
+-- Consumíveis: o servidor controla as quantidades. O colete é aplicado aqui; a vida é aplicada no client
+-- depois da confirmação (não existe forma de alterar a vida de um jogador a partir do servidor).
+lib.callback.register('pvp:game:use', function(src, data)
+    local game = playerGame[src]
+    local pl = game and game.players[src]
+    if not pl or game.phase ~= 'live' or not pl.alive then return fail(T.NotInGame) end
+    if not Utils.Throttle(src, 'game:use', 1000) then return fail(T.TooFast) end
+
+    local def = ITEMS[type(data) == 'table' and data.item]
+    if not def then return fail(T.NotInGame) end
+    if (pl.items[def.id] or 0) <= 0 then return fail(T.NoItem:format(def.label:lower())) end
+
+    pl.items[def.id] = pl.items[def.id] - 1
+    if def.armour then SetPedArmour(GetPlayerPed(src), def.armour) end
+    push(game, src)
+    return { ok = true }
+end)
+
+-- Relógio das fases + verificação de armas (só a arma entregue pelo servidor é permitida).
+CreateThread(function()
+    local nextWeaponCheck = 0
+    while true do
+        Wait(500)
+        local now = os.time()
+        local checkWeapons = GetGameTimer() >= nextWeaponCheck
+        if checkWeapons then nextWeaponCheck = GetGameTimer() + 2000 end
+
+        for _, game in pairs(games) do
+            if now >= game.deadline then
+                if game.phase == 'buy' then
+                    goLive(game)
+                elseif game.phase == 'live' then
+                    local a, d = aliveCount(game, 'attackers'), aliveCount(game, 'defenders')
+                    endRound(game, a > d and 'attackers' or 'defenders')
+                elseif game.phase == 'end' then
+                    if game.winner then finishGame(game) else startRound(game) end
+                end
+            end
+
+            if checkWeapons and game.phase == 'live' then
+                for _, src in ipairs(active(game)) do
+                    local pl = game.players[src]
+                    local ped = GetPlayerPed(src)
+                    if pl.alive and ped ~= 0 then
+                        local held = hashOf(GetSelectedPedWeapon(ped))
+                        if held and held ~= UNARMED and not carried(pl, held) then
+                            print(('^3[pvp] arma não autorizada removida: %s (%s)^7'):format(pl.name, held))
+                            giveWeapons(src, pl)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+assert(Game.MmrDelta(true, false) == Ranks.WinPoints and Game.MmrDelta(false, false) == -Ranks.LossPoints)
+assert(Game.MmrDelta(false, true) == -(Ranks.LossPoints + Ranks.AbandonPenalty))
+assert(Game.LossReward(1) == E.Loss[1] and Game.LossReward(3) == E.Loss[3] and Game.LossReward(7) == E.Loss[#E.Loss])
+do -- compras: dinheiro, troca com reembolso na mesma ronda, venda pela pistola grátis
+    local pl = {}
+    resetEconomy(pl)
+    local p50, rifle = Weapons.ById.pistol50, Weapons.ById.specialcarbine
+    assert(Game.Buy(pl, rifle) == T.NotEnoughMoney and pl.money == E.Start)
+    assert(Game.Buy(pl, p50) == nil and pl.pistol == 'pistol50' and pl.money == E.Start - p50.price)
+    assert(Game.Buy(pl, p50) == T.AlreadyHaveWeapon)
+    assert(Game.Buy(pl, Weapons.ById[Weapons.Default]) == nil and pl.money == E.Start and pl.pistol == Weapons.Default)
+    pl.money, pl.bought = 9000, {}
+    assert(Game.Buy(pl, rifle) == nil and pl.primary == 'specialcarbine' and pl.money == 9000 - rifle.price)
+    local smg = Weapons.ById.combatpdw
+    assert(Game.Buy(pl, smg) == nil and pl.money == 9000 - smg.price) -- a carabina foi reembolsada
+
+    -- venda: devolve tudo; o que não foi comprado nesta ronda não se vende
+    assert(Game.Sell(pl, smg) == nil and pl.primary == nil and pl.money == 9000)
+    assert(Game.Sell(pl, smg) == T.CannotSell and pl.money == 9000)
+    pl.primary, pl.bought = 'specialcarbine', {}
+    assert(Game.Sell(pl, rifle) == T.CannotSell and pl.primary == 'specialcarbine')
+    assert(Game.Buy(pl, p50) == nil and Game.Sell(pl, p50) == nil and pl.pistol == Weapons.Default and pl.money == 9000)
+    pl.items = { vest = 1 }
+    assert(Game.Sell(pl, nil, ITEMS.vest) == T.CannotSell and pl.items.vest == 1) -- colete da ronda anterior
+    pl.items = {}
+    assert(Game.BuyItem(pl, ITEMS.medkit) == nil and Game.Sell(pl, nil, ITEMS.medkit) == nil and pl.items.medkit == 0 and pl.money == 9000)
+    assert(Game.Sell(pl, nil, ITEMS.medkit) == T.CannotSell)
+    addMoney(pl, 99999)
+    assert(pl.money == E.Max)
+
+    -- consumíveis: máximo por item e dinheiro
+    local adr = ITEMS.adrenaline
+    assert(Game.BuyItem(pl, adr) == nil and Game.BuyItem(pl, adr) == nil and pl.items.adrenaline == 2)
+    assert(Game.BuyItem(pl, adr) == T.ItemMax:format('adrenalina') and pl.items.adrenaline == 2)
+    pl.money = ITEMS.vest.price - 1
+    assert(Game.BuyItem(pl, ITEMS.vest) == T.NotEnoughMoney and not pl.items.vest)
+    assert(ITEMS.vest.max == 1 and ITEMS.medkit.max == 1 and adr.max == 2)
+end
+do -- mínimo da próxima ronda: prémio de derrota seguinte; antes do intervalo é o dinheiro inicial
+    local g = { round = HALF + 1, phase = 'buy', lossStreak = { attackers = 1, defenders = 0 } }
+    assert(Game.NextMinMoney(g, { side = 'attackers', money = 100 }) == 100 + Game.LossReward(2))
+    assert(Game.NextMinMoney(g, { side = 'defenders', money = 100 }) == 100 + Game.LossReward(1))
+    assert(Game.NextMinMoney(g, { side = 'defenders', money = E.Max }) == E.Max)
+    g.round = HALF
+    assert(Game.NextMinMoney(g, { side = 'defenders', money = 100 }) == E.Start)
+end
+do -- só com a pistola (sem arma principal) a pistola conta como entregue pelo servidor
+    local pistol, rifle = Weapons.ById.pistol, Weapons.ById.specialcarbine
+    assert(carried({ pistol = 'pistol' }, pistol.hashKey) == pistol)
+    assert(carried({ pistol = 'pistol', primary = 'specialcarbine' }, rifle.hashKey) == rifle)
+    assert(carried({ pistol = 'pistol' }, rifle.hashKey) == nil)
+    assert(carried({}, Weapons.ById.knife.hashKey) == Weapons.ById.knife and Game.Buy({ money = 9000, bought = {} }, Weapons.ById.knife) == T.InvalidWeapon)
+end
+do -- prolongamento: 2 de vantagem; morte súbita depois de MaxRounds
+    local function w(a, d) return Game.Winner({ attackers = a, defenders = d }, 10, 6) end
+    assert(w(10, 8) == 'attackers' and w(5, 10) == 'defenders' and w(9, 9) == nil)
+    assert(w(10, 9) == nil and w(11, 9) == 'attackers' and w(12, 12) == nil and w(12, 14) == 'defenders')
+    -- 9:9 → 12:12 = 6 rondas de prolongamento sem vencedor; a 7.ª decide (morte súbita)
+    assert(w(13, 12) == 'attackers' and w(12, 13) == 'defenders' and w(11, 12) == nil)
+    assert(Game.InOvertime({ attackers = 9, defenders = 9 }, 10) and not Game.InOvertime({ attackers = 9, defenders = 8 }, 10))
+end
+do -- a troca mantém o resultado de cada equipa e muda o lado de cada jogador
+    local g = { match = { teams = { attackers = { 1 }, defenders = { 2 } } }, score = { attackers = 4, defenders = 2 },
+        players = { [1] = { side = 'attackers' }, [2] = { side = 'defenders' } } }
+    Game.SwapSides(g)
+    assert(g.match.teams.defenders[1] == 1 and g.players[1].side == 'defenders' and g.score.defenders == 4 and g.score.attackers == 2)
+end

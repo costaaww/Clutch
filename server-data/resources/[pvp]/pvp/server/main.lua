@@ -1,0 +1,203 @@
+-- Núcleo do servidor (pvp_core): registo de jogadores carregados, perfil e ciclo de vida.
+PVP = {
+    Players = {}, -- [source] = { source, identifier, name, status, coins, mmr, stats..., skin, skinRev }
+}
+
+PVP.Status = { Available = 'available', Searching = 'searching', InMatch = 'in_match' }
+PVP.dbReady = false -- DB.Migrate terminou (colunas pid/nickname existem)
+
+--- Nome mostrado a todos: o escolhido pelo jogador ou, até escolher, "Jogador #<ID>".
+local function displayName(row)
+    return row.nickname or ('Jogador #%d'):format(row.pid)
+end
+
+--- Regras do nome escolhido. Devolve o nome limpo ou nil + mensagem de erro.
+function PVP.ValidateName(value)
+    if type(value) ~= 'string' then return nil, Config.Text.NameInvalid end
+    local name = value:match('^%s*(.-)%s*$')
+    if #name < Config.Names.Min or #name > Config.Names.Max or not name:match('^[%w_]+$') then
+        return nil, Config.Text.NameInvalid
+    end
+    return name
+end
+
+--- Procura um jogador ligado pelo ID permanente. Devolve o source ou nil.
+function PVP.SourceFromPid(pid)
+    for src, p in pairs(PVP.Players) do
+        if p.pid == pid then return src end
+    end
+end
+
+function PVP.Notify(src, kind, text)
+    TriggerClientEvent('pvp:notify', src, kind, text)
+end
+
+--- Perfil enviado para a NUI (nunca inclui o identifier).
+function PVP.Profile(p)
+    local played = p.wins + p.losses
+    return {
+        id = p.pid,
+        name = p.name,
+        needsName = not p.named,
+        coins = p.coins,
+        mmr = p.mmr,
+        rank = Ranks.FromMMR(p.mmr),
+        stats = {
+            wins = p.wins,
+            losses = p.losses,
+            kills = p.kills,
+            deaths = p.deaths,
+            assists = p.assists,
+            matches = p.matches,
+            bestStreak = p.bestStreak,
+            peakMmr = p.peakMmr,
+            winRate = played > 0 and Utils.Ratio(p.wins * 100, played, 1) or 0,
+            kd = Utils.Ratio(p.kills, p.deaths, 2),
+        },
+    }
+end
+
+--- Relê da base de dados as estatísticas e o MMR de um jogador ligado (ex.: depois de uma partida).
+function PVP.Refresh(src)
+    local p = PVP.Players[src]
+    if not p then return end
+    local row = DB.LoadPlayer(p.identifier, p.name)
+    if not row or PVP.Players[src] ~= p then return end
+    p.coins, p.mmr, p.peakMmr = row.coins, row.mmr, row.peak_mmr
+    p.wins, p.losses, p.bestStreak = row.wins, row.losses, row.best_win_streak
+    p.kills, p.deaths, p.assists, p.matches = row.kills, row.deaths, row.assists, row.matches_played
+
+end
+
+-- Quem ainda não tem aparência recebe uma por defeito (gravada pelo servidor, via export do esx_skin) e muda-a no
+-- Vestuário. O editor do esx_skin não é usado: só abre com o esx_identity/esx_multicharacter, que não existem aqui.
+local DEFAULT_SKIN = { sex = 0 }
+
+local function ensureSkin(src, identifier)
+    local skin = DB.GetSkin(identifier)
+    if skin then return skin end
+    local done = promise.new()
+    exports.esx_skin:SaveSkin(src, DEFAULT_SKIN, function(success, reason) done:resolve({ success, reason }) end)
+    local result = Citizen.Await(done)
+    if not result[1] then print(('[pvp] Aparência por defeito falhou (%s): %s'):format(src, tostring(result[2]))) end
+    return DB.GetSkin(identifier)
+end
+
+local function loadPlayer(src, xPlayer)
+    while not PVP.dbReady do Wait(100) end
+    local fivemName = GetPlayerName(src) -- só fica registado na base de dados; nunca é mostrado
+    if not fivemName then return end
+
+    local row = DB.LoadPlayer(xPlayer.identifier, fivemName)
+    if not row or not GetPlayerName(src) then return end -- saiu durante o carregamento
+
+    local previous = PVP.Players[src]
+    PVP.Players[src] = {
+        source = src,
+        identifier = xPlayer.identifier,
+        pid = row.pid,
+        name = displayName(row),
+        named = row.nickname ~= nil,
+        status = previous and previous.status or PVP.Status.Available,
+        coins = row.coins,
+        mmr = row.mmr,
+
+        peakMmr = row.peak_mmr,
+        wins = row.wins,
+        losses = row.losses,
+        bestStreak = row.best_win_streak,
+        kills = row.kills,
+        deaths = row.deaths,
+        assists = row.assists,
+        matches = row.matches_played,
+        settings = Settings.Sanitize(DB.GetSettings(xPlayer.identifier)),
+        inventory = DB.GetInventory(xPlayer.identifier),
+        equipped = DB.GetEquipped(xPlayer.identifier),
+        skin = ensureSkin(src, xPlayer.identifier),
+        skinRev = (previous and previous.skinRev or 0) + 1,
+    }
+
+    PVP.Players[src].weaponXp, PVP.Players[src].attachments, PVP.Players[src].weaponStats = DB.GetLoadout(xPlayer.identifier)
+
+    -- Cada jogador no lobby tem o seu próprio routing bucket: ninguém de fora interfere com a cena.
+    local bucket = Config.Lobby.BucketOffset + src
+    SetRoutingBucketPopulationEnabled(bucket, false)
+    SetPlayerRoutingBucket(src, bucket)
+
+    PVP.ShareSkins(src, PVP.Players[src].equipped)
+    Party.OnPlayerLoaded(src)
+    TriggerClientEvent('pvp:client:ready', src, true)
+end
+
+AddEventHandler('esx:playerLoaded', function(playerId, xPlayer)
+    loadPlayer(playerId, xPlayer)
+end)
+
+AddEventHandler('playerDropped', function()
+    local src = source
+    if not PVP.Players[src] then return end
+    -- Ordem: sair da fila e da partida antes de sair do grupo (os outros membros voltam a "Disponível").
+    Matchmaking.OnPlayerDropped(src)
+    Matches.OnPlayerDropped(src)
+    Game.OnPlayerDropped(src)
+    Party.OnPlayerDropped(src)
+    PVP.Players[src] = nil
+    Utils.ClearThrottle(src)
+end)
+
+--- Relê a skin da base de dados (nunca a do client) e atualiza os PEDs do lobby do grupo.
+function PVP.ReloadSkin(src)
+    local p = PVP.Players[src]
+    if not p then return end
+
+    SetTimeout(1000, function() -- o esx_skin grava de forma assíncrona
+        if PVP.Players[src] ~= p then return end
+        p.skin = DB.GetSkin(p.identifier)
+        p.skinRev = p.skinRev + 1
+        Party.Push(Party.Get(src))
+    end)
+end
+
+lib.callback.register('pvp:getLobbyData', function(src)
+    local p = PVP.Players[src]
+    if not p then return end
+    return {
+        profile = PVP.Profile(p),
+        party = Party.Payload(Party.Get(src)),
+        counts = Matchmaking.Counts(),
+        match = Matches.PayloadFor(src),
+        settings = p.settings,
+        equipped = p.equipped,
+        admin = Admin.Is(src) or nil, -- só mostra a aba Admin; cada ação volta a verificar no servidor
+    }
+end)
+
+-- Escolha do nome (só uma vez por conta). O servidor valida as regras e a chave única impede nomes repetidos.
+lib.callback.register('pvp:profile:setName', function(src, data)
+    local p = PVP.Players[src]
+    if not p then return { ok = false, error = Config.Text.NotLoaded } end
+    if p.named then return { ok = false, error = Config.Text.NameAlreadySet } end
+    if not Utils.Throttle(src, 'setName', 1000) then return { ok = false, error = Config.Text.TooFast } end
+
+    local name, err = PVP.ValidateName(type(data) == 'table' and data.name)
+    if not name then return { ok = false, error = err } end
+    if DB.NicknameTaken(name) or not DB.SetNickname(p.identifier, name) then
+        return { ok = false, error = Config.Text.NameTaken }
+    end
+    if PVP.Players[src] ~= p then return { ok = false } end
+
+    p.name, p.named = name, true
+    Party.Push(Party.Get(src))
+    return { ok = true, profile = PVP.Profile(p) }
+end)
+
+-- Arranque: atualiza a base de dados e só depois carrega jogadores (inclui restart com jogadores ligados).
+AddEventHandler('onResourceStart', function(resource)
+    if resource ~= GetCurrentResourceName() then return end
+    DB.Migrate()
+    Seasons.Load()
+    PVP.dbReady = true
+    for _, xPlayer in pairs(ESX.GetExtendedPlayers()) do
+        CreateThread(function() loadPlayer(xPlayer.source, xPlayer) end)
+    end
+end)
