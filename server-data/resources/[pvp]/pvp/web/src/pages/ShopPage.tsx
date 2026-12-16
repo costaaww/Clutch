@@ -104,7 +104,7 @@ export function ShopPage({ coins, run, onCoins }: Props) {
           <div className="stage-buy-row">
             <div>
               <div className="muted small">{t(view.kind === 'bundle' ? 'Só esta skin' : 'Preço')}</div>
-              <div className="shop-price big"><CoinIcon /> {fmt(item.price)}</div>
+              <div className={`shop-price big ${coins < item.price ? 'short' : ''}`}><CoinIcon /> {fmt(item.price)}</div>
             </div>
             {action(item.id, item.price, !!item.owned, { item: item.id })}
           </div>
@@ -113,7 +113,7 @@ export function ShopPage({ coins, run, onCoins }: Props) {
               <div>
                 <div className="muted small">{t('Pacote completo')} <span className="shop-tag">-{Math.round(bundle.discount * 100)}%</span></div>
                 {!bundleOwned && (
-                  <div className="shop-price big"><span className="old">{fmt(bundle.fullPrice)}</span><CoinIcon /> {fmt(bundle.price)}</div>
+                  <div className={`shop-price big ${coins < bundle.price ? 'short' : ''}`}><span className="old">{fmt(bundle.fullPrice)}</span><CoinIcon /> {fmt(bundle.price)}</div>
                 )}
               </div>
               {action('bundle', bundle.price, bundleOwned, { bundle: true, id: bundle.id })}
@@ -144,7 +144,7 @@ export function ShopPage({ coins, run, onCoins }: Props) {
               <div className="store-hero-price">
                 <span className="shop-tag">-{Math.round(bundle.discount * 100)}%</span>
                 <span className="old">{fmt(bundle.fullPrice || bundleTotal)}</span>
-                <span className="shop-price big"><CoinIcon /> {fmt(bundle.price)}</span>
+                <span className={`shop-price big ${coins < bundle.price ? 'short' : ''}`}><CoinIcon /> {fmt(bundle.price)}</span>
               </div>
             )}
             <div className="store-hero-actions">
@@ -177,7 +177,7 @@ export function ShopPage({ coins, run, onCoins }: Props) {
           <span className="store-chip">⏱ {t('Renovam em {0}', timeLeft(shop.dailyEndsIn))}</span>
         </header>
         <div className="store-grid">
-          {shop.daily.map(item => <OfferCard key={item.id} item={item} action={action} onOpen={() => open('item', item)} />)}
+          {shop.daily.map(item => <OfferCard coins={coins} key={item.id} item={item} action={action} onOpen={() => open('item', item)} />)}
         </div>
         <p className="muted small shop-note">{t('As ofertas diárias são só tuas. As skins compradas equipam-se no separador Vestuário.')}</p>
       </section>
@@ -188,7 +188,7 @@ export function ShopPage({ coins, run, onCoins }: Props) {
 type Action = (key: string, price: number, has: boolean, payload: object) => JSX.Element
 
 /** Oferta diária: arte da skin com o brilho da raridade, nome, preço e compra. Clicar abre a arma em 3D. */
-function OfferCard({ item, action, onOpen }: { item: ShopItem; action: Action; onOpen: () => void }) {
+function OfferCard({ item, coins, action, onOpen }: { item: ShopItem; coins: number; action: Action; onOpen: () => void }) {
   return (
     <div className={`offer ${item.owned ? 'owned' : ''}`} style={rarity(item.color)} onClick={onOpen} title={t('Ver a arma')}>
       <div className="offer-art"><img src={item.icon} alt="" draggable={false} /></div>
@@ -198,7 +198,7 @@ function OfferCard({ item, action, onOpen }: { item: ShopItem; action: Action; o
         <span className="muted small">{t(item.weaponLabel)}</span>
       </div>
       <div className="offer-foot" onClick={e => e.stopPropagation()}>
-        <span className="shop-price"><CoinIcon /> {fmt(item.price)}</span>
+        <span className={`shop-price ${coins < item.price ? 'short' : ''}`}><CoinIcon /> {fmt(item.price)}</span>
         {action(item.id, item.price, !!item.owned, { item: item.id })}
       </div>
       {item.owned && <span className="offer-owned">✓ {t('Comprado')}</span>}

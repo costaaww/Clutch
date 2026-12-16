@@ -3,208 +3,134 @@
  * Copyright (C) 2022-2026 ESX Framework
  */
 
+/* Mesmas cores e letra do lobby do pvp (resources/[pvp]/pvp/web/src/styles/global.css). */
 :root {
-    --brand-color: #FB9B04;
-    --darkest-color: #161616;
-    --dark-color: #252525;
-    --mid-color: #383838;
-    --light-color: #969696;
-    --lightest-color: #F2F2F2;
+    --panel: rgba(13, 16, 21, 0.78);
+    --line: rgba(255, 255, 255, 0.08);
+    --text: #ece8e1;
+    --muted: #8a919e;
+    --accent: #ff4f5e;
+    --font: 'Segoe UI', 'Inter', system-ui, sans-serif;
+    --mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 }
 
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-}
+* { margin: 0; padding: 0; box-sizing: border-box; }
 
-body {
-    font-family: 'Poppins', sans-serif;
-    background-color: var(--darkest-color);
-    color: var(--lightest-color);
-    overflow: hidden;
+html, body {
     width: 100vw;
     height: 100vh;
-}
-
-.container {
-    width: 100%;
-    height: 100%;
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.background {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 0;
-}
-
-.gradient-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(ellipse at center, rgba(37, 37, 37, 0.8) 0%, rgba(22, 22, 22, 1) 70%);
-}
-
-.particles {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
     overflow: hidden;
+    background: radial-gradient(ellipse at 50% 60%, #1a1f28 0%, #0b0e13 60%, #050608 100%);
+    color: var(--text);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
 }
 
-.particle {
-    position: absolute;
-    width: 4px;
-    height: 4px;
-    background: var(--brand-color);
-    border-radius: 50%;
-    opacity: 0;
-    animation: float 15s infinite;
+/* Brilho vermelho nos cantos, como nas abas do lobby. */
+.glow {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at 0% 0%, rgba(255, 79, 94, 0.16), transparent 40%),
+        radial-gradient(circle at 100% 100%, rgba(255, 79, 94, 0.12), transparent 45%);
 }
 
-@keyframes float {
-    0% {
-        transform: translateY(100vh) scale(0);
-        opacity: 0;
-    }
-    10% {
-        opacity: 0.6;
-    }
-    90% {
-        opacity: 0.6;
-    }
-    100% {
-        transform: translateY(-10vh) scale(1);
-        opacity: 0;
-    }
+.watermark {
+    position: fixed;
+    right: -6vw;
+    bottom: -14vh;
+    width: 62vw;
+    opacity: 0.04;
+    pointer-events: none;
 }
 
 .content {
     position: relative;
-    z-index: 10;
-    text-align: center;
-    max-width: 600px;
-    width: 90%;
-}
-
-.logo-section {
-    margin-bottom: 60px;
-    animation: fadeInDown 1s ease-out;
-}
-
-.logo-img {
-    width: 280px;
-    max-width: 80%;
-    height: auto;
-}
-
-.loading-section {
-    margin-bottom: 50px;
-    animation: fadeInUp 1s ease-out 0.3s both;
-}
-
-.loading-text {
-    font-size: 18px;
-    font-weight: 500;
-    color: var(--lightest-color);
-    margin-bottom: 20px;
-    min-height: 27px;
-}
-
-.progress-container {
-    width: 100%;
-    height: 6px;
-    background: var(--dark-color);
-    border-radius: 3px;
-    overflow: hidden;
-    position: relative;
-}
-
-.progress-bar {
+    width: min(560px, 90vw);
+    margin: 0 auto;
     height: 100%;
-    width: 0%;
-    background: linear-gradient(90deg, var(--brand-color), #ffaa33);
-    border-radius: 3px;
-    transition: width 0.3s ease-out;
-    position: relative;
-    box-shadow: 0 0 20px rgba(251, 155, 4, 0.4);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
 }
 
-.progress-bar::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    top: 0;
-    width: 20px;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3));
-    border-radius: 3px;
+.logo {
+    /* logo.webp tem margens transparentes: as margens negativas recortam-nas */
+    width: 460px;
+    max-width: 100%;
+    align-self: center;
+    margin: -42px -42px -24px -49px;
+    animation: rise 0.8s ease-out both;
 }
 
-.progress-info {
+.panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 18px 20px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    animation: rise 0.8s ease-out 0.15s both;
+}
+
+.progress-head {
     display: flex;
     justify-content: space-between;
-    margin-top: 12px;
-    font-size: 14px;
+    align-items: baseline;
+    margin-bottom: 12px;
 }
 
-.progress-percentage {
-    font-weight: 600;
-    color: var(--brand-color);
+.status {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
 }
 
-.progress-status {
-    color: var(--light-color);
+.percent {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
 }
 
-.tips-section {
-    animation: fadeInUp 1s ease-out 0.6s both;
+.progress {
+    height: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    overflow: hidden;
 }
 
-.tip-label {
+.bar {
+    height: 100%;
+    width: 0;
+    background: var(--accent);
+    box-shadow: 0 0 14px rgba(255, 79, 94, 0.6);
+    transition: width 0.3s ease-out;
+}
+
+.tip { animation-delay: 0.3s; }
+
+.tip h2 {
     font-size: 12px;
-    font-weight: 600;
-    color: var(--brand-color);
-    letter-spacing: 3px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
     margin-bottom: 8px;
 }
 
-.tip-text {
-    font-size: 14px;
-    color: var(--light-color);
-    min-height: 21px;
-    transition: opacity 0.5s ease;
+.slash { color: var(--accent); }
+
+.tip p {
+    font-size: 15px;
+    line-height: 1.45;
+    min-height: 44px;
+    transition: opacity 0.4s ease;
 }
 
-@keyframes fadeInDown {
-    from {
-        opacity: 0;
-        transform: translateY(-30px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes fadeInUp {
-    from {
-        opacity: 0;
-        transform: translateY(30px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+@keyframes rise {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
 }

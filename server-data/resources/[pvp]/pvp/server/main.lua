@@ -69,6 +69,37 @@ function PVP.Refresh(src)
 
 end
 
+-- Avatar do Discord. A API só o dá com o token de um bot: convar só do servidor "discord:botToken" (já está no server.cfg).
+-- Sem token, ou sem o Discord ligado ao FiveM, fica o último avatar gravado (ou nenhum: a NUI mostra a inicial do nome).
+
+--- URL do avatar no CDN do Discord. Só aceita o formato do Discord, para nunca mostrar um URL vindo de fora.
+--- Sem avatar próprio (hash nil), devolve o avatar padrão que o Discord mostra a essa conta.
+function PVP.AvatarUrl(id, hash)
+    if type(id) ~= 'string' or #id > 20 or not id:match('^%d+$') then return nil end
+    -- (id >> 22) % 6 sem inteiros de 64 bits: dividir por 2^22 é exato em vírgula flutuante.
+    if hash == nil then return ('https://cdn.discordapp.com/embed/avatars/%d.png'):format(math.floor(tonumber(id) / 4194304) % 6) end
+    if type(hash) ~= 'string' or #hash > 40 or not (hash:match('^%x+$') or hash:match('^a_%x+$')) then return nil end
+    return ('https://cdn.discordapp.com/avatars/%s/%s.png?size=128'):format(id, hash)
+end
+assert(PVP.AvatarUrl('80351110224678912', 'a_1f2e') == 'https://cdn.discordapp.com/avatars/80351110224678912/a_1f2e.png?size=128')
+assert(PVP.AvatarUrl('80351110224678912', nil) == 'https://cdn.discordapp.com/embed/avatars/5.png')assert(PVP.AvatarUrl('123', '../x') == nil and PVP.AvatarUrl('12a', 'ff') == nil and PVP.AvatarUrl('123', 5) == nil)
+
+function PVP.FetchAvatar(src)
+    local p = PVP.Players[src]
+    local token = GetConvar('discord:botToken', '')
+    local id = (GetPlayerIdentifierByType(src, 'discord') or ''):match('^discord:(%d+)$')
+    if not p or token == '' or not id then return end
+    PerformHttpRequest(('https://discord.com/api/v10/users/%s'):format(id), function(status, body)
+        if status ~= 200 or PVP.Players[src] ~= p then return end
+        local ok, user = pcall(json.decode, body or '')
+        local url = ok and type(user) == 'table' and PVP.AvatarUrl(id, user.avatar)
+        if not url or url == p.avatar then return end
+        p.avatar = url
+        DB.SetAvatar(p.identifier, url)
+        Party.Push(Party.Get(src))
+    end, 'GET', '', { Authorization = 'Bot ' .. token })
+end
+
 -- Quem ainda não tem aparência recebe uma por defeito (gravada pelo servidor, via export do esx_skin) e muda-a no
 -- Vestuário. O editor do esx_skin não é usado: só abre com o esx_identity/esx_multicharacter, que não existem aqui.
 local DEFAULT_SKIN = { sex = 0 }
@@ -98,6 +129,7 @@ local function loadPlayer(src, xPlayer)
         pid = row.pid,
         name = displayName(row),
         named = row.nickname ~= nil,
+        avatar = row.avatar,
         status = previous and previous.status or PVP.Status.Available,
         coins = row.coins,
         mmr = row.mmr,
@@ -125,7 +157,9 @@ local function loadPlayer(src, xPlayer)
     SetPlayerRoutingBucket(src, bucket)
 
     PVP.ShareSkins(src, PVP.Players[src].equipped)
+    Clothing.Migrate(PVP.Players[src])
     Party.OnPlayerLoaded(src)
+    PVP.FetchAvatar(src)
     TriggerClientEvent('pvp:client:ready', src, true)
 end
 
@@ -160,10 +194,11 @@ end
 
 lib.callback.register('pvp:getLobbyData', function(src)
     local p = PVP.Players[src]
-    if not p then return end
+    local party = Party.Get(src) -- ainda sem grupo: loadPlayer está a meio (à espera da BD); o client volta a pedir
+    if not p or not party then return end
     return {
         profile = PVP.Profile(p),
-        party = Party.Payload(Party.Get(src)),
+        party = Party.Payload(party),
         counts = Matchmaking.Counts(),
         match = Matches.PayloadFor(src),
         settings = p.settings,

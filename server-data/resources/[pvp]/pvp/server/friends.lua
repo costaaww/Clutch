@@ -41,12 +41,12 @@ lib.callback.register('pvp:friends:get', function(src)
     if not p then return err end
     local friends, incoming, outgoing = {}, {}, {}
     for _, row in ipairs(MySQL.query.await([[
-        SELECT f.identifier AS requester, f.status, o.identifier AS other, o.pid, COALESCE(o.nickname, CONCAT('Jogador #', o.pid)) AS name
+        SELECT f.identifier AS requester, f.status, o.identifier AS other, o.pid, o.avatar, COALESCE(o.nickname, CONCAT('Jogador #', o.pid)) AS name
         FROM pvp_friends f
         JOIN pvp_players o ON o.identifier = IF(f.identifier = ?, f.friend_identifier, f.identifier)
         WHERE f.identifier = ? OR f.friend_identifier = ?]], { p.identifier, p.identifier, p.identifier }) or {}) do
         local online = sourceOf(row.other)
-        local entry = { pid = row.pid, name = row.name, online = online ~= nil, status = online and PVP.Players[online].status or nil }
+        local entry = { pid = row.pid, name = row.name, avatar = row.avatar, online = online ~= nil, status = online and PVP.Players[online].status or nil }
         if row.status == 'accepted' then
             friends[#friends + 1] = entry
         elseif row.requester == p.identifier then
@@ -60,7 +60,7 @@ lib.callback.register('pvp:friends:get', function(src)
         return a.name:lower() < b.name:lower()
     end)
     local blocked = MySQL.query.await([[
-        SELECT o.pid, COALESCE(o.nickname, CONCAT('Jogador #', o.pid)) AS name
+        SELECT o.pid, o.avatar, COALESCE(o.nickname, CONCAT('Jogador #', o.pid)) AS name
         FROM pvp_blocks b JOIN pvp_players o ON o.identifier = b.blocked_identifier
         WHERE b.identifier = ? ORDER BY b.created_at DESC]], { p.identifier }) or {}
     return { ok = true, friends = friends, incoming = incoming, outgoing = outgoing, blocked = blocked, max = Config.Friends.Max }

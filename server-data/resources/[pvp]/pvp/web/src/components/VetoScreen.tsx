@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar'
 import { t } from '../i18n'
 import { formatClock, useNow } from '../hooks/useNow'
 import type { Match, Mode, Result, Side } from '../types'
@@ -39,8 +40,9 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
       </div>
       {match.teams[side].map(p => (
         <div key={p.id} className={`veto-player ${p.id === selfId ? 'self' : ''}`}>
-          <RankBadge rank={p.rank} size={26} />
+          <Avatar src={p.avatar} name={p.name} size={26} />
           <span>{p.name}</span>
+          <RankBadge rank={p.rank} size={26} />
         </div>
       ))}
     </div>

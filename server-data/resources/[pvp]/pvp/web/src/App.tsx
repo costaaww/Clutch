@@ -12,6 +12,7 @@ import { VetoScreen } from './components/VetoScreen'
 import { fetchNui, isBrowser, useNuiEvent } from './hooks/useNui'
 import { useToasts } from './hooks/useToasts'
 import { loadMock, mockRun } from './mock'
+import { processClothingPhoto } from './clothingPhoto'
 import { PlayPage } from './pages/PlayPage'
 import { LoadoutPage } from './pages/LoadoutPage'
 import { PassPage } from './pages/PassPage'
@@ -20,6 +21,7 @@ import { RankingPage } from './pages/RankingPage'
 import { WardrobePage, type WardrobeView } from './pages/WardrobePage'
 import { ShopPage } from './pages/ShopPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { AdminPage, AdminSpectate, type SpectateView } from './pages/AdminPage'
 import type { ChatMessage, Counts, GameResult, GameState, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot } from './types'
 
 // Separadores onde a cena 3D fica visível (os outros cobrem o ecrã com um painel).
@@ -85,6 +87,9 @@ export default function App() {
     setBuyOpen(false)
   })
   useNuiEvent<GameResult>('game:result', setResult)
+  useNuiEvent('clothing:photo', processClothingPhoto) // /pvpfotos (admin)
+  const [adminView, setAdminView] = useState<SpectateView | null>(null)
+  useNuiEvent<SpectateView | false>('admin:spectate', data => setAdminView(data || null))
 
   useNuiEvent<LobbyOpen>('lobby:open', data => {
     setLanguage(data.settings?.language, data.lang)
@@ -129,6 +134,17 @@ export default function App() {
   useEffect(() => {
     fetchNui('ui:ready')
     if (isBrowser) loadMock()
+    // No lobby o jogo também recebe o teclado (Alt+Enter); a escrever num campo, deixa de receber.
+    const typing = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null
+      fetchNui('ui:typing', { typing: e.type === 'focusin' && !!el?.matches('input, textarea, [contenteditable]') })
+    }
+    document.addEventListener('focusin', typing)
+    document.addEventListener('focusout', typing)
+    return () => {
+      document.removeEventListener('focusin', typing)
+      document.removeEventListener('focusout', typing)
+    }
   }, [])
 
   // Remove convites expirados.
@@ -157,10 +173,12 @@ export default function App() {
       else if (inviteOpen) setInviteOpen(false)
       else if (friendsOpen) setFriendsOpen(false)
       else if (focused !== null) focus(null) // o lobby em si não se fecha: só sai quando a partida começa
+      // Nas outras abas, ESC volta a Jogar (não enquanto se escreve nem no editor do Vestuário).
+      else if (tab !== 'play' && wardrobeView !== 'editor' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) setTab('play')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visible, inviteOpen, friendsOpen, focused, focus, match, result])
+  }, [visible, inviteOpen, friendsOpen, focused, focus, match, result, tab, wardrobeView])
 
   /** Chama uma ação no servidor (via Lua) e mostra o erro/mensagem devolvidos. */
   const run = useCallback(async (event: string, data: object = {}) => {
@@ -176,6 +194,7 @@ export default function App() {
   }
 
   if (!visible || !lobby || !party) {
+    if (adminView) return <AdminSpectate view={adminView} />
     return game ? <GameHud game={game} hit={hit} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} /> : null
   }
   // No editor a cena 3D continua visível (o boneco), mas com o fundo dos menus por cima e sem nomes.
@@ -183,9 +202,11 @@ export default function App() {
   const sceneVisible = SCENE_TABS.includes(tab) && !(tab === 'wardrobe' && wardrobeView === 'covered')
 
   return (
-    <div className={`lobby ${sceneVisible ? 'scene' : 'covered'} ${editorView ? 'editor-view' : ''}`}>
+    <div className={`lobby ${sceneVisible ? 'scene' : 'covered'} ${editorView ? 'editor-view' : ''} tab-${tab}`}>
       <div className="vignette" />
-      <TopBar tab={tab} onTab={setTab} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} />
+      {!sceneVisible && <div className="watermark" aria-hidden="true"><img src="./logo.webp" alt="" /></div>}
+      <TopBar tab={tab} onTab={setTab} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} admin={lobby.admin}
+        avatar={party.members.find(m => m.id === lobby.selfId)?.avatar} />
 
       {sceneVisible && !editorView && (
         <Nameplates plates={plates} party={party} selfId={lobby.selfId} focused={focused} onFocus={focus} />
@@ -226,6 +247,7 @@ export default function App() {
             }}
           />
         )}
+        {tab === 'admin' && lobby.admin && <AdminPage run={run} />}
         {tab === 'ranking' && <RankingPage profile={lobby.profile} ranks={lobby.ranks} run={run} />}
       </main>
 
@@ -236,6 +258,9 @@ export default function App() {
       <InviteStack invites={invites} onRespond={respond} />
       {lobby.profile.needsName && (
         <NamePrompt profileId={lobby.profile.id} onDone={profile => setLobby(l => (l ? { ...l, profile: { ...l.profile, ...profile, needsName: false } } : l))} />
+      )}
+      {tab !== 'play' && !editorView && (
+        <button className="esc-hint" onClick={() => setTab('play')}><kbd>ESC</kbd> {t('Voltar')}</button>
       )}
       <Toasts toasts={toasts} />
     </div>

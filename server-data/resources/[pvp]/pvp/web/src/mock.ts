@@ -90,6 +90,31 @@ const mockFriends: FriendsData = {
   blocked: [{ pid: 66, name: 'Troll' }],
 }
 
+const now = Math.floor(Date.now() / 1000)
+const mockAdmin = {
+  ok: true,
+  players: [
+    { id: 1, pid: 1, name: 'Tomás', status: 'available', admin: true },
+    { id: 12, pid: 2, name: 'Rafa', status: 'searching' },
+    { id: 20, pid: 3, name: 'Vortex', status: 'in_match', match: 4 },
+    { id: 21, pid: 8, name: 'Kira', status: 'in_match', match: 4 },
+  ],
+  matches: [{
+    id: 4, mode: '1v1', map: 'Porto', round: 7, phase: 'live', score: { attackers: 4, defenders: 2 }, spectators: 0,
+    players: [{ id: 20, name: 'Vortex', side: 'attackers', kills: 9, deaths: 3 }, { id: 21, name: 'Kira', side: 'defenders', kills: 3, deaths: 9 }],
+  }],
+  openReports: 2,
+  bans: [
+    { id: 3, pid: 66, name: 'Troll', reason: 'Batota (aimbot)', by: 'Tomás', created: now - 7200, status: 'active', idCount: 14, alts: 2 },
+    { id: 2, pid: 71, name: 'Ruido', reason: 'Comportamento tóxico', by: 'Tomás', created: now - 600, expires: now + 82800, remaining: 82800, status: 'active' },
+    { id: 1, pid: 71, name: 'Ruido', reason: 'Spam no chat', by: 'Rafa', created: now - 864000, expires: now - 777600, status: 'expired' },
+  ] as Record<string, unknown>[],
+  reports: [
+    { id: 9, kind: 'anticheat', reason: 'Tiros rejeitados: 5', details: '• dano depois de morrer\n• dano depois de sair da partida', match: '5v5 · Porto · id 4 · ronda 7', status: 'open', created: now - 300, target: { pid: 3, name: 'Vortex' } },
+    { id: 8, kind: 'player', reason: 'Batota', details: 'acerta tudo na cabeça através das paredes', match: '1v1 · Porto · id 3', status: 'open', created: now - 1800, target: { pid: 3, name: 'Vortex' }, reporter: { pid: 2, name: 'Rafa' } },
+    { id: 5, kind: 'player', reason: 'Comportamento tóxico', details: '', status: 'closed', created: now - 90000, handledAt: now - 86000, handledBy: 'Tomás', banned: true, target: { pid: 71, name: 'Ruido' }, reporter: { pid: 8, name: 'Kira' } },
+  ] as Record<string, unknown>[],}
+
 export function mockRun(event: string, payload: Record<string, unknown>): Result {
   if (event === 'party:voice') {
     data.party = { ...data.party, members: data.party.members.map(m => (m.id === data.selfId ? { ...m, voice: payload.on === true } : m)) }
@@ -134,6 +159,23 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     return { ok: true, message: `${f.name} foi bloqueado.` }
   } else if (event === 'friends:unblock') {
     mockFriends.blocked = mockFriends.blocked.filter(x => x.pid !== payload.pid)
+    return { ok: true }
+  } else if (event === 'admin:get') {
+    const q = (k: string) => String(payload[k] ?? '').toLowerCase()
+    const match = (o: unknown, s: string) => !s || JSON.stringify(o).toLowerCase().includes(s)
+    return { ...mockAdmin, bans: mockAdmin.bans.filter(b => match(b, q('bans'))), reports: mockAdmin.reports.filter(r => match(r, q('reports'))) } as Result
+  } else if (event === 'admin:ban') {
+    mockAdmin.bans = [{ id: Date.now(), pid: payload.pid, name: `Jogador #${payload.pid}`, reason: payload.reason || 'Sem motivo', by: 'Tomás', created: now, status: 'active',
+      expires: (payload.hours as number) ? now + (payload.hours as number) * 3600 : undefined, remaining: (payload.hours as number) * 3600 }, ...mockAdmin.bans]
+    return { ok: true, message: `Jogador #${payload.pid} foi banido.` }
+  } else if (event === 'admin:unban') {
+    mockAdmin.bans = mockAdmin.bans.map(b => (b.pid === payload.pid && b.status === 'active' ? { ...b, status: 'revoked', unbannedBy: 'Tomás', unbannedAt: now } : b))
+    return { ok: true, message: 'Desbanido.' }
+  } else if (event === 'admin:closeReport') {
+    mockAdmin.reports = mockAdmin.reports.map(r => (r.id === payload.id ? { ...r, status: 'closed', handledBy: 'Tomás', handledAt: now } : r))
+    mockAdmin.openReports--
+    return { ok: true, message: 'Report marcado como resolvido.' }
+  } else if (event === 'admin:kick' || event === 'admin:endMatch' || event === 'admin:spectate' || event === 'admin:leaveLobby') {
     return { ok: true }
   } else if (event === 'report') {
     return { ok: true, message: 'Report enviado. Obrigado!' }
@@ -190,6 +232,12 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     const limits: Record<string, [number, number]> = {}
     for (const s of data.wardrobe) for (const f of s.fields) limits[f.key] = f.kind === 'prop' ? [-1, 20] : f.names ? [0, 1] : f.step ? [0, 100] : [0, 30]
     return { ok: true, skin: payload.skin, limits } as Result
+  } else if (event === 'clothing:get') {
+    return { ok: true, owned: ['cloth:m:torso_1:3', 'cloth:m:pants_1:5'], rarity: { 'cloth:m:torso_1:7': 'Legendary', 'cloth:m:torso_1:4': 'Epic', 'cloth:m:torso_1:2': 'Rare' },
+      slots: ['torso_1', 'tshirt_1', 'arms', 'pants_1', 'shoes_1', 'mask_1', 'chain_1'].map(key => ({ key, free: key === 'arms' })).concat(['helmet_1', 'glasses_1', 'ears_1', 'watches_1', 'bracelets_1'].map(key => ({ key, free: false, prop: true }))),
+      rarities: [{ id: 'Common', label: 'Comum', color: '#b9bec7', price: 50 }, { id: 'Rare', label: 'Rara', color: '#5b9dff', price: 150 }, { id: 'Epic', label: 'Épica', color: '#bd7bff', price: 400 }, { id: 'Legendary', label: 'Lendária', color: '#ffb938', price: 1000 }] } as Result
+  } else if (event === 'clothing:buy') {
+    return { ok: true, message: 'Compraste a peça.' } as Result
   } else if (event === 'wardrobe:saveSkin') {
     return { ok: true, message: 'Personagem guardado.' } as Result
   } else if (event === 'shop:get') {
@@ -239,7 +287,7 @@ let mockGame: GameState
 
 /** Partida simulada: ronda 3 (fase de compra, B abre o menu) → combate com kills → resultado no lobby. */
 function startMockGame() {
-  const player = (id: number, name: string, k: number) => ({ id, name, alive: true, kills: k, deaths: 1, assists: 0, money: 1900 + k * 400 })
+  const player = (id: number, name: string, k: number) => ({ id, name, avatar: id % 2 ? 'https://cdn.discordapp.com/embed/avatars/' + (id % 6) + '.png' : undefined, alive: true, kills: k, deaths: 1, assists: 0, money: 1900 + k * 400 })
   mockGame = {
     mode: '5v5', map: 'Pedreira', round: 3, roundsToWin: 10, phase: 'buy', timeLeft: 6, deadline: 0,
     score: { attackers: 1, defenders: 1 }, myTeam: 'attackers',
@@ -346,6 +394,7 @@ export function loadMock() {
       { id: 'bell', label: 'Sino' }, { id: 'mission', label: 'Missão' },
     ],
     selfId: 1,
+    admin: true,
     profile: {
       id: 1,
       name: 'Jogador #1',
@@ -360,7 +409,7 @@ export function loadMock() {
       leader: 1,
       maxSize: 5,
       members: [
-        { id: 1, pid: 1, name: 'Tomás', status: 'available', isLeader: true, rank: rank('gold', 'Ouro', '#e6b84a', 1340, 2, 0.4) },
+        { id: 1, pid: 1, name: 'Tomás', avatar: 'https://cdn.discordapp.com/embed/avatars/0.png', status: 'available', isLeader: true, rank: rank('gold', 'Ouro', '#e6b84a', 1340, 2, 0.4) },
         { id: 12, pid: 2, name: 'Rafa', status: 'available', isLeader: false, voice: true, rank: rank('platinum', 'Platina', '#46c1c4', 1720, 1, 0.2) },
         { id: 15, pid: 9, name: 'Inês', status: 'available', isLeader: false, rank: rank('silver', 'Prata', '#b4bec8', 1010, 3, 0.7) },
       ],
@@ -381,7 +430,7 @@ export function loadMock() {
     ],
   }
 
-  const members = data.party.members.map(m => ({ id: m.id, name: m.name, rank: m.rank }))
+  const members = data.party.members.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, rank: m.rank }))
   mockMatch = {
     id: 1, mode: '5v5', phase: 'draw', myTeam: 'attackers', turn: 'attackers', firstBan: 'attackers', timeLeft: 4, deadline: 0,
     maps: [

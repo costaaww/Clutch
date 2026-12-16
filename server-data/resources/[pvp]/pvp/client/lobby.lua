@@ -465,6 +465,9 @@ end
 local function sceneLoop()
     local nextPlates = 0
     while Lobby.open do
+        -- O jogo também recebe o teclado (SetNuiFocusKeepInput, para o Alt+Enter): só o push-to-talk passa.
+        DisableAllControlActions(0)
+        EnableControlAction(0, 249, true)
         HideHudAndRadarThisFrame()
         NetworkOverrideClockTime(cfg.Hour, 0, 0)
         if GetGameTimer() >= nextPlates then

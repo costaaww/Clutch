@@ -19,6 +19,7 @@ shared_scripts {
     'shared/weaponskins.lua',
     'shared/loadout.lua',
     'shared/shop.lua',
+    'shared/clothing.lua',
 }
 
 server_scripts {
@@ -34,11 +35,13 @@ server_scripts {
     'server/settings.lua',
     'server/shop.lua',
     'server/wardrobe.lua',
+    'server/clothing.lua',
     'server/loadout.lua',
     'server/reports.lua',
     'server/seasons.lua',
     'server/progression.lua',
     'server/friends.lua',
+    'server/admin.lua',
 }
 
 client_scripts {
@@ -49,10 +52,13 @@ client_scripts {
     'client/matchmaking.lua',
     'client/matches.lua',
     'client/game.lua',
+    'client/crouch.lua',
     'client/settings.lua',
     'client/shop.lua',
     'client/wardrobe.lua',
+    'client/clothing.lua',
     'client/weaponskins.lua',
+    'client/admin.lua',
 }
 
 -- A NUI é compilada (web/ → npm run build) para web/dist.
@@ -62,6 +68,8 @@ files {
     'web/dist/index.html',
     'web/dist/**/*',
     'stream/skinforge.ytyp',
+    'data/clothing.json', -- quantas peças há de cada campo (gerado pelo /pvpfotos)
+    'clothes/*.webp',     -- fotos das peças (geradas pelo /pvpfotos; aparecem depois de "restart pvp")
 }
 
 -- Skins de armas: os modelos em stream/ são enviados automaticamente; o .ytyp regista-os no jogo.

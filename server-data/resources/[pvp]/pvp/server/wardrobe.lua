@@ -78,6 +78,7 @@ lib.callback.register('pvp:wardrobe:saveSkin', function(src, changes)
     if not Utils.Throttle(src, 'wardrobe:saveSkin', 2000) then return { ok = false, error = T.TooFast } end
 
     local skin = PVP.MergeSkin(p.skin, changes)
+    if #Clothing.Unowned(skin, p.inventory) > 0 then return { ok = false, error = T.ClothingNotOwned } end
     local done = promise.new()
     exports.esx_skin:SaveSkin(src, skin, function(success, reason) done:resolve({ success, reason }) end)
     local result = Citizen.Await(done)

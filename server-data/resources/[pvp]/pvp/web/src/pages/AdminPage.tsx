@@ -1,0 +1,341 @@
+import { formatNumber, getLanguage, t } from '../i18n'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import type { PlayerStatus, Result } from '../types'
+
+interface AdminPlayer { id: number; pid: number; name: string; status: PlayerStatus; match?: number; admin?: boolean }
+interface AdminMatchPlayer { id: number; pid?: number; name: string; side: 'attackers' | 'defenders'; kills: number; deaths: number; left?: boolean }
+interface AdminMatch {
+  id: number; mode: string; map: string; round: number; phase: string
+  score: { attackers: number; defenders: number }; players: AdminMatchPlayer[]; spectators: number
+}
+interface AdminBan {
+  id: number; pid: number; name: string; reason: string; by: string
+  created: number; expires?: number; remaining?: number
+  status: 'active' | 'expired' | 'revoked'; unbannedAt?: number; unbannedBy?: string
+  idCount?: number; alts?: number
+}
+interface AdminReport {
+  id: number; kind: 'player' | 'anticheat'; reason: string; details: string; match?: string
+  status: 'open' | 'closed'; created: number; handledAt?: number; handledBy?: string; banned?: boolean
+  target: { pid: number; name: string }; reporter?: { pid: number; name: string }
+}
+interface AdminData extends Result {
+  players?: AdminPlayer[]; matches?: AdminMatch[]; bans?: AdminBan[]; reports?: AdminReport[]; openReports?: number
+}
+type Side = 'reports' | 'bans' | 'ban'
+
+const list = <T,>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : [])
+const has = (text: string | number | undefined, q: string) => String(text ?? '').toLowerCase().includes(q)
+
+const DURATIONS = [
+  { hours: 1, label: '1 hora' },
+  { hours: 24, label: '1 dia' },
+  { hours: 168, label: '7 dias' },
+  { hours: 720, label: '30 dias' },
+  { hours: 0, label: 'Permanente' },
+]
+const STATUS: Record<PlayerStatus, string> = { available: 'Disponível', searching: 'Na fila', in_match: 'Em partida' }
+const PHASE: Record<string, string> = { buy: 'Compra', live: 'Combate', end: 'Fim de ronda' }
+const BAN_STATUS = { active: 'Ativo', expired: 'Expirado', revoked: 'Desbanido' }
+
+function duration(seconds: number) {
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} h`
+  const d = Math.floor(seconds / 86400), h = Math.round((seconds % 86400) / 3600)
+  return h ? `${d} d ${h} h` : `${d} d`
+}
+const date = (s?: number) =>
+  s ? new Date(s * 1000).toLocaleString(getLanguage() === 'en' ? 'en-GB' : 'pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+
+function Search({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <div className="adm-search">
+      <input value={value} maxLength={40} placeholder={t(placeholder)} onChange={e => onChange(e.target.value)} />
+      {value && <button onClick={() => onChange('')}>×</button>}
+    </div>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="adm-field"><span>{t(label)}</span><div>{children}</div></div>
+}
+
+/** Aba Admin. Só aparece quando o servidor diz que o jogador é admin; o servidor volta a verificar cada ação. */
+export function AdminPage({ run }: { run: (event: string, data?: object) => Promise<Result> }) {
+  const [data, setData] = useState<AdminData | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const [side, setSide] = useState<Side>('reports')
+  const [open, setOpen] = useState<string | null>(null)
+  const [qPlayers, setQPlayers] = useState('')
+  const [qMatches, setQMatches] = useState('')
+  const [qBans, setQBans] = useState('')
+  const [qReports, setQReports] = useState('')
+  const [pid, setPid] = useState('')
+  const [reason, setReason] = useState('')
+  const [hours, setHours] = useState(24)
+
+  // Bans e reports pesquisam na base de dados; jogadores e partidas filtram aqui.
+  const load = useCallback(async () => {
+    const res = (await run('admin:get', { bans: qBans, reports: qReports })) as AdminData
+    if (res.ok) setData(res)
+  }, [run, qBans, qReports])
+
+  useEffect(() => {
+    const first = setTimeout(load, 300)
+    const timer = setInterval(load, 5000)
+    return () => { clearTimeout(first); clearInterval(timer) }
+  }, [load])
+
+  /** Ações que não se desfazem pedem um segundo clique. */
+  const act = async (key: string, event: string, payload: object) => {
+    if (confirm !== key) return setConfirm(key)
+    setConfirm(null)
+    const res = await run(event, payload)
+    if (res.ok) load()
+    return res
+  }
+
+  const ban = async () => {
+    const res = await act('ban', 'admin:ban', { pid: Number(pid), reason, hours })
+    if (res?.ok) { setPid(''); setReason(''); setSide('bans') }
+  }
+
+  const prefillBan = (targetPid: number, why = '') => {
+    setPid(String(targetPid))
+    setReason(why)
+    setSide('ban')
+  }
+
+  const toggle = (key: string) => setOpen(o => (o === key ? null : key))
+
+  const qp = qPlayers.trim().toLowerCase()
+  const players = list(data?.players).filter(p => !qp || has(p.name, qp) || has(p.pid, qp))
+  const qm = qMatches.trim().toLowerCase()
+  const matches = list(data?.matches).filter(m =>
+    !qm || has(m.id, qm) || has(m.mode, qm) || has(t(m.map), qm) || list(m.players).some(p => has(p.name, qm) || has(p.pid, qm)))
+  const bans = list(data?.bans)
+  const reports = list(data?.reports)
+  const openReports = data?.openReports ?? 0
+
+  return (
+    <div className="adm">
+      <section className="panel adm-col">
+        <div className="panel-head">
+          <h3>{t('Jogadores online')} <span className="adm-count">{list(data?.players).length}</span></h3>
+          <button className="btn ghost small" onClick={() => run('admin:leaveLobby')}>{t('Sair do lobby')}</button>
+        </div>
+        <p className="adm-hint">{t('Fora do lobby, escreve /lobby no chat (T) para voltar.')}</p>
+        <Search value={qPlayers} onChange={setQPlayers} placeholder="Pesquisar por nome ou ID" />
+        <div className="adm-list">
+          {!players.length && <p className="adm-empty">{t('Sem resultados.')}</p>}
+          {players.map(p => (
+            <div key={p.id} className="adm-row">
+              <span className="adm-pid">#{p.pid}</span>
+              <div className="adm-main">
+                <div className="adm-name">{p.name} {p.admin && <span className="tag accent">{t('Admin')}</span>}</div>
+                <div className="adm-sub">{t(STATUS[p.status] ?? p.status)}{p.match ? ` · ${t('Partida')} ${p.match}` : ''}</div>
+              </div>
+              {!p.admin && (
+                <div className="adm-actions">
+                  <button className="btn ghost small" onClick={() => prefillBan(p.pid)}>{t('Banir')}</button>
+                  <button className={`btn small ${confirm === `kick:${p.pid}` ? '' : 'ghost'}`}
+                    onClick={() => act(`kick:${p.pid}`, 'admin:kick', { pid: p.pid, reason: t('Expulso por um administrador') })}>
+                    {confirm === `kick:${p.pid}` ? t('Confirmar') : t('Expulsar')}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel adm-col">
+        <div className="panel-head"><h3>{t('Partidas a decorrer')} <span className="adm-count">{list(data?.matches).length}</span></h3></div>
+        <Search value={qMatches} onChange={setQMatches} placeholder="Pesquisar por jogador, ID, modo ou mapa" />
+        <div className="adm-list">
+          {!matches.length && <p className="adm-empty">{t(qm ? 'Sem resultados.' : 'Nenhuma partida a decorrer.')}</p>}
+          {matches.map(m => (
+            <div key={m.id} className="adm-match">
+              <div className="adm-match-head">
+                <div>
+                  <div className="adm-name">{m.mode} · {t(m.map)}</div>
+                  <div className="adm-sub">{t('Partida')} {m.id} · {t('Ronda')} {m.round} · {t(PHASE[m.phase] ?? m.phase)}{m.spectators ? ` · ${m.spectators} ${t('a assistir')}` : ''}</div>
+                </div>
+                <div className="adm-score"><span>{m.score.attackers}</span>:<span>{m.score.defenders}</span></div>
+              </div>
+              <div className="adm-teams">
+                {(['attackers', 'defenders'] as const).map(s => (
+                  <div key={s}>
+                    <div className="adm-side">{t(s === 'attackers' ? 'Atacantes' : 'Defensores')}</div>
+                    {list(m.players).filter(p => p.side === s).map(p => (
+                      <div key={p.id} className={`adm-mp ${p.left ? 'left' : ''} ${qm && (has(p.name, qm) || has(p.pid, qm)) ? 'hit' : ''}`}>
+                        <span>{p.name}{p.pid ? <small> #{p.pid}</small> : null}</span><span>{p.kills}/{p.deaths}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+              <div className="adm-actions">
+                <button className="btn ghost small" onClick={() => run('admin:spectate', { id: m.id })}>{t('Assistir')}</button>
+                <button className={`btn small ${confirm === `end:${m.id}` ? '' : 'ghost'}`} onClick={() => act(`end:${m.id}`, 'admin:endMatch', { id: m.id })}>
+                  {confirm === `end:${m.id}` ? t('Confirmar') : t('Terminar')}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel adm-col">
+        <div className="adm-tabs">
+          <button className={side === 'reports' ? 'active' : ''} onClick={() => setSide('reports')}>
+            {t('Reports')} {openReports > 0 && <span className="adm-badge">{openReports}</span>}
+          </button>
+          <button className={side === 'bans' ? 'active' : ''} onClick={() => setSide('bans')}>{t('Bans')}</button>
+          <button className={side === 'ban' ? 'active' : ''} onClick={() => setSide('ban')}>{t('Banir jogador')}</button>
+        </div>
+
+        {side === 'reports' && (
+          <>
+            <Search value={qReports} onChange={setQReports} placeholder="Pesquisar por jogador, ID, motivo ou detalhes" />
+            <div className="adm-list">
+              {!reports.length && <p className="adm-empty">{t(qReports ? 'Sem resultados.' : 'Nenhum report.')}</p>}
+              {reports.map(r => (
+                <div key={r.id} className={`adm-item ${r.status === 'closed' ? 'done' : ''} ${open === `r${r.id}` ? 'open' : ''}`}>
+                  <button className="adm-item-head" onClick={() => toggle(`r${r.id}`)}>
+                    <span className={`adm-dot ${r.status}`} />
+                    <div className="adm-main">
+                      <div className="adm-name">
+                        {r.target.name} <small className="adm-pid">#{r.target.pid}</small>
+                        {r.kind === 'anticheat' && <span className="tag accent">{t('Anti-batota')}</span>}
+                        {r.banned && <span className="tag">{t('Banido')}</span>}
+                      </div>
+                      <div className="adm-sub">{t(r.reason)} · {date(r.created)}</div>
+                    </div>
+                  </button>
+                  {open === `r${r.id}` && (
+                    <div className="adm-detail">
+                      <Field label="Reportado">{r.target.name} (#{r.target.pid})</Field>
+                      <Field label="Por">{r.reporter ? `${r.reporter.name} (#${r.reporter.pid})` : t('Sistema anti-batota')}</Field>
+                      <Field label="Motivo">{t(r.reason)}</Field>
+                      <Field label="Detalhes"><span className="adm-pre">{r.details || '—'}</span></Field>
+                      <Field label="Partida">{r.match ?? '—'}</Field>
+                      <Field label="Data">{date(r.created)}</Field>
+                      <Field label="Estado">
+                        {r.status === 'open' ? t('Aberto') : `${t('Resolvido')} · ${r.handledBy ?? '—'} · ${date(r.handledAt)}`}
+                      </Field>
+                      <div className="adm-actions">
+                        {!r.banned && <button className="btn ghost small" onClick={() => prefillBan(r.target.pid, t(r.reason))}>{t('Banir')}</button>}
+                        {r.status === 'open' && (
+                          <button className={`btn small ${confirm === `close:${r.id}` ? '' : 'ghost'}`} onClick={() => act(`close:${r.id}`, 'admin:closeReport', { id: r.id })}>
+                            {confirm === `close:${r.id}` ? t('Confirmar') : t('Resolver')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {side === 'bans' && (
+          <>
+            <Search value={qBans} onChange={setQBans} placeholder="Pesquisar por Ban ID, jogador, ID, motivo ou staff" />
+            <div className="adm-list">
+              {!bans.length && <p className="adm-empty">{t(qBans ? 'Sem resultados.' : 'Nenhum ban.')}</p>}
+              {bans.map(b => (
+                <div key={b.id} className={`adm-item ${b.status !== 'active' ? 'done' : ''} ${open === `b${b.id}` ? 'open' : ''}`}>
+                  <button className="adm-item-head" onClick={() => toggle(`b${b.id}`)}>
+                    <span className={`adm-dot ${b.status}`} />
+                    <div className="adm-main">
+                      <div className="adm-name"><span className="adm-banid">{t('Ban')} #{b.id}</span> {b.name} <small className="adm-pid">#{b.pid}</small></div>
+                      <div className="adm-sub">
+                        {b.reason} · {b.status === 'active'
+                          ? (b.expires ? `${t('termina em')} ${duration(b.remaining ?? 0)}` : t('Permanente'))
+                          : t(BAN_STATUS[b.status])}
+                      </div>
+                    </div>
+                  </button>
+                  {open === `b${b.id}` && (
+                    <div className="adm-detail">
+                      <Field label="Ban ID">#{b.id}</Field>
+                      <Field label="Jogador">{b.name} (#{b.pid})</Field>
+                      <Field label="Motivo">{b.reason}</Field>
+                      <Field label="Data">{date(b.created)}</Field>
+                      <Field label="Duração">{b.expires ? duration(b.expires - b.created) : t('Permanente')}</Field>
+                      <Field label="Termina">{b.expires ? date(b.expires) : t('Nunca')}</Field>
+                      <Field label="Tempo restante">
+                        {b.status !== 'active' ? '—' : b.expires ? duration(b.remaining ?? 0) : t('Permanente')}
+                      </Field>
+                      <Field label="Staff">{b.by}</Field>
+                      <Field label="Identificadores">{t('{0} bloqueados (licenças, contas, IP e HWID)', b.idCount ?? 0)}</Field>
+                      <Field label="Outras contas">{b.alts ? t('{0} com identificadores em comum', b.alts) : '—'}</Field>
+                      <Field label="Estado">
+                        {t(BAN_STATUS[b.status])}{b.status === 'revoked' ? ` · ${b.unbannedBy ?? '—'} · ${date(b.unbannedAt)}` : ''}
+                      </Field>
+                      {b.status === 'active' && (
+                        <div className="adm-actions">
+                          <button className={`btn small ${confirm === `unban:${b.id}` ? '' : 'ghost'}`} onClick={() => act(`unban:${b.id}`, 'admin:unban', { pid: b.pid })}>
+                            {confirm === `unban:${b.id}` ? t('Confirmar') : t('Desbanir')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {side === 'ban' && (
+          <div className="adm-form">
+            <label className="report-field">
+              <span>{t('ID fixo')}</span>
+              <input value={pid} inputMode="numeric" placeholder="123" onChange={e => setPid(e.target.value.replace(/\D/g, ''))} />
+            </label>
+            <label className="report-field">
+              <span>{t('Motivo')}</span>
+              <input value={reason} maxLength={120} onChange={e => setReason(e.target.value)} />
+            </label>
+            <div className="report-field">
+              <span>{t('Duração')}</span>
+              <div className="report-reasons">
+                {DURATIONS.map(d => (
+                  <button key={d.hours} className={`chip ${hours === d.hours ? 'active' : ''}`} onClick={() => setHours(d.hours)}>{t(d.label)}</button>
+                ))}
+              </div>
+            </div>
+            <p className="adm-hint">{t('Banir resolve os reports abertos contra o jogador.')}</p>
+            <button className={`btn ${confirm === 'ban' ? '' : 'ghost'}`} disabled={!pid} onClick={ban}>
+              {confirm === 'ban' ? t('Confirmar ban') : t('Banir')}
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+export interface SpectateView {
+  state: { round: number; score: { attackers: number; defenders: number }; teams: Record<'attackers' | 'defenders', { id: number; name: string; alive: boolean; left?: boolean; kills: number; deaths: number }[]> }
+  target?: string
+}
+
+/** Barra do modo espectador do admin (sem foco da NUI: as teclas são lidas no Lua). */
+export function AdminSpectate({ view }: { view: SpectateView }) {
+  const { state } = view
+  return (
+    <div className="adm-spec">
+      <div className="adm-spec-score">
+        <span>{t('Atacantes')}</span><b>{formatNumber(state.score.attackers)}</b>
+        <small>{t('Ronda')} {state.round}</small>
+        <b>{formatNumber(state.score.defenders)}</b><span>{t('Defensores')}</span>
+      </div>
+      <div className="adm-spec-target">{view.target ? `${t('A assistir')}: ${view.target}` : t('À espera de jogadores vivos…')}</div>
+      <div className="adm-spec-keys">← → {t('trocar de jogador')} · Backspace {t('sair')}</div>
+    </div>
+  )
+}

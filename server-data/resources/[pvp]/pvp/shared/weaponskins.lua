@@ -73,26 +73,12 @@ SkinGuns = {
         { t = 'ossuary', model = 'w_vg_specialcarbine_mk2_ossuary', kind = 'l', fx = { vec3(0.3560, 0.0000, 0.1200) }, sp = { { p = 'wisp', at = vec3(0.2425, 0.0000, 0.0470), ax = 'x', w = 110.0 } } },
         { t = 'ember', model = 'w_vg_specialcarbine_mk2_ember', kind = 'l', fx = { vec3(0.1925, 0.0000, 0.0880), vec3(0.4900, 0.0000, 0.0611) }, sp = { { p = 'runes', at = vec3(0.2675, 0.0000, 0.0470), ax = 'x', w = -55.0 } } },
     } },
-    { weapon = 'WEAPON_PISTOL_MK2', label = 'Pistol Mk II', class = 'Pistols', skins = {
-        { t = 'heirloom', model = 'w_vg_pistol_mk2_heirloom', kind = 'p', fx = {  }, sp = {  } },
-        { t = 'crew', model = 'w_vg_pistol_mk2_crew', kind = 'p', fx = {  }, sp = { { p = 'beacon_s', at = vec3(-0.0384, 0.0000, 0.0580), ax = 'z', w = 200.0 } } },
-        { t = 'coin', model = 'w_vg_pistol_mk2_coin', kind = 'p', fx = {  }, sp = { { p = 'coin_s', at = vec3(0.1271, 0.0000, 0.0708), ax = 'z', w = 160.0 } } },
-        { t = 'cryo', model = 'w_vg_pistol_mk2_cryo', kind = 'p', fx = { vec3(0.0822, 0.0000, 0.0043), vec3(0.1236, 0.0000, 0.0043) }, sp = { { p = 'fan_s', at = vec3(0.0164, 0.0160, 0.0380), ax = 'y', w = 420.0 }, { p = 'fan_s', at = vec3(0.0164, -0.0160, 0.0380), ax = 'y', w = -420.0 } } },
-        { t = 'sugar', model = 'w_vg_pistol_mk2_sugar', kind = 'p', fx = { vec3(0.1346, 0.0000, 0.0799) }, sp = { { p = 'lolly_s', at = vec3(0.1346, 0.0000, 0.0799), ax = 'z', w = 90.0 } } },
-    } },
     { weapon = 'WEAPON_MICROSMG', label = 'Micro SMG', class = 'SMGs', skins = {
         { t = 'heirloom', model = 'w_vg_microsmg_heirloom', kind = 'l', fx = {  }, sp = {  } },
         { t = 'crew', model = 'w_vg_microsmg_crew', kind = 'l', fx = {  }, sp = { { p = 'beacon', at = vec3(-0.0730, 0.0000, 0.0790), ax = 'z', w = 200.0 } } },
         { t = 'coin', model = 'w_vg_microsmg_coin', kind = 'l', fx = {  }, sp = { { p = 'coin', at = vec3(0.1160, 0.0000, 0.0997), ax = 'z', w = 160.0 } } },
         { t = 'cryo', model = 'w_vg_microsmg_cryo', kind = 'l', fx = { vec3(0.1400, 0.0000, 0.0300), vec3(0.1400, 0.0000, 0.0300) }, sp = { { p = 'fan', at = vec3(-0.0150, 0.0215, 0.0460), ax = 'y', w = 420.0 }, { p = 'fan', at = vec3(-0.0150, -0.0215, 0.0460), ax = 'y', w = -420.0 } } },
         { t = 'sugar', model = 'w_vg_microsmg_sugar', kind = 'l', fx = { vec3(0.1280, 0.0000, 0.1070) }, sp = { { p = 'lolly', at = vec3(0.1280, 0.0000, 0.1070), ax = 'z', w = 90.0 } } },
-    } },
-    { weapon = 'WEAPON_SMG', label = 'SMG', class = 'SMGs', skins = {
-        { t = 'field', model = 'w_vg_smg_field', kind = 'l', fx = {  }, sp = {  } },
-        { t = 'rally', model = 'w_vg_smg_rally', kind = 'l', fx = { vec3(0.3200, 0.0260, 0.0320), vec3(0.3200, -0.0260, 0.0320) }, sp = {  } },
-        { t = 'sunken', model = 'w_vg_smg_sunken', kind = 'l', fx = { vec3(0.2150, 0.0000, 0.0770) }, sp = { { p = 'fish', at = vec3(0.1850, 0.0000, 0.0888), ax = 'z', w = 70.0 } } },
-        { t = 'boiler', model = 'w_vg_smg_boiler', kind = 'l', fx = { vec3(0.2225, 0.0000, 0.1088) }, sp = { { p = 'gear', at = vec3(0.0110, 0.0222, 0.0460), ax = 'y', w = 80.0 }, { p = 'gear2', at = vec3(0.0385, 0.0222, 0.0515), ax = 'y', w = -133.0 }, { p = 'gear', at = vec3(0.0110, -0.0222, 0.0460), ax = 'y', w = -80.0 }, { p = 'gear2', at = vec3(0.0385, -0.0222, 0.0515), ax = 'y', w = 133.0 } } },
-        { t = 'gala', model = 'w_vg_smg_gala', kind = 'l', fx = { vec3(0.1850, 0.0000, 0.0870) }, sp = { { p = 'star', at = vec3(0.2640, 0.0000, 0.1028), ax = 'z', w = 60.0 } } },
     } },
     { weapon = 'WEAPON_ADVANCEDRIFLE', label = 'Advanced Rifle', class = 'Rifles', skins = {
         { t = 'heirloom', model = 'w_vg_advancedrifle_heirloom', kind = 'l', fx = {  }, sp = {  } },

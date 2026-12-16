@@ -10,6 +10,7 @@ local zone            -- { center, radius }
 local buyOpen = false -- menu de compra (tecla B) aberto
 local alive = false
 local damagers = {}   -- server ids que me acertaram nesta vida (assistências)
+local lastHit         -- último tiro com dano da config: { attacker, weapon, headshot, at }
 local using = false
 
 local function isDead(ped)
@@ -66,17 +67,24 @@ local function reportDeath(ped)
     SetTimeout(2000, function()
         if Game.active and not alive and not spectating then cycleSpectate(1) end
     end)
-    local killerId
-    local source = GetPedSourceOfDeath(ped)
-    if source ~= 0 and source ~= ped and IsEntityAPed(source) and IsPedAPlayer(source) then
-        killerId = GetPlayerServerId(NetworkGetPlayerIndexFromPed(source))
+    local killerId, weapon, headshot
+    if lastHit and GetGameTimer() - lastHit.at < 3000 then
+        -- Morte pelo dano da config (pvp:game:damage): o GTA não sabe quem matou.
+        killerId, weapon, headshot = lastHit.attacker, lastHit.weapon, lastHit.headshot
+    else
+        local source = GetPedSourceOfDeath(ped)
+        if source ~= 0 and source ~= ped and IsEntityAPed(source) and IsPedAPlayer(source) then
+            killerId = GetPlayerServerId(NetworkGetPlayerIndexFromPed(source))
+        end
+        local hit, bone = GetPedLastDamageBone(ped)
+        weapon, headshot = GetPedCauseOfDeath(ped), hit and bone == 31086
     end
-    local hit, bone = GetPedLastDamageBone(ped)
+    lastHit = nil
     local assists = {}
     for id in pairs(damagers) do
         if id ~= killerId then assists[#assists + 1] = id end
     end
-    TriggerServerEvent('pvp:game:died', killerId, GetPedCauseOfDeath(ped), hit and bone == 31086, assists)
+    TriggerServerEvent('pvp:game:died', killerId, weapon, headshot, assists)
 end
 
 -- Controlos nativos de troca de arma (roda, teclas 1–9, roda do rato): a troca faz-se só pela barra 1/2.
@@ -123,6 +131,9 @@ local function gameLoop()
         for _, control in ipairs(WEAPON_CONTROLS) do
             if not (knifeInHand and MELEE_CONTROLS[control]) then DisableControlAction(0, control, true) end
         end
+        -- Sem modo stealth do GTA (Ctrl): agachar é o client/crouch.lua.
+        DisableControlAction(0, 36, true)
+        if GetPedStealthMovement(ped) then SetPedStealthMovement(ped, false, 'DEFAULT_ACTION') end
         -- O HUD da NUI mostra a arma e a munição; esconde os do GTA.
         HideHudComponentThisFrame(2)  -- ícone da arma
         HideHudComponentThisFrame(20) -- estatísticas da roda de armas
@@ -278,7 +289,7 @@ RegisterNetEvent('pvp:game:spawn', function(pos)
     SetEntityInvincible(ped, false)
     SetPedDropsWeaponsWhenDead(ped, false)
     SetRunSprintMultiplierForPlayer(PlayerId(), 1.0)
-    damagers, alive = {}, true
+    damagers, alive, lastHit = {}, true, nil
 
     DoScreenFadeIn(300)
 end)
@@ -308,6 +319,13 @@ RegisterNetEvent('pvp:game:kill', function(feed)
     end
 end)
 
+-- Partida terminada por um admin: sem ecrã de resultado.
+RegisterNetEvent('pvp:game:cancelled', function()
+    if not Game.active then return end
+    stop()
+    PVP.OpenLobby()
+end)
+
 RegisterNetEvent('pvp:game:result', function(result)
     stop()
     PVP.SendUI('game:result', result)
@@ -320,7 +338,9 @@ AddEventHandler('gameEventTriggered', function(name, args)
     local victim, attacker = args[1], args[2]
     local me = PlayerPedId()
     if attacker == me and victim ~= me then
-        if PVP.Setting('hitmarker') and DoesEntityExist(victim) and IsEntityAPed(victim) and IsPedAPlayer(victim) then
+        -- Armas de fogo: o hitmarker vem do servidor (pvp:game:hitConfirm); aqui só a faca, que usa o dano do GTA.
+        local knife = (GetSelectedPedWeapon(me) & 0xFFFFFFFF) == KNIFE
+        if knife and PVP.Setting('hitmarker') and DoesEntityExist(victim) and IsEntityAPed(victim) and IsPedAPlayer(victim) then
             PVP.SendUI('game:hit', false)
         end
         return
@@ -329,6 +349,33 @@ AddEventHandler('gameEventTriggered', function(name, args)
     if DoesEntityExist(attacker) and IsEntityAPed(attacker) and IsPedAPlayer(attacker) then
         damagers[GetPlayerServerId(NetworkGetPlayerIndexFromPed(attacker))] = true
     end
+end)
+
+-- Dano calculado pelo servidor (Config.Game.Damage; o do GTA foi cancelado). Só o servidor dispara este evento.
+-- amount = vida de 0 a 100: o colete absorve primeiro, exceto na cabeça. kill = headshot dentro da headshotDistance.
+RegisterNetEvent('pvp:game:damage', function(attackerId, weaponHash, amount, kill, headshot)
+    if not Game.active or not alive then return end
+    local ped = PlayerPedId()
+    damagers[attackerId] = true
+    lastHit = { attacker = attackerId, weapon = weaponHash, headshot = headshot == true, at = GetGameTimer() }
+    if kill then return SetEntityHealth(ped, 0) end
+
+    local left = amount
+    if not headshot then
+        local armour = GetPedArmour(ped)
+        local absorbed = math.min(armour, left)
+        SetPedArmour(ped, armour - absorbed)
+        left = left - absorbed
+    end
+    if left <= 0 then return end
+    local scale = (GetEntityMaxHealth(ped) - 100) / 100 -- vida do HUD (0–100) → vida do GTA (o ped morre aos 100)
+    local health = GetEntityHealth(ped) - math.ceil(left * scale)
+    SetEntityHealth(ped, health <= 100 and 0 or health)
+end)
+
+-- Acerto confirmado pelo servidor (o dano do GTA foi cancelado, por isso o evento local de dano pode não chegar).
+RegisterNetEvent('pvp:game:hitConfirm', function()
+    if Game.active and PVP.Setting('hitmarker') then PVP.SendUI('game:hit', false) end
 end)
 
 PVP.Forward('game:buy', 'pvp:game:buy')

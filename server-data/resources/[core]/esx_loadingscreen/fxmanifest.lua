@@ -18,5 +18,5 @@ files {
     "web/index.html",
     "web/style.css",
     "web/script.js",
-    "web/logo.png"
+    "web/logo.webp"
 }

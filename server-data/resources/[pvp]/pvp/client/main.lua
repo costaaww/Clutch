@@ -51,16 +51,19 @@ function PVP.OpenLobby()
         languages = Lang.List,
         reportReasons = Config.Reports.Reasons,
         lang = { en = Lang.en }, -- dicionários para a NUI traduzir labels dos configs
+        admin = data.admin, -- só mostra a aba; o servidor verifica cada ação
     })
     SetNuiFocus(true, true)
+    SetNuiFocusKeepInput(true) -- o jogo continua a receber o teclado: Alt+Enter funciona no lobby
     Lobby.Enter(data.party.members)
     return true
 end
 
---- Só chamado quando a partida começa (client/game.lua).
+--- Chamado quando a partida começa, ao assistir uma partida ou em "Sair do lobby" (aba Admin).
 function PVP.CloseLobby()
     if not Lobby.open then return end
     SetNuiFocus(false, false)
+    SetNuiFocusKeepInput(false)
     PVP.SendUI('lobby:close')
     Lobby.Leave()
 end
@@ -95,6 +98,12 @@ RegisterNUICallback('ui:ready', function(_, cb)
 end)
 
 
+-- A escrever num campo do lobby, o jogo deixa de receber o teclado (senão o T do chat, etc. disparavam).
+RegisterNUICallback('ui:typing', function(data, cb)
+    cb({})
+    if Lobby.open then SetNuiFocusKeepInput(not (data and data.typing == true)) end
+end)
+
 RegisterNUICallback('lobby:focus', function(data, cb)
     cb({})
     Lobby.Focus(tonumber(data and data.id))
@@ -114,5 +123,6 @@ end)
 AddEventHandler('onResourceStop', function(resource)
     if resource ~= GetCurrentResourceName() then return end
     SetNuiFocus(false, false)
+    SetNuiFocusKeepInput(false)
     Lobby.Leave()
 end)

@@ -1,5 +1,5 @@
 import { t } from '../i18n'
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { fetchNui, isBrowser } from '../hooks/useNui'
 import { mockBuyClosed } from '../mock'
 import type { Economy, GameItem, Result, WeaponCategory } from '../types'
@@ -19,9 +19,18 @@ const GROUPS: { category: WeaponCategory; label: string }[] = [
 const GTA_ICON: Record<string, string> = {
   pistol: 'pistol', pistol50: 'pistol_50', combatpdw: 'combat_pdw', assaultsmg: 'assault_smg', bullpuprifle: 'bullpup_rifle',
   specialcarbine: 'special_carbine', bullpuprifle_mk2: 'bullpup_rifle_mk_ii', specialcarbine_mk2: 'special_carbine_mk_ii',
-  pistol_mk2: 'pistol_mk_ii', microsmg: 'micro_smg', advancedrifle: 'advanced_rifle',
+  microsmg: 'micro_smg', advancedrifle: 'advanced_rifle',
 }
 export const weaponImage = (id: string) => `weapons/gta/${GTA_ICON[id] ?? id}.webp`
+/** Símbolos dos consumíveis (não há ícones do jogo para estes). Usados no HUD e no menu de compra. */
+const ITEM_GLYPH: Record<string, ReactNode> = {
+  adrenaline: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
+  vest: <path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z" />,
+  medkit: <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" />,
+}
+export const ItemIcon = ({ id }: { id: string }) => (
+  <svg viewBox="0 0 24 24" className="i-icon" aria-hidden>{ITEM_GLYPH[id] ?? <circle cx="12" cy="12" r="8" />}</svg>
+)
 const close = () => (isBrowser ? mockBuyClosed() : fetchNui('game:buyClose'))
 
 /** Clique direito = vender (como no Valorant). O servidor só aceita o que foi comprado nesta ronda. */
@@ -84,6 +93,7 @@ export function BuyMenu({ economy, items, run }: Props) {
                   onClick={() => !full && run('game:buy', { item: i.id })}
                   onContextMenu={onSell(() => i.sellable > 0 && run('game:sell', { item: i.id }))}
                 >
+                  <ItemIcon id={i.id} />
                   <div className="buy-label">{t(i.label)} <span className="muted mono">{i.count}/{i.max}</span></div>
                   <div className="buy-price mono">{full ? t('Máximo') : `$${i.price}`}</div>
                 </button>

@@ -4,44 +4,33 @@
   Copyright (C) 2022-2026 ESX Framework
 -->
 
-<html lang="en">
+<html lang="pt">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ESX Loading Screen</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <title>Clutch PVP</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="container">
-        <div class="background">
-            <div class="gradient-overlay"></div>
-            <div class="particles" id="particles"></div>
-        </div>
+    <div class="glow"></div>
+    <img src="logo.webp" alt="" class="watermark">
 
-        <div class="content">
-            <div class="logo-section">
-                <img src="logo.png" alt="ESX Logo" class="logo-img">
-            </div>
+    <main class="content">
+        <img src="logo.webp" alt="Clutch PVP" class="logo">
 
-            <div class="loading-section">
-                <div class="loading-text" id="loadingText">Initializing...</div>
-                <div class="progress-container">
-                    <div class="progress-bar" id="progressBar"></div>
-                </div>
-                <div class="progress-info">
-                    <span class="progress-percentage" id="progressPercentage">0%</span>
-                    <span class="progress-status" id="progressStatus">Connecting</span>
-                </div>
+        <section class="panel">
+            <div class="progress-head">
+                <span class="status" id="status">A ligar ao servidor</span>
+                <span class="percent" id="percent">0%</span>
             </div>
+            <div class="progress"><div class="bar" id="bar"></div></div>
+        </section>
 
-            <div class="tips-section">
-                <div class="tip-label">DID YOU KNOW?</div>
-                <div class="tip-text" id="tipText">Press F1 to open the help menu</div>
-            </div>
-        </div>
-    </div>
+        <section class="panel tip">
+            <h2><span class="slash">/</span> Dica</h2>
+            <p id="tip"></p>
+        </section>
+    </main>
 
     <script src="script.js"></script>
 </body>

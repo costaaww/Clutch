@@ -40,7 +40,7 @@ export function PassPage({ run }: { run: Run }) {
       <section className="panel pass-hero">
         <div className="pass-hero-info">
           <div className="eyebrow">{t('Passe de batalha')} · {t(pass.season.name)} · {t('Termina em {0}', timeLeft(pass.season.endsIn))}</div>
-          <h2>{t('Nível {0}', pass.level)} <span className="muted">/ {pass.levels.length}</span></h2>
+          <h2>{t('Nível {0}', pass.level)} <span className="pass-slash">/</span> <span className="muted">{pass.levels.length}</span></h2>
           <div className="progress pass-progress"><div style={{ width: max ? '100%' : `${(into / pass.xpPerLevel) * 100}%` }} /></div>
           <div className="muted small">{max ? t('Nível máximo') : t('{0} / {1} XP para o nível {2}', into, pass.xpPerLevel, pass.level + 1)} · {t('Ganha XP a jogar partidas e a completar desafios.')}</div>
         </div>
@@ -93,6 +93,8 @@ function Reward({ reward, claimed, locked, premium, busy, onClaim }: { reward: P
     <div className={`pass-reward ${premium ? 'premium' : ''} ${claimed ? 'claimed' : ''} ${locked ? 'locked' : ''}`} style={style}>
       {reward.icon ? (
         <img src={reward.icon} alt="" draggable={false} title={`${reward.weapon ?? ''} · ${reward.label ?? ''}`} />
+      ) : reward.crate ? (
+        <span className="pass-coins">{t('Caixa de roupa')}</span>
       ) : (
         <span className="pass-coins"><CoinIcon size={18} /> {formatNumber(reward.coins ?? 0)}</span>
       )}
@@ -122,7 +124,7 @@ function Challenges({ title, endsIn, list }: { title: string; endsIn: number; li
             <span className="mono muted">{c.completed ? '✓' : `${c.progress} / ${c.goal}`}</span>
           </div>
           <div className="progress"><div style={{ width: `${Math.min(100, (c.progress / c.goal) * 100)}%` }} /></div>
-          <div className="challenge-reward muted small"><CoinIcon size={12} /> {c.coins} · {c.xp} XP</div>
+          <div className="challenge-reward muted small"><CoinIcon size={12} /> {c.coins} · {c.xp} XP{c.crate ? ` · ${t('Caixa de roupa')}` : ''}</div>
         </div>
       ))}
     </div>

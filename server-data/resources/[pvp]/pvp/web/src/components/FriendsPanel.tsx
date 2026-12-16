@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar'
 import { t } from '../i18n'
 import { useEffect, useState } from 'react'
 import { CloseIcon, UserPlusIcon } from './Icons'
@@ -78,6 +79,7 @@ export function FriendsPanel({ run, onClose }: { run: Run; onClose: () => void }
             {data.friends.length === 0 && <div className="muted small">{t('Ainda não tens amigos. Adiciona alguém pelo ID.')}</div>}
             {data.friends.map(f => (
               <div key={f.pid} className={`friend ${f.online ? '' : 'offline'}`}>
+                <Avatar src={f.avatar} name={f.name} size={28} />
                 <div className="friend-info">
                   {name(f)}
                   {f.online && f.status ? <Status status={f.status} /> : <span className="muted small">{t('Offline')}</span>}
@@ -98,6 +100,7 @@ export function FriendsPanel({ run, onClose }: { run: Run; onClose: () => void }
             {data.incoming.length > 0 && <h4 className="drawer-title">{t('Pedidos recebidos')}</h4>}
             {data.incoming.map(f => (
               <div key={f.pid} className="friend">
+                <Avatar src={f.avatar} name={f.name} size={28} />
                 <div className="friend-info">{name(f)}</div>
                 <button className="btn small" onClick={() => act('friends:respond', { pid: f.pid, accept: true })}>{t('Aceitar')}</button>
                 <button className="btn ghost small" onClick={() => act('friends:respond', { pid: f.pid, accept: false })}>{t('Recusar')}</button>
@@ -107,6 +110,7 @@ export function FriendsPanel({ run, onClose }: { run: Run; onClose: () => void }
             {data.outgoing.length > 0 && <h4 className="drawer-title">{t('Pedidos enviados')}</h4>}
             {data.outgoing.map(f => (
               <div key={f.pid} className="friend">
+                <Avatar src={f.avatar} name={f.name} size={28} />
                 <div className="friend-info">{name(f)}</div>
                 <button className="btn ghost small" onClick={() => act('friends:remove', { pid: f.pid })}>{t('Cancelar')}</button>
               </div>
@@ -119,6 +123,7 @@ export function FriendsPanel({ run, onClose }: { run: Run; onClose: () => void }
             {data.blocked.length === 0 && <div className="muted small">{t('Não bloqueaste ninguém.')}</div>}
             {data.blocked.map(f => (
               <div key={f.pid} className="friend">
+                <Avatar src={f.avatar} name={f.name} size={28} />
                 <div className="friend-info">{name(f)}</div>
                 <button className="btn ghost small" onClick={() => act('friends:unblock', { pid: f.pid })}>{t('Desbloquear')}</button>
               </div>

@@ -1,8 +1,8 @@
+import { Avatar } from './Avatar'
 import { t } from '../i18n'
-import type { ReactNode } from 'react'
 import { formatClock, useNow } from '../hooks/useNow'
 import type { GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot } from '../types'
-import { BuyMenu, weaponImage } from './BuyMenu'
+import { BuyMenu, ItemIcon, weaponImage } from './BuyMenu'
 
 const SIDE: Record<Side, string> = { attackers: 'Atacantes', defenders: 'Defensores' }
 export const SIDE_LABEL = new Proxy(SIDE, { get: (o, k: Side) => t(o[k]) }) // traduzido a cada leitura
@@ -27,15 +27,6 @@ interface Props {
 
 const WeaponIcon = ({ id }: { id: string }) => <img className="w-icon" src={weaponImage(id)} alt="" draggable={false} />
 
-/** Símbolos dos consumíveis (não há ícones do jogo para estes). */
-const ITEM_GLYPH: Record<string, ReactNode> = {
-  adrenaline: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
-  vest: <path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z" />,
-  medkit: <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" />,
-}
-const ItemIcon = ({ id }: { id: string }) => (
-  <svg viewBox="0 0 24 24" className="i-icon" aria-hidden>{ITEM_GLYPH[id] ?? <circle cx="12" cy="12" r="8" />}</svg>
-)
 
 /** Tabela K/D/A de uma equipa (TAB e ecrã de resultado). money = mostra a coluna do dinheiro (só na partida). */
 export function TeamTable({ side, players, mine, money = false, me, score }: { side: Side; players: GamePlayer[]; mine: boolean; money?: boolean; me?: number; score?: number }) {
@@ -53,7 +44,7 @@ export function TeamTable({ side, players, mine, money = false, me, score }: { s
       {sorted.map(p => (
         <div key={p.id} className={`team-row ${p.alive === false || p.left ? 'dead' : ''} ${p.id === me ? 'me' : ''}`}>
           <span className="team-name">
-            <i className="team-dot" />
+            <Avatar src={p.avatar} name={p.name} size={24} />
             {p.name}
             {p.mvp && <em className="tag mvp">MVP</em>}
             {p.left && <em className="tag">{t('Saiu')}</em>}

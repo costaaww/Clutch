@@ -1,7 +1,8 @@
 import { t } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
-import { fetchNui } from '../hooks/useNui'
-import type { EditCamera, Result, Skin, SkinPreview, WardrobeField, WardrobeSection } from '../types'
+import { fetchNui, useNuiEvent } from '../hooks/useNui'
+import { CoinIcon, LockIcon } from '../components/Icons'
+import type { ClothingData, EditCamera, Result, Skin, SkinPreview, WardrobeField, WardrobeSection } from '../types'
 
 type Run = (event: string, data?: object) => Promise<Result>
 
@@ -39,6 +40,15 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
   const [cameras, setCameras] = useState<EditCamera[]>([])
   const [camera, setCamera] = useState(sections[0]?.camera ?? 'body')
   const latest = useRef(0)
+  const [clothing, setClothing] = useState<ClothingData | null>(null)
+  const [slot, setSlot] = useState<string>()
+  const [search, setSearch] = useState('')
+
+  useEffect(() => {
+    run('clothing:get').then(res => { if (res.ok) setClothing(res as ClothingData) })
+  }, [run])
+  // Peça ganha numa caixa enquanto o Vestuário está aberto.
+  useNuiEvent<string>('clothing:owned', id => setClothing(c => (c ? { ...c, owned: [...c.owned, id] } : c)))
 
   // Aplica ao PED e recebe a skin corrigida + limites reais do modelo. Só conta a resposta mais recente.
   const preview = async (next: Skin) => {
@@ -132,7 +142,85 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
   }
 
   const current = sections.find(s => s.id === section) ?? sections[0]
+  const slots = new Map((clothing?.slots ?? []).map(s => [s.key, s]))
+  // Secções com roupa mostram a grelha de peças; as restantes (base, cara, cabelo) os seletores.
+  const gridFields = current?.fields.filter(f => slots.has(f.key)) ?? []
+  const active = gridFields.find(f => f.key === slot) ?? gridFields[0]
+  const sex = skin.sex === 1 ? 'f' : 'm'
+  const pieceId = (key: string, n: number) => `cloth:${sex}:${key}:${n}`
+  const owns = (key: string, n: number) => {
+    const s = slots.get(key)
+    return !s || s.free || n === (s.prop ? -1 : 0) || !!clothing?.owned.includes(pieceId(key, n))
+  }
+  const rarityOf = (id: string) => clothing?.rarities.find(r => r.id === (clothing.rarity[id] ?? 'Common')) ?? clothing?.rarities[0]
 
+  const buy = async (key: string, n: number) => {
+    const id = pieceId(key, n)
+    const res = await run('clothing:buy', { id })
+    if (res.ok) setClothing(c => (c ? { ...c, owned: [...c.owned, id] } : c))
+  }
+
+  const renderField = (f: WardrobeField) => {
+    const [min, max] = limits[f.key] ?? [0, 0]
+    const value = skin[f.key] ?? min
+    const fixed = max <= min
+    return (
+      <div key={f.key} className="option">
+        <div className="option-label">{t(f.label)}</div>
+        <div className={`picker ${fixed ? 'disabled' : ''}`}>
+          <button className="picker-arrow" disabled={fixed} onClick={() => change(f, -1)} aria-label={t('{0} anterior', t(f.label))}>‹</button>
+          {f.names || fixed ? (
+            <span className="picker-value">{display(f, value, min, max)}</span>
+          ) : (
+            <NumberInput key={value} value={value} max={max} step={f.step} onCommit={text => type(f, text)} />
+          )}
+          <button className="picker-arrow" disabled={fixed} onClick={() => change(f, 1)} aria-label={t('{0} seguinte', t(f.label))}>›</button>
+        </div>
+      </div>
+    )
+  }
+
+  const renderGrid = (f: WardrobeField) => {
+    const [min, max] = limits[f.key] ?? [0, -1]
+    const worn = skin[f.key] ?? min
+    const query = search.trim()
+    const values: number[] = []
+    for (let n = min; n <= max; n++) if (!query || String(n).includes(query)) values.push(n)
+    const texture = current?.fields.find(x => x.key === f.texture)
+    const wornOwned = owns(f.key, worn)
+    const wornRarity = rarityOf(pieceId(f.key, worn))
+    return (
+      <>
+        <div className="cloth-slots">
+          {gridFields.map(g => (
+            <button key={g.key} className={`section-tab ${g.key === f.key ? 'active' : ''}`} onClick={() => setSlot(g.key)}>{t(g.label)}</button>
+          ))}
+        </div>
+        <input className="cloth-search" placeholder={t('Procurar número…')} value={search} onChange={e => setSearch(e.target.value)} />
+        <div className="cloth-grid">
+          {values.map(n => {
+            const id = pieceId(f.key, n)
+            const mine = owns(f.key, n)
+            const r = rarityOf(id)
+            return (
+              <button key={`__`} className={`cloth-tile ${n === worn ? 'active' : ''} ${mine ? '' : 'locked'}`} style={{ '--r': r?.color } as React.CSSProperties}
+                onClick={() => set(f, n)} title={`${t(f.label)} #${n}`}>
+                {n >= 0 && <img key={`__`} src={`../../clothes/${sex}_${f.key}_${n}.webp`} alt="" loading="lazy" draggable={false} onError={e => { e.currentTarget.style.display = 'none' }} />}
+                <span className="cloth-num">{n < 0 ? t('Nenhum') : `#${n}`}</span>
+                {!mine && <span className="cloth-price"><LockIcon size={10} /> {r?.price}</span>}
+              </button>
+            )
+          })}
+        </div>
+        {texture && renderField(texture)}
+        {!wornOwned && wornRarity && (
+          <button className="btn cloth-buy" onClick={() => buy(f.key, worn)}>
+            {t('Comprar')} {t(f.label)} #{worn} · <span style={{ color: wornRarity.color }}>{t(wornRarity.label)}</span> · <CoinIcon size={12} /> {wornRarity.price}
+          </button>
+        )}
+      </>
+    )
+  }
   return (
     <section className="panel wardrobe-editor">
       <div className="wardrobe-sections">
@@ -151,26 +239,8 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
         </div>
       )}
 
-      <div className="wardrobe-fields">
-        {current?.fields.map(f => {
-          const [min, max] = limits[f.key] ?? [0, 0]
-          const value = skin[f.key] ?? min
-          const fixed = max <= min
-          return (
-            <div key={f.key} className="option">
-              <div className="option-label">{t(f.label)}</div>
-              <div className={`picker ${fixed ? 'disabled' : ''}`}>
-                <button className="picker-arrow" disabled={fixed} onClick={() => change(f, -1)} aria-label={t('{0} anterior', t(f.label))}>‹</button>
-                {f.names || fixed ? (
-                  <span className="picker-value">{display(f, value, min, max)}</span>
-                ) : (
-                  <NumberInput key={value} value={value} max={max} step={f.step} onCommit={text => type(f, text)} />
-                )}
-                <button className="picker-arrow" disabled={fixed} onClick={() => change(f, 1)} aria-label={t('{0} seguinte', t(f.label))}>›</button>
-              </div>
-            </div>
-          )
-        })}
+      <div className={`wardrobe-fields ${active ? 'cloth-view' : ''}`}>
+        {active ? renderGrid(active) : current?.fields.map(renderField)}
       </div>
 
       <div className="wardrobe-actions">

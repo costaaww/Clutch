@@ -73,7 +73,7 @@ Config.Economy = {
 -- Gameplay (armas: shared/weapons.lua).
 Config.Game = {
     BucketOffset = 1000000, -- cada partida corre no routing bucket BucketOffset + id (longe dos do lobby, que crescem com os ids dos jogadores)
-    RoundsToWin = 13,       -- TESTES: voltar a 10 quando o servidor abrir
+    RoundsToWin = 5,       -- TESTES: voltar a 5 quando o servidor abrir
     -- Prolongamento: em (RoundsToWin-1) a (RoundsToWin-1) ganha quem tiver 2 rondas de vantagem. Money = dinheiro mínimo
     -- em cada ronda de prolongamento; ao fim de MaxRounds rondas de prolongamento, a ronda seguinte decide (morte súbita).
     Overtime = { Money = 5000, MaxRounds = 6 },
@@ -101,6 +101,29 @@ Config.Game = {
           anim = { dict = 'clothingtie', clip = 'try_tie_negative_a' } },
         { id = 'medkit', label = 'Medkit', key = '6', price = 400, max = 1, duration = 3500, heal = 1000, -- limitado à vida máxima: cura tudo
           anim = { dict = 'missheistdockssetup1clipboard@idle_a', clip = 'idle_a' } },
+    },
+
+    -- Dano das armas de fogo, calculado pelo servidor (server/game.lua, Game.Damage) em vez do dano do GTA.
+    -- O servidor sabe a distância e se o tiro foi na cabeça, cancela o dano do jogo e manda a vítima aplicar este.
+    -- Chave = id da arma (shared/weapons.lua). Arma sem entrada aqui (a faca) usa o dano do GTA.
+    --   damage                   vida tirada por tiro no corpo (vida de 0 a 100; o colete absorve primeiro)
+    --   range                    metros; mais longe que isto o tiro não faz dano
+    --   headshotDistance         metros; um tiro na cabeça até esta distância...
+    --   headshotInRangeInstaKill ...mata logo (true) ou só multiplica o dano (false)
+    --   headshotDamageMultiplier dano na cabeça = damage × isto (fora da headshotDistance ou sem instakill); a cabeça ignora o colete
+    --   damageFalloff            o dano cai a direito de 100% em minDistance até falloffFactor × dano em maxDistance (e fica assim)
+    HeadComponent = 20, -- hitComponent do weaponDamageEvent que corresponde à cabeça
+    Damage = {
+        pistol             = { range = 80,  headshotDistance = 40.0,  headshotInRangeInstaKill = true, damage = 26, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
+        pistol50           = { range = 110, headshotDistance = 110.0, headshotInRangeInstaKill = true, damage = 51, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 0.0,  maxDistance = 0.0,  falloffFactor = 1.0 } },
+        microsmg           = { range = 70,  headshotDistance = 35.0,  headshotInRangeInstaKill = true, damage = 24, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
+        combatpdw          = { range = 85,  headshotDistance = 40.0,  headshotInRangeInstaKill = true, damage = 26, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
+        assaultsmg         = { range = 85,  headshotDistance = 43.0,  headshotInRangeInstaKill = true, damage = 29, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.69 } },
+        bullpuprifle       = { range = 100, headshotDistance = 50.0,  headshotInRangeInstaKill = true, damage = 32, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.6 } },
+        specialcarbine     = { range = 100, headshotDistance = 50.0,  headshotInRangeInstaKill = true, damage = 32, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
+        bullpuprifle_mk2   = { range = 100, headshotDistance = 60.0,  headshotInRangeInstaKill = true, damage = 36, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 50.0, maxDistance = 90.0, falloffFactor = 0.8 } },
+        advancedrifle      = { range = 100, headshotDistance = 60.0,  headshotInRangeInstaKill = true, damage = 42, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
+        specialcarbine_mk2 = { range = 100, headshotDistance = 60.0,  headshotInRangeInstaKill = true, damage = 36, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
     },
 }
 
@@ -176,6 +199,29 @@ Config.Wardrobe = {
     } },
 }
 
+-- Roupa: cada peça (componente/prop do GTA) tem de ser obtida, exceto a roupa por defeito (drawable 0 nos componentes,
+-- nada nos acessórios) e os braços, que acompanham o casaco. Ter uma peça dá todas as cores dela.
+-- Id de uma peça: 'cloth:<m|f>:<campo>:<drawable>' (ex.: 'cloth:m:torso_1:15'). Lógica em shared/clothing.lua.
+Config.Clothing = {
+    -- Raridades (por esta ordem). price = Coins na compra direta no Vestuário; weight = probabilidade na caixa de roupa.
+    Rarities = {
+        { id = 'Common',    label = 'Comum',    color = '#b9bec7', price = 50,   weight = 70 },
+        { id = 'Rare',      label = 'Rara',     color = '#5b9dff', price = 150,  weight = 22 },
+        { id = 'Epic',      label = 'Épica',    color = '#bd7bff', price = 400,  weight = 7 },
+        { id = 'Legendary', label = 'Lendária', color = '#ffb938', price = 1000, weight = 1 },
+    },
+    -- Peças com raridade acima de Comum. Ex.: ['cloth:m:torso_1:178'] = 'Legendary'.
+    Rarity = {},
+    -- Caixa de roupa sem peças por obter (ou antes de haver data/clothing.json): dá estas Coins.
+    CrateFallbackCoins = 100,
+    -- /pvpfotos: roupa de base do boneco das fotos (o mínimo possível, para só se ver a peça fotografada).
+    -- Valores do GTA base; ajusta se alguma peça aparecer tapada.
+    PhotoBase = {
+        m = { torso_1 = 15, tshirt_1 = 15, arms = 3, pants_1 = 61, shoes_1 = 34, mask_1 = 0, chain_1 = 0 },
+        f = { torso_1 = 15, tshirt_1 = 14, arms = 3, pants_1 = 15, shoes_1 = 35, mask_1 = 0, chain_1 = 0 },
+    },
+}
+
 Config.Settings = {
     Defaults = { hitmarker = true, killSound = true, killSoundId = 'perfect', language = 'pt', weather = 'EXTRASUNNY', hour = 12, friendRequests = true }, -- language: shared/lang.lua
     -- Clima que cada jogador vê nas partidas (só no seu ecrã: SetOverrideWeather). id = tipo de clima do GTA.
@@ -211,6 +257,7 @@ Config.Settings = {
 -- Desafios: todos têm os mesmos (sorteados por dia/semana, UTC; a semana começa à segunda). Contam no fim de cada
 -- partida terminada (quem abandona não conta). stat: kills, headshots, assists, matches, wins, mvps,
 -- kills_pistol, kills_primary, kills_melee (categoria da arma em shared/weapons.lua). Recompensa: Coins + XP do passe.
+-- crate = true: além das Coins e XP, dá uma caixa de roupa (peça aleatória por obter).
 Config.Challenges = {
     Daily = 3,
     Weekly = 3,
@@ -224,18 +271,19 @@ Config.Challenges = {
             { id = 'd_pistol',  label = 'Faz 5 kills com pistolas',     stat = 'kills_pistol', goal = 5,  coins = 50, xp = 250 },
         },
         weekly = {
-            { id = 'w_kills',   label = 'Faz 120 kills',                       stat = 'kills',         goal = 120, coins = 200, xp = 1000 },
-            { id = 'w_hs',      label = 'Faz 40 headshots',                    stat = 'headshots',     goal = 40,  coins = 200, xp = 1000 },
-            { id = 'w_wins',    label = 'Ganha 8 partidas',                    stat = 'wins',          goal = 8,   coins = 250, xp = 1200 },
-            { id = 'w_mvp',     label = 'Sê MVP 3 vezes',                      stat = 'mvps',          goal = 3,   coins = 250, xp = 1200 },
-            { id = 'w_primary', label = 'Faz 80 kills com armas principais',   stat = 'kills_primary', goal = 80,  coins = 200, xp = 1000 },
-            { id = 'w_matches', label = 'Joga 15 partidas',                    stat = 'matches',       goal = 15,  coins = 150, xp = 800 },
+            { id = 'w_kills',   label = 'Faz 120 kills',                       stat = 'kills',         goal = 120, coins = 200, xp = 1000, crate = true },
+            { id = 'w_hs',      label = 'Faz 40 headshots',                    stat = 'headshots',     goal = 40,  coins = 200, xp = 1000, crate = true },
+            { id = 'w_wins',    label = 'Ganha 8 partidas',                    stat = 'wins',          goal = 8,   coins = 250, xp = 1200, crate = true },
+            { id = 'w_mvp',     label = 'Sê MVP 3 vezes',                      stat = 'mvps',          goal = 3,   coins = 250, xp = 1200, crate = true },
+            { id = 'w_primary', label = 'Faz 80 kills com armas principais',   stat = 'kills_primary', goal = 80,  coins = 200, xp = 1000, crate = true },
+            { id = 'w_matches', label = 'Joga 15 partidas',                    stat = 'matches',       goal = 15,  coins = 150, xp = 800, crate = true },
         },
     },
 }
 
 -- Passe de batalha (um por temporada). Nível = XP // XpPerLevel. Cada nível tem recompensa grátis e premium
--- (coins = Coins; item = skin da loja, id de shared/shop.lua). O premium compra-se com Coins.
+-- (coins = Coins; item = skin da loja, id de shared/shop.lua; crate = caixa de roupa: uma peça aleatória por obter).
+-- O premium compra-se com Coins.
 Config.BattlePass = {
     XpPerLevel = 1000,
     MatchXp = 100,  -- por partida terminada
@@ -244,11 +292,11 @@ Config.BattlePass = {
     Levels = {},
 }
 do
-    -- Skins premium (pacote Winter Gala, exclusivo do passe: nunca aparece na loja) nos níveis 5/10/15/20; nos restantes, Coins.
-    local skins = { [5] = 'skin:pistol:gala', [10] = 'skin:smg:gala', [15] = 'skin:combatpdw:gala', [20] = 'skin:advancedrifle:gala' }
+    -- Skins premium (pacote Winter Gala, exclusivo do passe: nunca aparece na loja) nos níveis 5/15/20; nos restantes, Coins.
+    local skins = { [5] = 'skin:pistol:gala', [15] = 'skin:combatpdw:gala', [20] = 'skin:advancedrifle:gala' }
     for level = 1, 20 do
         Config.BattlePass.Levels[level] = {
-            free = { coins = level % 5 == 0 and 150 or 50 },
+            free = level % 5 == 3 and { crate = true } or { coins = level % 5 == 0 and 150 or 50 }, -- caixas nos níveis 3, 8, 13, 18
             premium = skins[level] and { item = skins[level] } or { coins = 100 },
         }
     end
@@ -400,7 +448,6 @@ Config.Text = {
     ReportInvalid = 'Report inválido.',
     ReportSelf = 'Não te podes reportar a ti próprio.',
     ReportAgain = 'Já reportaste este jogador há pouco.',
-    ReportsOff = 'Os reports não estão configurados neste servidor.',
 
     ItemNotFound = 'Este item não existe.',
     AlreadyOwned = 'Já tens este item.',
@@ -415,6 +462,8 @@ Config.Text = {
     WeaponLevelUp = '%s subiu para o nível %d.',
     AttachmentLocked = 'Desbloqueia no nível %d da arma.',
     SkinsReceived = 'Recebeste %d skin(s) de armas.',
+    CrateReceived = 'Caixa de roupa: recebeste %s (%s).',
+    ClothingNotOwned = 'Tens vestida uma peça que ainda não tens. Compra-a ou troca-a antes de guardar.',
     WeaponLevelSet = 'As tuas armas foram colocadas no nível %d.',
     EditUnavailable = 'Só podes editar o personagem quando estás disponível no lobby.',
     SkinSaved = 'Personagem guardado.',
@@ -426,14 +475,17 @@ Config.Text = {
     MatchNotFound = 'Essa partida já não está a decorrer.',
     AdminMatchEnded = 'Partida terminada.',
     AdminKicked = '%s foi expulso do servidor.',
-    AdminBanned = '%s foi banido.',
+    AdminBanned = '%s foi banido (Ban ID #%s).',
     AdminUnbanned = '%s foi desbanido.',
     AdminNotBanned = 'Esse jogador não está banido.',
+    AdminNewReport = 'Novo report contra %s. Vê a aba Admin.',
+    AdminReportClosed = 'Report marcado como resolvido.',
+    ReportNotFound = 'Esse report já não existe ou já foi resolvido.',
     AdminCannotTarget = 'Não podes fazer isso a um administrador.',
     AdminNotOnline = 'Esse jogador não está ligado.',
     AdminBusy = 'Sai da fila e do grupo antes de fazeres isso.',
     KickMessage = 'Foste expulso do servidor. Motivo: %s',
-    BanMessage = 'Estás banido do Clutch PVP. Motivo: %s. %s',
+    BanMessage = 'Estás banido do Clutch PVP (Ban ID #%s). Motivo: %s. %s Para recorrer, indica o Ban ID.',
     BanPermanent = 'Ban permanente.',
     BanUntil = 'Termina a %s.',
 }

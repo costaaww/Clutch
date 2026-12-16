@@ -166,6 +166,8 @@ Ordem do manifesto: `@ox_lib/init.lua`, `@es_extended/imports.lua`, depois os sh
 
 ---
 
+**Avatar do Discord** (`PVP.FetchAvatar` em `server/main.lua`): ao entrar, o servidor pede o utilizador à API do Discord com o token do bot (convar só do servidor `discord:botToken`) e grava o URL validado (`PVP.AvatarUrl`, só `cdn.discordapp.com`) em `pvp_players.avatar`. Vai com o grupo, banimento de mapas, tabela da partida/resultado, amigos e ranking (campo `avatar`). Sem token ou sem Discord ligado ao FiveM: fica o último gravado ou a inicial do nome (`web/src/components/Avatar.tsx`). O URL contém o ID do Discord do jogador.
+
 ## 6. Comunicação client ↔ servidor ↔ NUI
 
 ### Padrão de pedido (ações do jogador)
@@ -372,11 +374,9 @@ O servidor é autoritário. O dinheiro, as armas, os consumíveis, as fases e o 
 | id | categoria | preço |
 |---|---|---|
 | `pistol` (WEAPON_PISTOL) | pistol | 0 (**grátis**, `default = true`) |
-| `pistol_mk2` | pistol | 500 |
 | `pistol50` | pistol | 700 |
 | `microsmg` | primary | 1250 |
 | `combatpdw` | primary | 1600 |
-| `smg` | primary | 1750 |
 | `assaultsmg` | primary | 1900 |
 | `bullpuprifle` | primary | 2500 |
 | `specialcarbine` | primary | 2900 |
@@ -442,6 +442,16 @@ O handler `weaponDamageEvent` no servidor vê cada tiro que acerta noutro jogado
 
 Cada tiro rejeitado (exceto o caso "fora da fase") conta como suspeito. Ao **5.º** suspeito numa partida, é enviado **um** alerta para o Discord (`Reports.Anticheat`) com os motivos. Os acertos válidos contam para as estatísticas da arma.
 
+### Dano e headshots (`Config.Game.Damage`)
+
+As armas de fogo usam o dano da config, não o do GTA. Num acerto válido, o `weaponDamageEvent` cancela o dano do jogo e calcula-o com `Game.Damage(def, distância, headshot)`:
+
+- Headshot = `data.hitComponent == Config.Game.HeadComponent` (20, a cabeça). Decidido pelo servidor.
+- Além de `range`, o tiro não faz dano. Headshot até `headshotDistance` com `headshotInRangeInstaKill` mata logo; senão, dano × `headshotDamageMultiplier`.
+- `damageFalloff`: o dano cai a direito de 100 % em `minDistance` até `falloffFactor` em `maxDistance`.
+- A vítima recebe `pvp:game:damage` e tira a vida (o colete absorve primeiro, exceto na cabeça). Quem disparou recebe `pvp:game:hitConfirm` (hitmarker).
+- A morte usa o último acerto (`lastHit`, 3 s) como autor e arma; o headshot da kill é o que o servidor registou (`victim.lastHit`), não o do client.
+- A faca (sem entrada na config) continua com o dano do GTA. Fogo amigo continua ligado, como antes.
 Além disso, de 2 em 2 segundos o servidor verifica a arma na mão de cada jogador vivo. Se não for uma arma entregue, volta a entregar as armas certas, o que remove a arma ilegal.
 
 ### Fim da partida (`finishGame`)
@@ -510,7 +520,7 @@ Além disso, de 2 em 2 segundos o servidor verifica a arma na mão de cada jogad
 - 20 níveis, 1000 XP por nível. Nível = XP // 1000, até 20.
 - XP: 100 por partida terminada, +150 por vitória, mais o XP dos desafios.
 - **Grátis:** 50 Coins por nível, 150 nos níveis múltiplos de 5.
-- **Premium:** custa **1500 Coins**. Dá 100 Coins por nível, exceto nos níveis **5, 10, 15 e 20**, que dão as skins **Winter Gala** (Pistola, SMG, Combat PDW, Espingarda Avançada).
+- **Premium:** custa **1500 Coins**. Dá 100 Coins por nível, exceto nos níveis **5, 15 e 20**, que dão as skins **Winter Gala** (Pistola, Combat PDW, Espingarda Avançada). A SMG e a Pistola MK2 foram removidas do servidor; quem já tinha a skin da SMG fica com ela no inventário, sem efeito.
 - **O pacote Winter Gala é exclusivo do passe** (ver §12).
 - Resgatar: `pvp:pass:claim { level, track }`. O servidor verifica o nível e o premium. A chave primária de `pvp_battlepass_claims` impede receber duas vezes. As Coins ou a skin e o log ficam na mesma transação.
 - Comprar o premium: transação que desconta as Coins (a coluna `coins UNSIGNED` faz a transação falhar se o saldo não chegar), regista no log e marca `premium = 1`.
@@ -531,7 +541,7 @@ Além disso, de 2 em 2 segundos o servidor verifica a arma na mão de cada jogad
 
 - Só há **skins de armas** (categoria `weapon_skin`).
 - O id é `skin:<weaponId>:<tema>`, ex.: `skin:pistol50:rally`.
-- **60 skins** no total (há um assert que confirma este número).
+- **50 skins** no total (há um assert que confirma este número).
 - O preço vem da raridade do tema:
 
 | Raridade | Preço | Temas |
@@ -622,6 +632,21 @@ Para adicionar skins a uma arma do pvp:
 
 ---
 
+## 15b. Admin (`server/admin.lua`, `client/admin.lua`, aba Admin)
+
+- É admin quem tem a ACE `command.pvp_admin` (o `group.admin` do server.cfg já a tem via `add_ace group.admin command allow`). `Admin.Is(src)` usa `IsPlayerAceAllowed`.
+- O `pvp:getLobbyData` envia `admin = true` só para mostrar a aba; **cada callback `pvp:admin:*` volta a verificar** a permissão e tem throttle.
+- Ações: lista de jogadores online, expulsar (`DropPlayer`), banir por ID fixo (1 h, 1 d, 7 d, 30 d ou permanente; online ou offline), desbanir, histórico de bans, reports, terminar partida, assistir partida, sair do lobby (`/lobby` para voltar).
+- Todas as listas têm pesquisa: jogadores e partidas (por jogador, ID, modo, mapa) filtram na NUI; bans e reports pesquisam na BD (`admin:get` recebe `{ bans, reports }`, LIKE com `%`/`_` escapados, 100 resultados).
+- Cada ban abre o detalhe: motivo, data, duração, fim, tempo restante, staff, estado (ativo, expirado, desbanido por quem e quando).
+- Reports (`pvp_reports`): os dos jogadores e os alertas anti-batota. Detalhe com alvo, autor, motivo, detalhes, partida, data e estado. "Resolver" fecha-o; "Banir" preenche o formulário. Banir um jogador resolve os reports abertos contra ele.
+- Não se pode expulsar/banir outro admin nem a si próprio.
+- `pvp_bans(id, identifier, reason, banned_by, expires_at NULL = permanente, created_at, unbanned_by, unbanned_at)`: histórico, uma linha por ban. Ativo = não desbanido e não expirado. Um ban novo revoga o ativo.
+- Cada ban tem um **Ban ID** (`pvp_bans.id`), mostrado na aba, na mensagem de ban ao ligar e pesquisável (`#12` ou `12`).
+- **Anti-evasão:** cada ligação grava em `pvp_player_ids` todos os identificadores (`license`, `license2`, `steam`, `discord`, `xbl`, `live`, `fivem`, `ip`) e os tokens de hardware do FiveM (`token:…`, HWID). Ao banir, todos os da conta vão para `pvp_ban_ids`. Ao ligar, basta **um** coincidir com um ban ativo para a ligação ser recusada; os identificadores novos dessa tentativa passam a pertencer ao ban (cada tentativa de evasão alarga o ban). Ao banir, outras contas online que partilhem um identificador também são expulsas. Admins (ACE) nunca são bloqueados por identificadores partilhados.
+- Os identificadores, IPs e tokens nunca são enviados para a NUI: a aba mostra só quantos são e quantas outras contas os partilham. Verificado em `playerConnecting` com deferrals (o identifier é o do ESX: license sem prefixo).
+- Terminar partida = `Game.Cancel(matchId)`: a partida fica `cancelled` na BD, ninguém ganha/perde MMR, XP ou desafios; os jogadores voltam ao lobby sem ecrã de resultado (`pvp:game:cancelled`).
+- Assistir = `Game.Spectate`: o admin passa para o bucket da partida, invisível e congelado, com o estado `in_match` (não pode ser convidado nem entrar na fila). O client segue um jogador vivo com `NetworkSetInSpectatorMode` e mantém o próprio PED por baixo dele para o OneSync continuar a enviá-lo. Setas ←/→ trocam de jogador, Backspace sai. Quando a partida acaba o admin volta sozinho ao lobby.
 ## 15. Amigos, bloqueios e reports
 
 ### Amigos (`server/friends.lua`)
@@ -645,7 +670,7 @@ Para adicionar skins a uma arma do pvp:
 - Pode reportar-se alguém da **última partida** (por `source`, a partir do ecrã de resultado) ou qualquer conta pelo **ID fixo**.
 - Limites: 60 s entre reports, 10 min para voltar a reportar o mesmo jogador, descrição até 300 caracteres (limpa e sem crases).
 - Vai para o **webhook do Discord** (convar `pvp_reports_webhook`; só aceita URLs `discord.com/api/webhooks/`) como embed, com `allowed_mentions` vazio para que `@everyone` nunca notifique.
-- Sem webhook configurado, o jogador vê "Os reports não estão configurados neste servidor."
+- Todos os reports (e os alertas anti-batota) ficam na tabela `pvp_reports` e aparecem na aba Admin; os admins ligados recebem um aviso. O webhook do Discord é opcional.
 - Os alertas anti-batota automáticos usam o mesmo webhook.
 
 ---
@@ -702,6 +727,10 @@ Todas usam o `identifier` do ESX e têm chaves estrangeiras para `pvp_players` c
 | `pvp_battlepass_claims` | recompensas recebidas (nível, track) |
 | `pvp_friends` | amizades e pedidos |
 | `pvp_blocks` | bloqueios |
+| `pvp_bans` | bans com histórico (aba Admin) |
+| `pvp_reports` | reports e alertas anti-batota (aba Admin) |
+| `pvp_player_ids` | identificadores e tokens (HWID) vistos por conta |
+| `pvp_ban_ids` | identificadores bloqueados por cada ban |
 
 Regras usadas no código:
 
@@ -783,3 +812,9 @@ Muitos módulos têm blocos `assert` que correm no arranque: ranks, matchmaker, 
 - **A loja diária depende da lista de skins disponíveis.** Mudar o catálogo, os pacotes ou o passe muda as ofertas de hoje para quem já as viu.
 - O lobby usa um bucket por jogador (1000 + src). As partidas usam 1 000 000 + id. Os intervalos nunca se cruzam.
 - A vida só pode ser alterada no client: medkit e adrenalina são aplicados no client **depois** de o servidor confirmar e descontar o item. A armadura é aplicada no servidor.
+
+### Roupa (`Config.Clothing`, `shared/clothing.lua`, `server/clothing.lua`, `client/clothing.lua`)
+- Cada peça é um item no inventário: `cloth:<m|f>:<campo>:<drawable>` (ter a peça dá todas as cores). Grátis: drawable 0 nos componentes, nada (-1) nos acessórios, braços, cara e cabelo.
+- `pvp:wardrobe:saveSkin` recusa roupa que o jogador não tem (`Clothing.Unowned`). Na 1.ª entrada depois desta mudança cada jogador recebe as peças que tinha vestidas (`Clothing.Migrate`, marcador `cloth:migrated`).
+- Obter: compra direta no Vestuário pelo preço da raridade (`pvp:clothing:buy`); caixa de roupa (`Clothing.GiveCrate`, peça aleatória por obter) nos níveis 3/8/13/18 do passe grátis e nos desafios semanais (`crate = true`).
+- `/pvpfotos` (admin): mede quantas peças há (`data/clothing.json`, necessário para comprar e para as caixas) e fotografa cada uma num fundo verde com o screenshot-basic; a NUI tira o verde e o servidor grava `clothes/<m|f>_<campo>_<n>.webp`. Variantes: `/pvpfotos contar`, `/pvpfotos torso_1`, `/pvpfotos parar`. Depois: `refresh` + `restart pvp`.

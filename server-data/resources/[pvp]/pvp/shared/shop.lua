@@ -41,13 +41,13 @@ Shop.DailyCount = 4
 
 -- Pacotes mensais: roda pela lista, um por mês. discount aplica-se ao preço dos itens que o jogador ainda não tem.
 Shop.Bundles = {
-    { id = 'sunken', label = 'Pacote Sunken',       discount = 0.25, items = { 'skin:pistol:sunken', 'skin:pistol50:sunken', 'skin:smg:sunken', 'skin:assaultsmg:sunken', 'skin:bullpuprifle:sunken', 'skin:specialcarbine:sunken' } },
+    { id = 'sunken', label = 'Pacote Sunken',       discount = 0.25, items = { 'skin:pistol:sunken', 'skin:pistol50:sunken', 'skin:assaultsmg:sunken', 'skin:bullpuprifle:sunken', 'skin:specialcarbine:sunken' } },
     { id = 'ember',  label = 'Pacote Emberforge',   discount = 0.30, items = { 'skin:assaultsmg:ember', 'skin:bullpuprifle_mk2:ember', 'skin:specialcarbine_mk2:ember' } },
-    { id = 'coin',   label = 'Pacote Insert Coin',  discount = 0.25, items = { 'skin:pistol_mk2:coin', 'skin:microsmg:coin', 'skin:combatpdw:coin', 'skin:advancedrifle:coin', 'skin:bullpuprifle_mk2:coin', 'skin:specialcarbine_mk2:coin' } },
-    { id = 'rally',  label = 'Pacote Rally Sport',  discount = 0.25, items = { 'skin:pistol:rally', 'skin:pistol50:rally', 'skin:smg:rally', 'skin:assaultsmg:rally', 'skin:bullpuprifle:rally', 'skin:specialcarbine:rally' } },
-    { id = 'cryo',   label = 'Pacote Cryo Lab',     discount = 0.25, items = { 'skin:pistol_mk2:cryo', 'skin:pistol50:cryo', 'skin:microsmg:cryo', 'skin:bullpuprifle:cryo', 'skin:specialcarbine:cryo' } },
-    { id = 'sugar',  label = 'Pacote Sugar Rush',   discount = 0.30, items = { 'skin:pistol_mk2:sugar', 'skin:pistol50:sugar', 'skin:microsmg:sugar', 'skin:bullpuprifle:sugar', 'skin:specialcarbine:sugar' } },
-    { id = 'boiler', label = 'Pacote Boiler Works', discount = 0.25, items = { 'skin:pistol:boiler', 'skin:smg:boiler', 'skin:combatpdw:boiler', 'skin:advancedrifle:boiler' } },
+    { id = 'coin',   label = 'Pacote Insert Coin',  discount = 0.25, items = { 'skin:microsmg:coin', 'skin:combatpdw:coin', 'skin:advancedrifle:coin', 'skin:bullpuprifle_mk2:coin', 'skin:specialcarbine_mk2:coin' } },
+    { id = 'rally',  label = 'Pacote Rally Sport',  discount = 0.25, items = { 'skin:pistol:rally', 'skin:pistol50:rally', 'skin:assaultsmg:rally', 'skin:bullpuprifle:rally', 'skin:specialcarbine:rally' } },
+    { id = 'cryo',   label = 'Pacote Cryo Lab',     discount = 0.25, items = { 'skin:pistol50:cryo', 'skin:microsmg:cryo', 'skin:bullpuprifle:cryo', 'skin:specialcarbine:cryo' } },
+    { id = 'sugar',  label = 'Pacote Sugar Rush',   discount = 0.30, items = { 'skin:pistol50:sugar', 'skin:microsmg:sugar', 'skin:bullpuprifle:sugar', 'skin:specialcarbine:sugar' } },
+    { id = 'boiler', label = 'Pacote Boiler Works', discount = 0.25, items = { 'skin:pistol:boiler', 'skin:combatpdw:boiler', 'skin:advancedrifle:boiler' } },
 }
 
 -- Skins do passe de batalha: exclusivas, nunca à venda (nem ofertas diárias, nem pacotes, nem compra solta).
@@ -68,7 +68,7 @@ for _, bundle in ipairs(Shop.Bundles) do
 end
 assert(Shop.PassOnly['skin:advancedrifle:gala'] and not Shop.PassOnly['skin:pistol:sunken'])
 assert(Shop.ById['skin:pistol:gala'].price == 8000 and Shop.ById['skin:pistol:gala'].model == 'w_vg_pistol_gala' and Shop.SkinData.w_vg_pistol_gala)
-do local n = 0 for _, i in ipairs(Shop.List) do if i.category == 'weapon_skin' then n = n + 1 end end assert(n == 60 and #Shop.List == 60, 'Shop: esperadas 60 skins') end
+do local n = 0 for _, i in ipairs(Shop.List) do if i.category == 'weapon_skin' then n = n + 1 end end assert(n == 50 and #Shop.List == 50, 'Shop: esperadas 50 skins') end
 for _, item in ipairs(Shop.List) do
     assert(item.price > 0 and math.type(item.price) == 'integer', ('Shop: preço inválido em %s'):format(item.id))
 end

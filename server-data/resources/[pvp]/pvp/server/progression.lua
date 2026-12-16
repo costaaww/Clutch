@@ -11,7 +11,7 @@ local function yes(v) return v == true or v == 1 end
 
 for _, level in ipairs(BP.Levels) do
     for _, reward in pairs(level) do
-        assert(reward.coins or Shop.ById[reward.item], ('BattlePass: recompensa inválida %s'):format(tostring(reward.item)))
+        assert(reward.coins or reward.crate or Shop.ById[reward.item], ('BattlePass: recompensa inválida %s'):format(tostring(reward.item)))
     end
 end
 
@@ -74,7 +74,7 @@ end
 --- Desafios + XP do passe de um jogador no fim de uma partida. Cada desafio só paga uma vez
 --- (UPDATE ... WHERE completed = 0: só um pedido consegue mudar a linha).
 local function applyMatch(identifier, stats)
-    local xp, coins, done = BP.MatchXp + (stats.wins > 0 and BP.WinXp or 0), 0, {}
+    local xp, coins, crates, done = BP.MatchXp + (stats.wins > 0 and BP.WinXp or 0), 0, 0, {}
     for _, c in ipairs((Progression.Active(os.time()))) do
         local def, delta = c.def, stats[c.def.stat] or 0
         if delta > 0 then
@@ -85,7 +85,7 @@ local function applyMatch(identifier, stats)
                 WHERE identifier = ? AND period = ? AND challenge_id = ? AND completed = 0 AND progress >= ?]],
                 { identifier, c.period, def.id, def.goal })
             if changed == 1 then
-                coins, xp = coins + def.coins, xp + def.xp
+                coins, xp, crates = coins + def.coins, xp + def.xp, crates + (def.crate and 1 or 0)
                 done[#done + 1] = def
             end
         end
@@ -100,6 +100,9 @@ local function applyMatch(identifier, stats)
     end
     if src then
         for _, def in ipairs(done) do PVP.Notify(src, 'success', T.ChallengeDone:format(def.label, def.coins)) end
+        for _ = 1, crates do Clothing.GiveCrate(src) end
+    elseif crates > 0 then -- saiu antes de acabar: sem personagem para sortear a peça, recebe as Coins da caixa
+        DB.AddCoins(identifier, crates * Config.Clothing.CrateFallbackCoins, 'reward', 'crate')
     end
 end
 
@@ -122,6 +125,7 @@ end
 
 local function rewardView(r)
     if r.coins then return { coins = r.coins } end
+    if r.crate then return { crate = true, label = 'Caixa de roupa' } end
     local item = Shop.ById[r.item]
     return { item = item.id, label = item.label, weapon = item.weaponLabel, icon = item.icon, color = item.color, rarity = item.rarity }
 end
@@ -137,7 +141,7 @@ local function playerChallenges(identifier)
     local challenges = { daily = {}, weekly = {} }
     for _, c in ipairs(active) do
         local r = progress[c.period .. ':' .. c.def.id]
-        table.insert(challenges[c.kind], { id = c.def.id, label = c.def.label, goal = c.def.goal, coins = c.def.coins, xp = c.def.xp,
+        table.insert(challenges[c.kind], { id = c.def.id, label = c.def.label, goal = c.def.goal, coins = c.def.coins, xp = c.def.xp, crate = c.def.crate or nil,
             progress = r and r.progress or 0, completed = r and yes(r.completed) or false })
     end
     return challenges, periods
@@ -214,7 +218,7 @@ lib.callback.register('pvp:pass:claim', function(src, data)
             queries[2] = { query = 'UPDATE pvp_players SET coins = coins + ? WHERE identifier = ?', values = { reward.coins, p.identifier } }
             queries[3] = { query = "INSERT INTO pvp_coin_log (identifier, delta, balance_after, reason, reference) SELECT identifier, ?, coins, 'reward', ? FROM pvp_players WHERE identifier = ?",
                 values = { reward.coins, ref, p.identifier } }
-        else
+        elseif reward.item then
             queries[2] = { query = "INSERT IGNORE INTO pvp_inventory (identifier, item_id, source) VALUES (?, ?, 'reward')", values = { p.identifier, reward.item } }
         end
         if not MySQL.transaction.await(queries) then
@@ -222,6 +226,8 @@ lib.callback.register('pvp:pass:claim', function(src, data)
         elseif reward.coins then
             p.coins = MySQL.scalar.await('SELECT coins FROM pvp_players WHERE identifier = ?', { p.identifier }) or p.coins
             TriggerClientEvent('pvp:coins', src, p.coins)
+        elseif reward.crate then
+            Clothing.GiveCrate(src)
         else
             p.inventory[reward.item] = p.inventory[reward.item] or os.time()
         end

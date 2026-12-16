@@ -63,7 +63,7 @@ function Matches.Payload(match, src)
         for _, id in ipairs(match.teams[side]) do
             local p = PVP.Players[id]
             if p then
-                list[#list + 1] = { id = id, name = p.name, rank = Ranks.FromMMR(p.mmr) }
+                list[#list + 1] = { id = id, name = p.name, avatar = p.avatar, rank = Ranks.FromMMR(p.mmr) }
             end
         end
         teams[side] = list

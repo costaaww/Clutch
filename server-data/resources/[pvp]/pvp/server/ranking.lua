@@ -15,6 +15,7 @@ local function entry(position, row, selfIdentifier)
     return {
         position = position,
         name = row.name,
+        avatar = row.avatar,
         mmr = row.mmr,
         wins = row.wins,
         losses = row.losses,
@@ -42,7 +43,7 @@ lib.callback.register('pvp:ranking:get', function(src)
     if not me then
         local row = DB.GetLeaderboardEntry(p.identifier)
         if row then
-            row.name, row.identifier = p.name, p.identifier
+            row.name, row.identifier, row.avatar = p.name, p.identifier, p.avatar
             me = entry(row.position, row, p.identifier)
         end
     end

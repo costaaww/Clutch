@@ -1,4 +1,4 @@
--- Reports de jogadores e alertas anti-batota → webhook do Discord.
+-- Reports de jogadores e alertas anti-batota → tabela pvp_reports (aba Admin) e, se configurado, webhook do Discord.
 -- O URL vem do convar do servidor `pvp_reports_webhook` (set, não setr: nunca chega aos clients).
 Reports = {}
 
@@ -22,10 +22,7 @@ end
 
 local function send(embed)
     local url = webhook()
-    if not url then
-        print('^3[pvp] report não enviado: falta "set pvp_reports_webhook <url>" no server.cfg^7')
-        return false
-    end
+    if not url then return false end -- opcional: os reports ficam sempre na aba Admin
     embed.timestamp = os.date('!%Y-%m-%dT%H:%M:%SZ')
     -- allowed_mentions vazio: um texto com @everyone ou <@id> nunca notifica ninguém
     PerformHttpRequest(url, function(status)
@@ -46,11 +43,25 @@ local function matchField(m)
         m.round and (' · ronda ' .. m.round) or ''), inline = false }
 end
 
+--- Guarda o report (aparece na aba Admin) e avisa os admins ligados.
+local function store(kind, reporter, target, reason, details, match)
+    MySQL.insert([[INSERT INTO pvp_reports (kind, reporter, target, reason, details, match_info) VALUES (?, ?, ?, ?, ?, ?)]],
+        { kind, reporter, target.identifier, reason, Utils.Truncate(details, 600), Utils.Truncate(matchField(match).value, 120) })
+    local text = T.AdminNewReport:format(Reports.Clean(target.name, 32))
+    for src in pairs(PVP.Players) do
+        if Admin.Is(src) then PVP.Notify(src, 'info', text) end
+    end
+end
+
 --- Alerta automático da validação de tiros (server/game.lua).
 function Reports.Anticheat(src, pl, reasons, match)
     local p = PVP.Players[src]
     local list = {}
     for i, r in ipairs(reasons) do list[i] = '• ' .. Reports.Clean(r, 80) end
+    if pl.identifier then
+        store('anticheat', nil, { identifier = pl.identifier, name = pl.name },
+            ('Tiros rejeitados: %d'):format(pl.flags), table.concat(list, '\n'), match)
+    end
     send({
         title = '⚠️ Anti-batota: tiros rejeitados',
         color = 0xff4f5e,
@@ -75,7 +86,6 @@ lib.callback.register('pvp:report', function(src, data)
     local p = PVP.Players[src]
     if not p then return { ok = false, error = T.NotLoaded } end
     if not Utils.Throttle(src, 'report:try', 2000) then return { ok = false, error = T.TooFast } end -- antes de qualquer consulta à BD
-    if not webhook() then return { ok = false, error = T.ReportsOff } end
 
     local reason, details = Reports.Validate(data)
     if not reason then return { ok = false, error = details } end
@@ -101,6 +111,7 @@ lib.callback.register('pvp:report', function(src, data)
     p.reported[target.identifier] = os.time()
 
     local fromMatch = p.lastMatch and p.lastMatch.roster[id] and p.lastMatch or nil
+    store('player', p.identifier, target, reason.label, details, fromMatch)
     send({
         title = '🚩 Report: ' .. reason.label,
         color = 0xffb938,

@@ -1,1 +1,26 @@
-citizen/system_resources/
+
+# Cache
+cache/
+server-data/cache/
+
+# Base de dados local
+server-data/db/default/
+
+# Backups e crashes
+backup/
+backups/
+crashes/
+
+# Logs
+*.log
+
+# Sistema
+Thumbs.db
+.DS_Store
+
+# Dependências
+node_modules/
+
+# Configurações privadas
+.env
+.env.*

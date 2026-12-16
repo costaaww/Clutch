@@ -4,11 +4,9 @@
 Weapons = {
     List = {
         { id = 'pistol',             hash = 'WEAPON_PISTOL',             ammo = 120, category = 'pistol',  price = 0,    default = true, label = 'Pistola',               description = 'Pistola de serviço. Grátis em todas as rondas.' },
-        { id = 'pistol_mk2',         hash = 'WEAPON_PISTOL_MK2',         ammo = 120, category = 'pistol',  price = 500,  label = 'Pistola MK2',           description = 'Pistola melhorada, rápida e precisa. Boa escolha em rondas de poupança.' },
         { id = 'pistol50',           hash = 'WEAPON_PISTOL50',           ammo = 120, category = 'pistol',  price = 700,  label = 'Pistola .50',           description = 'Pistola pesada de alto dano. Precisa e letal a curta distância.' },
         { id = 'microsmg',           hash = 'WEAPON_MICROSMG',           ammo = 300, category = 'primary', price = 1250, label = 'Micro SMG',             description = 'Muito leve e rápida. Forte de perto, imprecisa ao longe.' },
         { id = 'combatpdw',          hash = 'WEAPON_COMBATPDW',          ammo = 300, category = 'primary', price = 1600, label = 'Combat PDW',            description = 'SMG compacta e estável, boa a curta e média distância.' },
-        { id = 'smg',                hash = 'WEAPON_SMG',                ammo = 300, category = 'primary', price = 1750, label = 'SMG',                   description = 'SMG clássica, fiável e fácil de controlar.' },
         { id = 'assaultsmg',         hash = 'WEAPON_ASSAULTSMG',         ammo = 300, category = 'primary', price = 1900, label = 'Assault SMG',           description = 'Cadência elevada, ideal para entradas agressivas.' },
         { id = 'bullpuprifle',       hash = 'WEAPON_BULLPUPRIFLE',       ammo = 300, category = 'primary', price = 2500, label = 'Bullpup Rifle',         description = 'Compacta, com recuo controlado e boa mobilidade.' },
         { id = 'specialcarbine',     hash = 'WEAPON_SPECIALCARBINE',     ammo = 300, category = 'primary', price = 2900, label = 'Carabina Especial',     description = 'Espingarda de assalto equilibrada e precisa.' },

@@ -21,25 +21,11 @@ Loadout = {
             { id = 'mag2',   slot = 'mag',    label = 'Carregador alargado', component = 'COMPONENT_PISTOL_CLIP_02',  level = 4 },
             { id = 'supp',   slot = 'muzzle', label = 'Silenciador',         component = 'COMPONENT_AT_PI_SUPP_02',   level = 6 },
         },
-        pistol_mk2 = {
-            { id = 'flash',  slot = 'flash',  label = 'Lanterna',            component = 'COMPONENT_AT_PI_FLSH_02',     level = 2 },
-            { id = 'rail',   slot = 'sight',  label = 'Mira red dot',        component = 'COMPONENT_AT_PI_RAIL',        level = 3 },
-            { id = 'mag2',   slot = 'mag',    label = 'Carregador alargado', component = 'COMPONENT_PISTOL_MK2_CLIP_02', level = 4 },
-            { id = 'comp',   slot = 'muzzle', label = 'Compensador',         component = 'COMPONENT_AT_PI_COMP',        level = 5 },
-            { id = 'supp',   slot = 'muzzle', label = 'Silenciador',         component = 'COMPONENT_AT_PI_SUPP_02',     level = 7 },
-        },
         microsmg = {
             { id = 'flash',  slot = 'flash',  label = 'Lanterna',            component = 'COMPONENT_AT_PI_FLSH',       level = 2 },
             { id = 'scope',  slot = 'sight',  label = 'Mira macro',          component = 'COMPONENT_AT_SCOPE_MACRO',   level = 3 },
             { id = 'mag2',   slot = 'mag',    label = 'Carregador alargado', component = 'COMPONENT_MICROSMG_CLIP_02', level = 5 },
             { id = 'supp',   slot = 'muzzle', label = 'Silenciador',         component = 'COMPONENT_AT_AR_SUPP_02',    level = 7 },
-        },
-        smg = {
-            { id = 'flash',  slot = 'flash',  label = 'Lanterna',             component = 'COMPONENT_AT_AR_FLSH',        level = 2 },
-            { id = 'scope',  slot = 'sight',  label = 'Mira macro',           component = 'COMPONENT_AT_SCOPE_MACRO_02', level = 3 },
-            { id = 'mag2',   slot = 'mag',    label = 'Carregador alargado',  component = 'COMPONENT_SMG_CLIP_02',       level = 5 },
-            { id = 'supp',   slot = 'muzzle', label = 'Silenciador',          component = 'COMPONENT_AT_PI_SUPP',        level = 7 },
-            { id = 'drum',   slot = 'mag',    label = 'Carregador de tambor', component = 'COMPONENT_SMG_CLIP_03',       level = 9 },
         },
         advancedrifle = {
             { id = 'flash',  slot = 'flash',  label = 'Lanterna',            component = 'COMPONENT_AT_AR_FLSH',            level = 2 },

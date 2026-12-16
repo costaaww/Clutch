@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar'
 import { t } from '../i18n'
 import type { Party, Result } from '../types'
 import { CrownIcon, KickIcon, LogOutIcon, MicIcon, UserPlusIcon } from './Icons'
@@ -26,6 +27,7 @@ export function PartyPanel({ party, selfId, onInvite, run }: Props) {
       <ul className="party-list">
         {party.members.map(m => (
           <li key={m.id} className={`party-member ${m.id === selfId ? 'self' : ''}`}>
+            <Avatar src={m.avatar} name={m.name} size={34} />
             <RankBadge rank={m.rank} size={34} />
             <div className="member-info">
               <div className="member-name">

@@ -159,7 +159,7 @@ local function state(game, src)
             local pl = game.players[id]
             -- Colegas: dinheiro atual (muda a cada compra). Adversários: só o valor do início da ronda.
             local money = pl.side == me.side and pl.money or pl.roundMoney
-            list[#list + 1] = { id = id, name = pl.name, alive = pl.alive, left = pl.left, kills = pl.kills, deaths = pl.deaths, assists = pl.assists, money = money }
+            list[#list + 1] = { id = id, name = pl.name, avatar = PVP.Players[id] and PVP.Players[id].avatar, alive = pl.alive, left = pl.left, kills = pl.kills, deaths = pl.deaths, assists = pl.assists, money = money }
         end
         teams[side] = list
     end
@@ -414,7 +414,7 @@ local function finishGame(game)
         local list = {}
         for _, id in ipairs(match.teams[side]) do
             local pl = game.players[id]
-            list[#list + 1] = { id = id, name = pl.name, kills = pl.kills, deaths = pl.deaths, assists = pl.assists, left = pl.left, mvp = pl.mvp }
+            list[#list + 1] = { id = id, name = pl.name, avatar = PVP.Players[id] and PVP.Players[id].avatar, kills = pl.kills, deaths = pl.deaths, assists = pl.assists, left = pl.left, mvp = pl.mvp }
         end
         teams[side] = list
     end
@@ -488,7 +488,8 @@ function Game.List()
     for id, game in pairs(games) do
         local players, watching = {}, 0
         for src, pl in pairs(game.players) do
-            players[#players + 1] = { id = src, name = pl.name, side = pl.side, kills = pl.kills, deaths = pl.deaths, left = pl.left }
+            local p = PVP.Players[src]
+            players[#players + 1] = { id = src, pid = p and p.pid, name = pl.name, side = pl.side, kills = pl.kills, deaths = pl.deaths, left = pl.left }
         end
         for _ in pairs(game.spectators) do watching = watching + 1 end
         list[#list + 1] = { id = id, mode = game.match.mode, map = game.map.label, round = game.round, phase = game.phase,
@@ -600,6 +601,13 @@ RegisterNetEvent('pvp:game:died', function(killerId, weaponHash, headshot, assis
         end
     end
 
+    -- Armas com dano da config: o headshot é o que o servidor viu no último acerto deste autor (não o do client).
+    if killer and cfg.Damage[weapon.id] then
+        local hit = victim.lastHit
+        headshot = hit and hit.by == killerId and GetGameTimer() - hit.at < 3000 and hit.headshot or false
+    end
+    victim.lastHit = nil
+
     if killer then
         killer.kills = killer.kills + 1
         addMoney(killer, E.Kill)
@@ -675,6 +683,7 @@ end
 --- Validação de cada tiro que acerta noutro jogador (o cliente pede ao servidor para aplicar o dano; com
 --- CancelEvent o dano não acontece). Também conta os acertos de cada arma para as estatísticas.
 AddEventHandler('weaponDamageEvent', function(sender, data)
+    sender = math.tointeger(tonumber(sender)) or sender -- pode chegar como texto; playerGame usa números
     local game = playerGame[sender]
     if not game or type(data) ~= 'table' then return end
     local pl = game.players[sender]
@@ -693,9 +702,11 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
         return flag(game, sender, pl, ('arma não entregue pelo servidor (%s)'):format(tostring(data.weaponType)))
     end
 
-    local victim = NetworkGetEntityFromNetworkId(math.tointeger(tonumber(data.hitGlobalId)) or 0)
+    local netId = math.tointeger(tonumber(data.hitGlobalId or (type(data.hitGlobalIds) == 'table' and data.hitGlobalIds[1])))
+    local victim = netId and NetworkGetEntityFromNetworkId(netId)
+    local distance
     if victim and victim ~= 0 and DoesEntityExist(victim) then
-        local distance = #(GetEntityCoords(GetPlayerPed(sender)) - GetEntityCoords(victim))
+        distance = #(GetEntityCoords(GetPlayerPed(sender)) - GetEntityCoords(victim))
         if distance > cfg.MaxKillDistance then
             CancelEvent()
             return flag(game, sender, pl, ('acerto a %.0fm'):format(distance))
@@ -715,7 +726,53 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
 
     local s = wstat(pl, weapon.id)
     s.hits = s.hits + 1
+
+    -- Dano da config (Config.Game.Damage): o do GTA é cancelado e a vítima aplica o calculado aqui.
+    local def = cfg.Damage[weapon.id]
+    if not def then return end -- faca: dano do GTA
+    CancelEvent()
+    if not distance or not IsPedAPlayer(victim) then return end
+    local target = NetworkGetEntityOwner(victim)
+    local tpl = game.players[target]
+    if target == sender or playerGame[target] ~= game or not tpl or not tpl.alive or tpl.left or GetPlayerPed(target) ~= victim then
+        return
+    end
+
+    local headshot = math.tointeger(tonumber(data.hitComponent)) == cfg.HeadComponent
+    local amount, kill = Game.Damage(def, distance, headshot)
+    if amount == 0 and not kill then return end
+    tpl.lastHit = { by = sender, headshot = headshot, at = now } -- a kill usa este headshot, não o que o client diz
+    TriggerClientEvent('pvp:game:damage', target, sender, weapon.hashKey, amount, kill, headshot)
+    TriggerClientEvent('pvp:game:hitConfirm', sender)
 end)
+
+--- Dano de um tiro (vida de 0 a 100) com a distância e o headshot. Devolve o dano e se é morte imediata.
+function Game.Damage(def, distance, headshot)
+    if distance > def.range then return 0, false end
+    if headshot and def.headshotInRangeInstaKill and distance <= def.headshotDistance then return 0, true end
+    local f, factor = def.damageFalloff, 1.0
+    if f and distance > f.minDistance then
+        factor = distance >= f.maxDistance and f.falloffFactor
+            or 1.0 - (1.0 - f.falloffFactor) * (distance - f.minDistance) / (f.maxDistance - f.minDistance)
+    end
+    local damage = def.damage * factor * (headshot and def.headshotDamageMultiplier or 1.0)
+    return math.max(1, math.floor(damage + 0.5)), false
+end
+do
+    local D = cfg.Damage
+    for id, def in pairs(D) do
+        assert(Weapons.ById[id] and Weapons.ById[id].category ~= 'melee', ('Config.Game.Damage: arma desconhecida %s'):format(id))
+        assert(def.damage > 0 and def.range > 0 and def.headshotDistance >= 0, ('Config.Game.Damage: valores inválidos em %s'):format(id))
+    end
+    local function is(n, k, ...) local a, b = Game.Damage(...) return a == n and b == k end
+    assert(is(26, false, D.pistol, 10, false))
+    assert(is(0, true, D.pistol, 10, true))                -- headshot perto: morte imediata
+    assert(is(39, false, D.pistol, 50, true))              -- headshot fora da headshotDistance: 26 × 1.5
+    assert(is(21, false, D.pistol, 75, false))             -- a meio da queda: 26 × 0.825
+    assert(is(0, false, D.pistol, 81, false))              -- além do alcance
+    assert(is(51, false, D.pistol50, 100, false))          -- sem queda
+    assert(is(27, false, D.advancedrifle, 95, false))      -- queda máxima: 42 × 0.65
+end
 
 -- Fase de compra: o servidor confirma fase, vida, arma e dinheiro. Os colegas veem logo o novo saldo.
 lib.callback.register('pvp:game:buy', function(src, data)

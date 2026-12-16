@@ -94,11 +94,8 @@ h3 { font-size: 12px; color: var(--muted); }
   height: 68px; padding: 0 40px;
   border-bottom: 1px solid var(--line);
 }
-.logo { display: flex; align-items: center; gap: 10px; }
-.logo-mark { flex-shrink: 0; }
-.logo-text { display: flex; flex-direction: column; line-height: 1; }
-.logo-name { font-weight: 900; font-size: 19px; letter-spacing: .16em; }
-.logo-sub { font-weight: 800; font-size: 9px; letter-spacing: .62em; color: var(--accent); margin-top: 3px; }
+/* logo.webp (2000x667) tem margens transparentes: as margens negativas recortam-nas (escala 88/667). */
+.logo { height: 88px; width: auto; margin: -24px -24px -30px -28px; flex-shrink: 0; pointer-events: none; }
 
 .tabs { display: flex; gap: 6px; }
 .tab {
@@ -122,7 +119,6 @@ h3 { font-size: 12px; color: var(--muted); }
 }
 .profile-chip { display: flex; align-items: center; gap: 10px; }
 .profile-name { font-weight: 700; }
-.profile-rank { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 
 /* ------------------------------------------------------------------ buttons */
 .btn {
@@ -329,6 +325,10 @@ h3 { font-size: 12px; color: var(--muted); }
 .veto-team.turn .veto-team-head span:first-child { animation: pulse 1.2s infinite; }
 .veto-player { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius); background: rgba(255,255,255,.03); font-weight: 600; }
 .veto-player.self { outline: 1px solid var(--line-strong); }
+/* Avatar · nome · rank (rank encostado à direita); a equipa da direita fica em espelho. */
+.veto-player > :last-child { margin-left: auto; }
+.veto-team.defenders .veto-player { flex-direction: row-reverse; }
+.veto-team.defenders .veto-player > :last-child { margin-left: 0; margin-right: auto; }
 
 .veto-maps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; height: min(460px, 100%); }
 .map-card {
@@ -569,7 +569,7 @@ h3 { font-size: 12px; color: var(--muted); }
 .buy-head .small { margin-left: auto; }
 .buy-panel h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .buy-grid { display: grid; grid-template-columns: repeat(6, 160px); gap: 10px; }
-.buy-card.expensive { opacity: .45; }
+.buy-card.expensive { opacity: .6; }
 .buy-price { font-size: 11px; color: var(--accent); margin-top: 2px; }
 .buy-card {
   width: 160px; height: 120px; display: flex; flex-direction: column; justify-content: flex-end; text-align: left; padding: 12px;
@@ -666,6 +666,9 @@ h3 { font-size: 12px; color: var(--muted); }
 .shop > :last-child { margin-bottom: auto; }
 .shop-price { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; }
 .shop-price.big { font-size: 30px; letter-spacing: -.01em; }
+/* Preço a branco quando dá para comprar, a vermelho quando faltam Coins. */
+.shop-price { color: var(--text); }
+.shop-price.short { color: var(--accent); }
 .shop-confirm { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; }
 .shop-note { margin-top: 12px; }
 .shop-tag { align-self: center; padding: 3px 8px; border-radius: var(--radius); background: var(--accent); color: #fff; font-weight: 800; font-size: 12px; }
@@ -955,7 +958,7 @@ body.weapon-view .lobby.covered .vignette::after { background: radial-gradient(e
 .chat-msg b { margin-right: 6px; color: #4fb3ff; }
 .chat-msg.self b { color: var(--accent); }
 .chat-input { display: flex; gap: 6px; margin-top: 10px; }
-.chat-input input, .friend-add input, .report textarea, .report select {
+.chat-input input, .friend-add input, .report textarea, .report select, .adm-form input {
   flex: 1; min-width: 0; padding: 8px 10px; color: var(--text); font: inherit; font-size: 13px;
   background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: var(--radius); outline: none;
 }
@@ -1081,3 +1084,198 @@ img[src$="/knife.webp"] { transform: scale(.6); }
 .lo-skin.locked .lo-opt-name { color: var(--muted); }
 .lo-skin.locked.picked .lo-skin-art img { filter: none; }
 .lo-skin-lock { position: absolute; top: 6px; right: 6px; font-size: 11px; opacity: .8; }
+
+/* ---------- Admin ---------- */
+.adm { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 16px; height: 100%; min-height: 0; }
+.adm-col { display: flex; flex-direction: column; min-height: 0; }
+.adm-count { margin-left: 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.adm-hint { margin: -6px 0 10px; font-size: 12px; color: var(--muted); }
+.adm-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; flex: 1; }
+.adm-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255,255,255,.02); }
+.adm-pid { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 42px; }
+.adm-main { flex: 1; min-width: 0; }
+.adm-name { font-weight: 700; display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-actions { display: flex; gap: 6px; flex-shrink: 0; justify-content: flex-end; }
+.adm-empty { color: var(--muted); font-size: 13px; padding: 8px 2px; }
+.adm-match { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255,255,255,.02); }
+.adm-match-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.adm-score { font-family: var(--mono); font-size: 22px; font-weight: 800; }
+.adm-score span:first-child { color: var(--accent); }
+.adm-score span:last-child { color: var(--ok); }
+.adm-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.adm-side { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.adm-mp { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
+.adm-mp span:last-child { font-family: var(--mono); color: var(--muted); }
+.adm-mp.left { opacity: .4; text-decoration: line-through; }
+.adm-form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; }
+.adm-form input { border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0,0,0,.25); }
+.adm-form .chip { color: var(--muted); border-color: var(--line); }
+.adm-form .chip.active { color: var(--text); border-color: var(--accent); background: var(--accent-dim); }
+.adm-search { position: relative; margin-bottom: 10px; }
+.adm-search input { width: 100%; padding: 8px 30px 8px 10px; font-size: 13px; color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0,0,0,.25); }
+.adm-search input:focus { border-color: var(--line-strong); }
+.adm-search button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; color: var(--muted); font-size: 16px; line-height: 1; }
+.adm-search button:hover { color: var(--text); }
+.adm-tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.adm-tabs button { padding: 8px 12px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; display: flex; align-items: center; gap: 6px; }
+.adm-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+.adm-badge { min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; letter-spacing: 0; }
+.adm-item { border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255,255,255,.02); }
+.adm-item.open { border-color: var(--line-strong); }
+.adm-item.done .adm-item-head { opacity: .55; }
+.adm-item-head { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left; }
+.adm-item-head:hover { background: rgba(255,255,255,.03); }
+.adm-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
+.adm-dot.open, .adm-dot.active { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.adm-dot.closed, .adm-dot.revoked { background: var(--ok); }
+.adm-detail { display: flex; flex-direction: column; gap: 6px; padding: 4px 10px 10px 28px; border-top: 1px solid var(--line); }
+.adm-field { display: grid; grid-template-columns: 110px 1fr; gap: 8px; font-size: 13px; padding-top: 4px; }
+.adm-field > span { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+.adm-pre { white-space: pre-wrap; word-break: break-word; }
+.adm-name small.adm-pid { min-width: 0; font-weight: 400; }
+.adm-mp small { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+.adm-mp.hit span:first-child { color: var(--warn); }.adm-spec { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.adm-spec-score { display: flex; align-items: center; gap: 14px; padding: 8px 18px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+.adm-spec-score span { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.adm-spec-score b { font-family: var(--mono); font-size: 24px; }
+.adm-spec-score small { color: var(--muted); }
+.adm-spec-target { padding: 6px 14px; background: var(--bg); border-left: 3px solid var(--accent); font-weight: 700; }
+.adm-spec-keys { font-size: 12px; color: var(--muted); text-shadow: 0 1px 2px #000; }
+.adm-banid { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--accent); }
+
+/* ================================================================== estilo das abas (todas menos Jogar) */
+/* Fundo escuro com brilho vermelho nos cantos, marca d'água da logo e painéis mais definidos. */
+.lobby.covered .vignette::after {
+  background:
+    radial-gradient(ellipse 45% 55% at 0% 32%, rgba(255, 45, 58, .14), transparent 70%),
+    radial-gradient(ellipse 45% 50% at 100% 100%, rgba(255, 45, 58, .13), transparent 70%),
+    radial-gradient(ellipse 30% 30% at 100% 0%, rgba(255, 45, 58, .05), transparent 70%),
+    radial-gradient(ellipse at 50% 30%, #151820 0%, #08090d 80%);
+}
+/* Com uma arma 3D à frente (Loadout/Loja), o centro continua transparente. */
+body.weapon-view .lobby.covered .vignette::after {
+  background:
+    radial-gradient(ellipse 45% 55% at 0% 32%, rgba(255, 45, 58, .14), transparent 70%),
+    radial-gradient(ellipse 45% 50% at 100% 100%, rgba(255, 45, 58, .13), transparent 70%),
+    radial-gradient(ellipse 30% 30% at 100% 0%, rgba(255, 45, 58, .05), transparent 70%),
+    radial-gradient(ellipse at 50% 30%, rgba(22, 27, 36, 0) 0%, #07090c 75%);
+}
+/* Só o emblema da logo (logo.webp 2000x667; emblema em x 214–496, y 184–442), muito ténue, no canto inferior esquerdo. */
+.watermark { position: absolute; left: 30px; bottom: 50px; width: 300px; height: 275px; overflow: hidden; opacity: .05; pointer-events: none; }
+.watermark img { position: absolute; width: 2128px; max-width: none; left: -228px; top: -196px; }
+body.weapon-view .watermark { display: none; }
+/* Editor do Vestuário: o boneco fica ao centro; o brilho vermelho só nos cantos. */
+.lobby.editor-view .vignette::before {
+  background:
+    radial-gradient(ellipse 45% 55% at 0% 32%, rgba(255, 45, 58, .14), transparent 70%),
+    radial-gradient(ellipse 45% 50% at 100% 100%, rgba(255, 45, 58, .13), transparent 70%),
+    radial-gradient(ellipse at 50% 30%, rgba(22, 27, 36, 0) 0%, #07090c 75%);
+}
+
+.lobby:not(.tab-play) .page { padding-bottom: 72px; }
+.lobby:not(.tab-play) .panel { background: rgba(17, 19, 25, .88); border-color: rgba(255, 255, 255, .09); border-radius: 6px; box-shadow: 0 12px 32px rgba(0, 0, 0, .25); }
+
+.esc-hint {
+  position: absolute; left: 22px; bottom: 22px; z-index: 3;
+  display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 7px;
+  border: 1px solid var(--line); border-radius: 6px; background: rgba(12, 14, 19, .82);
+  font-size: 13px; font-weight: 600;
+}
+.esc-hint:hover { border-color: var(--line-strong); }
+.esc-hint kbd { padding: 3px 7px; border: 1px solid var(--line-strong); border-radius: 4px; background: rgba(255, 255, 255, .06); font: 700 11px var(--font); }
+
+/* Passe */
+.pass { max-width: 1300px; }
+.pass-hero h2 { font-weight: 900; letter-spacing: .04em; text-transform: uppercase; }
+.pass-slash { color: var(--accent); }
+.pass-premium .tag.accent { padding: 7px 12px; border: 1px solid var(--accent); border-radius: 4px; background: rgba(255, 79, 94, .08); font-size: 11px; font-weight: 800; }
+.challenge { background: rgba(255, 255, 255, .035); border-color: rgba(255, 255, 255, .08); border-radius: 6px; }
+
+/* Admin: centrado como as outras abas */
+.adm { max-width: 1500px; margin: 0 auto; }
+/* Loadout: cartões com o mesmo fundo dos painéis */
+.lo-card { background: rgba(17, 19, 25, .88); border-color: rgba(255, 255, 255, .09); box-shadow: 0 12px 32px rgba(0, 0, 0, .25); }
+.lo-card:hover { border-color: rgba(255, 79, 94, .55); background: rgba(24, 20, 26, .9); }
+
+/* ================================================================== HUD da partida no estilo da aba Jogar */
+/* Mesmos painéis translúcidos, bordas finas, títulos pequenos em maiúsculas e números pesados (como o "5v5"). */
+
+/* Barra do topo: um só painel com marcador, relógio e jogadores vivos */
+.hud-top {
+  top: 16px; gap: 0; padding: 0; overflow: hidden; text-shadow: none;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); backdrop-filter: blur(10px);
+}
+.hud-top .pips { align-self: stretch; align-items: center; gap: 3px; padding: 0 14px; }
+.hud-top .pip { width: 4px; height: 16px; border-radius: 1px; background: rgba(255, 255, 255, .14); }
+.hud-top .pip.alive { background: var(--side); box-shadow: none; }
+.hud-score { min-width: 70px; padding: 8px 12px 7px; background: none; border-radius: 0; border-bottom: 2px solid var(--side); }
+.hud-score b { font-size: 28px; font-weight: 900; letter-spacing: .02em; color: var(--side); }
+.hud-score small { font-size: 9px; font-weight: 800; letter-spacing: .14em; }
+.hud-center { min-width: 170px; padding: 6px 18px 7px; background: none; border-radius: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.hud-clock { font-family: var(--font); font-size: 26px; font-weight: 900; letter-spacing: .04em; }
+.hud-round { font-size: 9px; font-weight: 800; letter-spacing: .14em; }
+.hud-overtime { margin: 4px auto 0; width: fit-content; }
+
+/* Tabela (TAB): painel com cabeçalho e linhas como os membros do grupo */
+.scoreboard {
+  width: min(820px, 92vw); gap: 20px; padding: 18px;
+  background: var(--panel); border-color: var(--line); border-radius: var(--radius); backdrop-filter: blur(10px);
+}
+.scoreboard-head { align-items: center; font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+.scoreboard-head span:first-child { color: var(--text); font-size: 13px; font-weight: 800; letter-spacing: .14em; }
+.team-table { gap: 6px; }
+.team-table-head { height: auto; padding: 0 10px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--line); font-size: 10px; }
+.team-title { gap: 10px; color: var(--text); font-size: 12px; letter-spacing: .14em; }
+.team-score { font-size: 26px; font-weight: 900; }
+.team-table .team-row {
+  height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(255, 255, 255, .02); animation: page-in .3s var(--ease);
+}
+.team-table .team-row.me { border-color: var(--line-strong); background: rgba(255, 255, 255, .06); }
+
+/* Menu de compra: painel do lobby, cartões como o seletor de modo */
+.buy-menu { background: rgba(6, 8, 11, .6); }
+.buy-panel { gap: 18px; padding: 18px; background: var(--panel); border-color: var(--line); }
+.buy-head { align-items: center; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.buy-head h2 { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
+.buy-money { font-family: var(--font); font-size: 26px; font-weight: 900; letter-spacing: .02em; color: var(--text); }
+.buy-panel h4 { font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+.buy-card {
+  background-color: rgba(255, 255, 255, .02); border-color: var(--line);
+  transition: transform .15s var(--ease), border-color .15s, background-color .15s;
+}
+.buy-card:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, .5); background-color: rgba(255, 255, 255, .08); }
+.buy-card.selected { border-color: var(--accent); background-color: var(--accent-dim); box-shadow: none; }
+.buy-price { font-weight: 700; color: var(--text); }
+.buy-card.selected .buy-price { color: var(--text); }
+.buy-card.expensive .buy-price { color: var(--accent); }
+/* ---------- Avatar do Discord ---------- */
+.avatar {
+  display: inline-grid; place-items: center; flex: none; border-radius: 50%; object-fit: cover;
+  background: rgba(255, 255, 255, .08); border: 1px solid var(--line-strong);
+  font-weight: 800; line-height: 1; color: var(--muted); text-shadow: none;
+}
+.team-row .avatar { border-color: var(--team); }
+.team-row.dead .avatar { filter: grayscale(1); }
+.rk-name, .rk-podium-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rk-podium-name { justify-content: center; }
+.friend > .avatar { margin-right: 2px; }
+/* Menu de compra: os consumíveis têm o mesmo ícone do HUD, no lugar da imagem das armas. */
+.buy-card .i-icon { width: 34px; height: 34px; margin: auto auto 10px; fill: var(--text); }
+
+/* Vestuário: grelha de peças de roupa */
+.wardrobe-fields.cloth-view { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.cloth-slots { display: flex; flex-wrap: wrap; gap: 4px; }
+.cloth-slots .section-tab { flex: 0 0 auto; padding: 6px 10px; }
+.cloth-search { width: 100%; padding: 8px 10px; background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: inherit; }
+.cloth-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; align-content: start; padding-right: 4px; }
+.cloth-tile { position: relative; height: 0; padding: 0 0 100%; display: block; overflow: hidden; cursor: pointer; /* quadrado sem aspect-ratio (o CEF do FiveM não suporta) */
+  background: linear-gradient(160deg, rgba(255,255,255,.06), rgba(255,255,255,.015)); border: 1px solid var(--line); border-bottom: 2px solid var(--r, var(--line)); border-radius: var(--radius); color: var(--muted); }
+.cloth-tile:hover { border-color: var(--text); }
+.cloth-tile.active { border-color: var(--accent); background: var(--accent-dim); }
+.cloth-tile img { position: absolute; inset: 6%; width: 88%; height: 88%; object-fit: contain; }
+.cloth-tile.locked img { opacity: .55; }
+.cloth-num { position: absolute; left: 5px; top: 4px; font-size: 11px; font-family: var(--mono, monospace); }
+.cloth-price { position: absolute; right: 5px; bottom: 4px; display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--text); }
+.cloth-buy { width: 100%; }

@@ -1,3 +1,4 @@
+import { Avatar } from '../components/Avatar'
 import { t } from '../i18n'
 import { useEffect, useState } from 'react'
 import { RankBadge, rankLabel } from '../components/RankBadge'
@@ -127,7 +128,7 @@ function PodiumCard({ entry }: { entry: LeaderboardEntry }) {
     <div className={`rk-podium-card p${entry.position} ${entry.self ? 'self' : ''}`} style={{ ['--tier' as string]: entry.rank.color }}>
       <div className="rk-medal mono">{entry.position}</div>
       <RankBadge rank={entry.rank} size={entry.position === 1 ? 64 : 52} />
-      <div className="rk-podium-name">{entry.name}</div>
+      <div className="rk-podium-name"><Avatar src={entry.avatar} name={entry.name} size={22} />{entry.name}</div>
       <div className="small" style={{ color: entry.rank.color }}>{rankLabel(entry.rank)}</div>
       <div className="rk-podium-mmr"><span className="mono">{entry.mmr}</span> MMR</div>
       <div className="muted small mono">{entry.wins}V · {entry.losses}D · {winRate(entry)}%</div>
@@ -140,7 +141,7 @@ function Row({ entry, pinned }: { entry: LeaderboardEntry; pinned?: boolean }) {
   return (
     <div className={`rk-row ${entry.self ? 'self' : ''} ${pinned ? 'pinned' : ''}`}>
       <span className="mono rk-pos">{entry.position}</span>
-      <span className="rk-name">{entry.name}</span>
+      <span className="rk-name"><Avatar src={entry.avatar} name={entry.name} size={22} />{entry.name}</span>
       <span className="rk-rank">
         <RankBadge rank={entry.rank} size={22} />
         <span style={{ color: entry.rank.color }}>{rankLabel(entry.rank)}</span>

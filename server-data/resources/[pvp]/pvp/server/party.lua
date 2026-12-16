@@ -71,6 +71,7 @@ function Party.Payload(party)
                 id = src,
                 pid = p.pid,
                 name = p.name,
+                avatar = p.avatar,
                 status = p.status,
                 isLeader = src == party.leader,
                 voice = voice[src] == true,

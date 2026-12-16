@@ -1,4 +1,4 @@
-export type Tab = 'play' | 'loadout' | 'pass' | 'wardrobe' | 'shop' | 'settings' | 'ranking'
+export type Tab = 'play' | 'loadout' | 'pass' | 'wardrobe' | 'shop' | 'settings' | 'ranking' | 'admin'
 
 export type PlayerStatus = 'available' | 'searching' | 'in_match'
 
@@ -52,6 +52,8 @@ export interface PartyMember {
   /** ID permanente mostrado ao jogador. */
   pid: number
   name: string
+  /** Avatar do Discord (URL do CDN do Discord, validado no servidor). */
+  avatar?: string
   status: PlayerStatus
   isLeader: boolean
   /** Está no chat de voz do grupo. */
@@ -132,12 +134,14 @@ export interface Match {
   deadline: number
   maps: MatchMap[]
   map?: string
-  teams: Record<Side, { id: number; name: string; rank: Rank }[]>
+  teams: Record<Side, { id: number; name: string; avatar?: string; rank: Rank }[]>
 }
 
 export interface GamePlayer {
   id: number
   name: string
+  /** Avatar do Discord (URL do CDN do Discord, validado no servidor). */
+  avatar?: string
   alive?: boolean
   left?: boolean
   kills: number
@@ -235,6 +239,8 @@ export interface GameResult {
 export interface LeaderboardEntry {
   position: number
   name: string
+  /** Avatar do Discord (URL do CDN do Discord, validado no servidor). */
+  avatar?: string
   mmr: number
   wins: number
   losses: number
@@ -361,6 +367,8 @@ export interface LobbyOpen {
   languages: { id: string; label: string }[]
   /** Motivos de report (Config.Reports.Reasons). */
   reportReasons?: { id: string; label: string }[]
+  /** Só true para admins (mostra a aba Admin; o servidor verifica cada ação). */
+  admin?: boolean
   /** Dicionários do Lua (shared/lang.lua) por idioma. */
   lang: Record<string, Record<string, string>>
 }
@@ -401,8 +409,25 @@ export interface ChatMessage {
   text: string
 }
 
+export interface ClothingRarity {
+  id: string
+  label: string
+  color: string
+  price: number
+}
+
+/** Vestuário: peças que o jogador tem (ids 'cloth:<m|f>:<campo>:<n>') e campos que são roupa. */
+export interface ClothingData extends Result {
+  owned: string[]
+  slots: { key: string; free?: boolean; prop?: boolean }[]
+  rarities: ClothingRarity[]
+  /** Raridade de peças acima de Comum: { [id]: rarityId }. */
+  rarity: Record<string, string>
+}
+
 export interface PassReward {
   coins?: number
+  crate?: boolean
   item?: string
   label?: string
   weapon?: string
@@ -427,6 +452,8 @@ export interface Challenge {
   completed: boolean
   coins: number
   xp: number
+  /** Dá também uma caixa de roupa. */
+  crate?: boolean
 }
 
 export interface PassData extends Result {
@@ -445,6 +472,8 @@ export interface PassData extends Result {
 export interface Friend {
   pid: number
   name: string
+  /** Avatar do Discord (URL do CDN do Discord, validado no servidor). */
+  avatar?: string
   online: boolean
   status?: PlayerStatus
 }
@@ -453,6 +482,6 @@ export interface FriendsData extends Result {
   friends: Friend[]
   incoming: Friend[]
   outgoing: Friend[]
-  blocked: { pid: number; name: string }[]
+  blocked: { pid: number; name: string; avatar?: string }[]
   max: number
 }

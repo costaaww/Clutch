@@ -61,15 +61,62 @@ function DB.Migrate()
   CONSTRAINT `fk_pvp_friends_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE,
   CONSTRAINT `fk_pvp_friends_friend` FOREIGN KEY (`friend_identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
-    -- Bans (aba Admin). expires_at NULL = permanente. Verificado ao ligar (server/admin.lua).
+    -- Bans (aba Admin), com histórico: uma linha por ban. expires_at NULL = permanente; unbanned_at = desbanido.
+    -- Ativo = unbanned_at IS NULL AND (expires_at IS NULL OR expires_at > NOW()). Verificado ao ligar (server/admin.lua).
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_bans` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `identifier` VARCHAR(60) NOT NULL,
   `reason` VARCHAR(120) NOT NULL,
   `banned_by` VARCHAR(60) NULL,
   `expires_at` TIMESTAMP NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`identifier`),
+  `unbanned_by` VARCHAR(60) NULL,
+  `unbanned_at` TIMESTAMP NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_identifier` (`identifier`),
   CONSTRAINT `fk_pvp_bans_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    if not hasColumn('pvp_bans', 'id') then -- primeira versão (um ban por jogador, sem histórico)
+        MySQL.query.await('ALTER TABLE `pvp_bans` DROP FOREIGN KEY `fk_pvp_bans_player`')
+        MySQL.query.await([[ALTER TABLE `pvp_bans` DROP PRIMARY KEY,
+            ADD COLUMN `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST,
+            ADD COLUMN `unbanned_by` VARCHAR(60) NULL, ADD COLUMN `unbanned_at` TIMESTAMP NULL,
+            ADD KEY `idx_identifier` (`identifier`)]])
+        MySQL.query.await([[ALTER TABLE `pvp_bans` ADD CONSTRAINT `fk_pvp_bans_player`
+            FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE]])
+    end
+    -- Anti-evasão de bans: todos os identificadores e tokens (HWID) vistos por conta, e os que cada ban bloqueia.
+    -- value = "license:…", "license2:…", "steam:…", "discord:…", "xbl:…", "live:…", "fivem:…", "ip:…" ou "token:<n>:…".
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_player_ids` (
+  `identifier` VARCHAR(60) NOT NULL,
+  `value` VARCHAR(128) NOT NULL,
+  `last_seen` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`identifier`, `value`),
+  KEY `idx_value` (`value`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_ban_ids` (
+  `ban_id` BIGINT UNSIGNED NOT NULL,
+  `value` VARCHAR(128) NOT NULL,
+  PRIMARY KEY (`ban_id`, `value`),
+  KEY `idx_value` (`value`),
+  CONSTRAINT `fk_pvp_ban_ids_ban` FOREIGN KEY (`ban_id`) REFERENCES `pvp_bans` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])    -- Reports de jogadores e alertas anti-batota (aba Admin). reporter NULL = alerta automático.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_reports` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `kind` ENUM('player', 'anticheat') NOT NULL DEFAULT 'player',
+  `reporter` VARCHAR(60) NULL,
+  `target` VARCHAR(60) NOT NULL,
+  `reason` VARCHAR(64) NOT NULL,
+  `details` VARCHAR(600) NOT NULL DEFAULT '',
+  `match_info` VARCHAR(120) NULL,
+  `status` ENUM('open', 'closed') NOT NULL DEFAULT 'open',
+  `handled_by` VARCHAR(60) NULL,
+  `handled_at` TIMESTAMP NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_status` (`status`, `created_at`),
+  KEY `idx_target` (`target`),
+  CONSTRAINT `fk_pvp_reports_target` FOREIGN KEY (`target`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_blocks` (
   `identifier` VARCHAR(60) NOT NULL,
@@ -97,6 +144,9 @@ function DB.Migrate()
     if not hasColumn('pvp_players', 'nickname') then
         MySQL.query.await('ALTER TABLE pvp_players ADD COLUMN nickname VARCHAR(16) NULL, ADD UNIQUE KEY uk_pvp_players_nickname (nickname)')
         print('^2[pvp] base de dados: coluna de nomes escolhidos criada (pvp_players.nickname)^7')
+    end
+    if not hasColumn('pvp_players', 'avatar') then
+        MySQL.query.await('ALTER TABLE pvp_players ADD COLUMN avatar VARCHAR(160) NULL')
     end
     -- Ranking por modo → ranking geral. MMR = o do modo com mais partidas; vitórias/derrotas somadas.
     local key = Config.RankingKey
@@ -126,6 +176,11 @@ function DB.SetNickname(identifier, nickname)
     return ok and affected == 1
 end
 
+--- Último avatar do Discord conhecido (URL do CDN do Discord, validada em PVP.AvatarUrl).
+function DB.SetAvatar(identifier, url)
+    MySQL.prepare.await('UPDATE pvp_players SET avatar = ? WHERE identifier = ?', { url, identifier })
+end
+
 --- Cria (se necessário) e carrega a conta PvP do jogador.
 function DB.LoadPlayer(identifier, name)
     -- Sem "ON DUPLICATE KEY": esse INSERT gasta um valor do AUTO_INCREMENT em cada entrada e os IDs ficavam com buracos.
@@ -141,7 +196,7 @@ function DB.LoadPlayer(identifier, name)
     )
 
     return MySQL.single.await([[
-        SELECT p.pid, p.nickname, p.coins, r.mmr, r.peak_mmr, r.wins, r.losses, r.best_win_streak,
+        SELECT p.pid, p.nickname, p.avatar, p.coins, r.mmr, r.peak_mmr, r.wins, r.losses, r.best_win_streak,
                s.kills, s.deaths, s.assists, s.matches_played
         FROM pvp_players p
         JOIN pvp_ranking r ON r.identifier = p.identifier AND r.season_id = ? AND r.mode = ?
@@ -208,7 +263,7 @@ end
 --- Classificação geral da temporada: só quem já jogou partidas competitivas.
 function DB.GetLeaderboard(limit)
     return MySQL.query.await([[
-        SELECT r.identifier, COALESCE(p.nickname, CONCAT('Jogador #', p.pid)) AS name, r.mmr, r.wins, r.losses
+        SELECT r.identifier, COALESCE(p.nickname, CONCAT('Jogador #', p.pid)) AS name, p.avatar, r.mmr, r.wins, r.losses
         FROM pvp_ranking r
         JOIN pvp_players p ON p.identifier = r.identifier
         WHERE r.season_id = ? AND r.mode = ? AND r.wins + r.losses > 0
