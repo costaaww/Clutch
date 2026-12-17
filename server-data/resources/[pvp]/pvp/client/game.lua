@@ -841,11 +841,28 @@ RegisterNetEvent('pvp:game:start', function(data)
     CreateThread(fixedVehiclesLoop)
 end)
 
+-- Diagnóstico (consola F8, uma vez): o GTA limita as balas por tipo de munição; se o limite de uma arma for menor
+-- que o ammo de shared/weapons.lua, a arma recebe menos balas do que a config diz.
+local ammoChecked = false
+local function checkMaxAmmo(ped)
+    if ammoChecked then return end
+    ammoChecked = true
+    for _, w in ipairs(Weapons.List) do
+        if (w.ammo or 0) > 0 then
+            local ok, max = GetMaxAmmo(ped, GetHashKey(w.hash))
+            if ok and max < w.ammo then
+                print(('[pvp] aviso: %s tem limite de %d balas no GTA (config: %d)'):format(w.hash, max, w.ammo))
+            end
+        end
+    end
+end
+
 RegisterNetEvent('pvp:game:spawn', function(pos)
     if not Game.active then return end
     DoScreenFadeOut(250)
     while not IsScreenFadedOut() do Wait(0) end
     spectate(nil)
+    checkMaxAmmo(PlayerPedId())
 
     local ped = PlayerPedId()
     if isDead(ped) then ped = resurrect(pos) end
