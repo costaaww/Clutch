@@ -118,20 +118,26 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
   const enemy = otherSide(mine)
   const eco = game.economy
 
-  // Fotos quadradas lado a lado (como no CS2); quem morreu ou saiu fica a preto e branco.
-  const roster = (side: Side, right = false) => {
-    const alive = game.teams[side].filter(p => p.alive && !p.left).length
-    return (
-      <div className={`hud-team ${side} ${right ? 'right' : ''}`}>
-        <div className="hud-faces">
-          {game.teams[side].map(p => (
-            <span key={p.id} className={`hud-face ${p.alive && !p.left ? '' : 'dead'}`} title={p.name}><Avatar src={p.avatar} name={p.name} size={40} /></span>
-          ))}
-        </div>
-        <span className="hud-alive">{t(alive === 1 ? '{0} vivo' : '{0} vivos', alive)}</span>
+  // Fotos quadradas lado a lado; quem morreu ou saiu fica a preto e branco.
+  const roster = (side: Side, right = false) => (
+    <div className={`hud-team ${side} ${right ? 'right' : ''}`}>
+      <div className="hud-faces">
+        {game.teams[side].map(p => (
+          <span key={p.id} className={`hud-face ${p.alive && !p.left ? '' : 'dead'}`} title={p.name}><Avatar src={p.avatar} name={p.name} size={34} /></span>
+        ))}
       </div>
-    )
-  }
+    </div>
+  )
+  // Caixa do marcador: pontos da equipa e, por baixo, um losango por ronda precisa para ganhar (aceso = ganha).
+  // Os vivos veem-se nas fotos (mortos a cinzento).
+  const scoreBox = (side: Side) => (
+    <div className={`hud-score ${side}`}>
+      <b>{game.score[side]}</b>
+      <div className="hud-alive-pips">
+        {Array.from({ length: Math.min(game.roundsToWin, 8) }, (_, i) => <span key={i} className={i < game.score[side] ? 'on' : ''} />)}
+      </div>
+    </div>
+  )
 
   let banner: { title: string; sub: string; cls: string } | null = null
   if (game.phase === 'buy') {
@@ -148,17 +154,11 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
     <div className="hud">
       <div className="hud-top">
         {roster(mine)}
-        <div className={`hud-score ${mine}`}>
-          <b>{game.score[mine]}</b>
-          <small>{SIDE_LABEL[mine]}</small>
-        </div>
+        {scoreBox(mine)}
         <div className="hud-center">
           <div className={`hud-clock mono ${game.phase === 'live' && left < 10000 ? 'urgent' : ''}`}>{formatClock(left)}</div>
         </div>
-        <div className={`hud-score ${enemy}`}>
-          <b>{game.score[enemy]}</b>
-          <small>{SIDE_LABEL[enemy]}</small>
-        </div>
+        {scoreBox(enemy)}
         {roster(enemy, true)}
       </div>
 
@@ -226,48 +226,51 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
 
       {buyOpen && eco.canBuy && <BuyMenu economy={eco} items={game.items} run={run} />}
 
-      {/* Em baixo, como no Valorant: vida e colete à esquerda, consumíveis ao centro, armas e munição à direita. */}
+      {/* Em baixo ao centro: colete em 5 segmentos (20 cada) por cima da barra de vida. */}
       <div className="vitals">
-        <div className="vital-hp">
-          <b className="mono">{vitals.hp}</b>
-          <div className="vital-bar"><i style={{ width: `${vitals.hp}%` }} /></div>
+        <div className={`vital-armour ${vitals.armour > 0 ? '' : 'none'}`} title={t('Colete')}>
+          {Array.from({ length: 5 }, (_, n) => (
+            <span key={n}><i style={{ width: `${Math.max(0, Math.min(1, (vitals.armour - n * 20) / 20)) * 100}%` }} /></span>
+          ))}
         </div>
-        <div className={`vital-armour ${vitals.armour > 0 ? '' : 'none'}`}>
-          <ItemIcon id="vest" />
-          <b className="mono">{vitals.armour}</b>
+        <div className={`vital-hp ${vitals.hp <= 25 ? 'low' : ''}`} title={t('Vida')}>
+          <i style={{ width: `${Math.max(0, Math.min(100, vitals.hp))}%` }} />
+          <span className="vital-hp-label">
+            <HeartbeatIcon />
+            <b className="mono">{vitals.hp}</b>
+          </span>
         </div>
       </div>
 
-      <div className="abilities">
-        {game.items.map(i => (
-          <div key={i.id} className={`ability ${i.count === 0 ? 'empty' : ''}`} title={t(i.label)}>
-            <ItemIcon id={i.id} />
-            <div className="charges">
-              {Array.from({ length: i.max }, (_, n) => <span key={n} className={n < i.count ? 'on' : ''} />)}
-            </div>
-            <kbd>{keyOf(binds, i.id, i.key)}</kbd>
-          </div>
-        ))}
-      </div>
-
+      {/* Em baixo à direita: arma principal e pistola em cartões (munição na que está na mão);
+          ao lado, a faca e os consumíveis em quadrados pequenos com a tecla. */}
       <div className="arsenal">
-        <div className="ammo">
-          {vitals.clip !== undefined && (
-            <>
-              <b className="mono">{vitals.clip}</b>
-              <span className="mono">/ {vitals.reserve ?? 0}</span>
-            </>
-          )}
-        </div>
-        {([['1', 'primary'], ['2', 'pistol'], ['3', 'knife']] as const).map(([key, id]) => {
-          const weapon = id === 'knife' ? 'knife' : eco[id]
+        {([['1', 'primary'], ['2', 'pistol']] as const).map(([key, id]) => {
+          const weapon = eco[id]
+          if (!weapon && id === 'primary') return null // sem arma principal não aparece o cartão
           return (
-            <div key={key} className={`arm ${slot === id ? 'active' : ''} ${weapon ? '' : 'empty'}`}>
+            <div key={key} className={`arm-card ${slot === id ? 'active' : ''} ${weapon ? '' : 'empty'}`}>
               <kbd>{keyOf(binds, id, key)}</kbd>
               {weapon ? <WeaponIcon id={weapon} /> : <span className="arm-none">{id === 'primary' ? t('Sem arma principal') : '—'}</span>}
+              {slot === id && vitals.clip !== undefined && (
+                <span className="arm-ammo mono"><b>{vitals.clip}</b>/{vitals.reserve ?? 0}</span>
+              )}
             </div>
           )
         })}
+        <div className="arm-grid">
+          <div className={`arm-cell ${slot === 'knife' ? 'active' : ''}`} title={t('Faca')}>
+            <kbd>{keyOf(binds, 'knife', '3')}</kbd>
+            <WeaponIcon id="knife" />
+          </div>
+          {game.items.map(i => (
+            <div key={i.id} className={`arm-cell ${i.count === 0 ? 'empty' : ''}`} title={t(i.label)}>
+              <kbd>{keyOf(binds, i.id, i.key)}</kbd>
+              <ItemIcon id={i.id} />
+              {i.max > 1 && <small className="mono">{i.count}</small>}
+            </div>
+          ))}
+        </div>
       </div>
 
       {scoreboard && (
@@ -288,6 +291,13 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
 const HeadshotIcon = () => (
   <svg className="kill-hs" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-label="Headshot">
     <circle cx="12" cy="12" r="7" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" />
+  </svg>
+)
+
+/** Linha de batimento cardíaco na barra de vida. */
+const HeartbeatIcon = () => (
+  <svg className="vital-beat" viewBox="0 0 32 16" width="26" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+    <path d="M1 8h8l2-5 4 10 3-7 2 2h11" />
   </svg>
 )
 

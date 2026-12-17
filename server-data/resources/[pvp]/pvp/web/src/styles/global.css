@@ -2069,3 +2069,74 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .cp-card-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .cp-card-count { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #ffb938; color: #111; }
 .crates-page.embedded { height: auto; overflow: visible; max-width: none; margin: 0; padding: 0; flex-shrink: 0; }
+
+/* ================================================================== HUD da partida v2 (referência do Antonio)
+   Topo: fotos quadradas | caixa do marcador com losangos dos vivos | relógio | ... (espelhado).
+   Em baixo ao centro: colete em segmentos por cima da barra de vida. Em baixo à direita: cartões das armas. */
+.hud-top { gap: 2px; padding: 0; background: none; border: 0; box-shadow: none; backdrop-filter: none; overflow: visible; }
+.hud-team { padding: 0; gap: 0; }
+.hud-faces { gap: 2px; }
+.hud-face { width: 34px; height: 34px; border: 0; border-bottom: 2px solid var(--side); border-radius: 0; background: rgba(10,12,16,.7); }
+.hud-face .avatar { width: 34px; height: 34px; }
+.hud-score {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 44px; height: 36px; padding: 0 8px; margin: 0 2px; border: 0; border-radius: 0; background: var(--side);
+}
+.hud-score b { font-size: 20px; line-height: 1; font-weight: 900; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.hud-alive-pips { display: flex; gap: 3px; height: 6px; align-items: center; }
+.hud-alive-pips span { width: 5px; height: 5px; transform: rotate(45deg); background: rgba(0,0,0,.35); }
+.hud-alive-pips span.on { background: #fff; }
+.hud-center { min-width: 96px; height: 36px; display: grid; place-items: center; padding: 0 12px; border: 0; background: rgba(10,12,16,.82); }
+.hud-clock { font-size: 20px; font-weight: 900; letter-spacing: .06em; }
+
+.vitals {
+  position: absolute; left: 50%; right: auto; bottom: 26px; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 340px;
+}
+.vital-armour { display: flex; gap: 4px; padding: 0; }
+.vital-armour span { flex: 1; height: 7px; background: rgba(10,12,16,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.vital-armour i { display: block; height: 100%; background: #3fb6e8; box-shadow: 0 0 6px rgba(63,182,232,.6); transition: width .2s var(--ease); }
+.vital-armour.none { opacity: .5; }
+.vital-hp { position: relative; height: 20px; min-width: 0; display: block; background: rgba(10,12,16,.6); border: 2px solid rgba(255,255,255,.9); }
+.vital-hp i { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255,255,255,.88); transition: width .2s var(--ease); }
+.vital-hp.low { border-color: var(--accent); }
+.vital-hp.low i { background: rgba(255,79,94,.45); }
+/* O número e o batimento invertem a cor sobre o enchimento (escuro no branco, branco no fundo). */
+.vital-hp-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; color: #fff; mix-blend-mode: difference; text-shadow: none; }
+.vital-hp-label b { font-size: 13px; font-weight: 800; line-height: 1; }
+.vital-beat { color: #fff; }
+
+.arsenal { right: 28px; bottom: 26px; flex-direction: row; align-items: stretch; gap: 6px; }
+.arm-card {
+  position: relative; width: 190px; height: 100px; display: grid; place-items: center;
+  background: rgba(14,17,23,.72); border: 1px solid rgba(255,255,255,.1); opacity: .6; transition: opacity .12s, background .12s;
+}
+.arm-card.active { opacity: 1; background: rgba(20,24,32,.86); border-color: rgba(255,255,255,.28); }
+.arm-card.empty { opacity: .35; }
+.arm-card kbd, .arm-cell kbd {
+  position: absolute; top: 6px; left: 6px; min-width: 16px; padding: 1px 4px; font-family: var(--mono); font-size: 10px;
+  line-height: 14px; text-align: center; color: #fff; background: rgba(255,255,255,.14);
+}
+.arm-card .w-icon { height: 44px; max-width: 150px; object-fit: contain; margin-top: -10px; }
+.arm-card.active .w-icon { filter: drop-shadow(0 0 6px rgba(255,255,255,.3)); }
+.arm-ammo { position: absolute; right: 10px; bottom: 6px; font-size: 13px; color: var(--muted); }
+.arm-ammo b { font-size: 24px; font-weight: 800; color: #fff; margin-right: 3px; }
+.arm-grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, 47px); grid-auto-columns: 54px; gap: 6px; }
+.arm-cell {
+  position: relative; display: grid; place-items: center;
+  background: rgba(14,17,23,.72); border: 1px solid rgba(255,255,255,.1);
+}
+.arm-cell.active { background: rgba(20,24,32,.86); border-color: rgba(255,255,255,.28); }
+.arm-cell.empty { opacity: .35; }
+.arm-cell kbd { top: 3px; left: 3px; font-size: 9px; line-height: 12px; padding: 0 3px; }
+.arm-cell .w-icon { width: 40px; height: 14px; object-fit: contain; margin-top: 8px; }
+.arm-cell .i-icon { width: 20px; height: 20px; fill: #fff; margin-top: 6px; }
+.arm-cell small { position: absolute; right: 4px; bottom: 2px; font-size: 10px; color: var(--muted); }
+
+/* Colegas: barras em segmentos (5 de 20), colete branco e vida azul, como na referência. */
+.mate-bar { position: relative; border-radius: 0; }
+.mate-bar i { border-radius: 0; }
+.mate-bar::after {
+  content: ''; position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), rgba(8,10,14,.9) calc(20% - 2px) 20%);
+}
