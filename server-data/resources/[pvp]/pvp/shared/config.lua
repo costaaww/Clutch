@@ -64,7 +64,7 @@ Config.Veto = {
 
 -- Economia da partida (dinheiro só existe dentro da partida e só o servidor o altera). Preços: shared/weapons.lua.
 Config.Economy = {
-    Start = 800,                -- dinheiro na 1.ª ronda e na 1.ª ronda depois da troca de lados
+    Start = 800,                -- dinheiro na 1.ª ronda (na troca de lados o dinheiro fica)
     Max = 9000,
     Kill = 200,                 -- por abate validado
     Win = 3500,                 -- por ronda ganha (cada jogador da equipa)

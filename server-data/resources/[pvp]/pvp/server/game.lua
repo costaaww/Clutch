@@ -35,9 +35,15 @@ function Game.Winner(score, n)
     end
 end
 
---- Dinheiro inicial: 1.ª ronda e 1.ª ronda depois da troca de lados (também perde as armas).
+--- Armas e consumíveis voltam ao início (pistola grátis, sem principal, sem itens). Na troca de lados só isto.
+local function resetLoadout(pl)
+    pl.primary, pl.pistol, pl.bought, pl.items = nil, Weapons.Default, {}, {}
+end
+
+--- Dinheiro inicial (só na 1.ª ronda) e armas do início.
 local function resetEconomy(pl)
-    pl.money, pl.primary, pl.pistol, pl.bought, pl.items = E.Start, nil, Weapons.Default, {}, {}
+    pl.money = E.Start
+    resetLoadout(pl)
 end
 
 local function addMoney(pl, amount)
@@ -91,10 +97,10 @@ function Game.Sell(pl, weapon, item)
     pl.bought[key] = pl.bought[key] - 1
 end
 
---- Dinheiro garantido na próxima ronda (o que se recebe se a equipa perder). Depois do intervalo volta ao inicial.
+--- Dinheiro garantido na próxima ronda (o que se recebe se a equipa perder). Na troca de lados o dinheiro fica e as
+--- derrotas seguidas voltam a 0.
 function Game.NextMinMoney(game, pl)
-    if game.round == HALF then return E.Start end
-    local streak = game.lossStreak[pl.side] or 0
+    local streak = game.round == HALF and 0 or (game.lossStreak[pl.side] or 0)
     if game.phase == 'end' then -- o prémio desta ronda já foi pago: conta a ronda seguinte
         return math.min(E.Max, pl.money + (game.roundWinner == pl.side and Game.LossReward(1) or Game.LossReward(streak + 1)))
     end
@@ -536,7 +542,7 @@ local function startRound(game)
     if game.round == HALF + 1 then
         Game.SwapSides(game)
         game.lossStreak = { attackers = 0, defenders = 0 }
-        for _, pl in pairs(game.players) do resetEconomy(pl) end
+        for _, pl in pairs(game.players) do resetLoadout(pl) end -- o dinheiro fica
         for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.SidesSwapped) end
     end
 
@@ -1432,13 +1438,18 @@ do -- compras: dinheiro, troca com reembolso na mesma ronda, venda pela pistola 
     assert(Game.BuyItem(pl, ITEMS.vest) == T.NotEnoughMoney and not pl.items.vest)
     assert(ITEMS.vest.max == 1 and ITEMS.medkit.max == 1 and adr.max == 2)
 end
-do -- mínimo da próxima ronda: prémio de derrota seguinte; antes do intervalo é o dinheiro inicial
+do -- mínimo da próxima ronda: prémio de derrota seguinte; na troca de lados o dinheiro fica (derrotas a 0)
     local g = { round = HALF + 1, phase = 'buy', lossStreak = { attackers = 1, defenders = 0 } }
     assert(Game.NextMinMoney(g, { side = 'attackers', money = 100 }) == 100 + Game.LossReward(2))
     assert(Game.NextMinMoney(g, { side = 'defenders', money = 100 }) == 100 + Game.LossReward(1))
     assert(Game.NextMinMoney(g, { side = 'defenders', money = E.Max }) == E.Max)
     g.round = HALF
-    assert(Game.NextMinMoney(g, { side = 'defenders', money = 100 }) == E.Start)
+    assert(Game.NextMinMoney(g, { side = 'attackers', money = 100 }) == 100 + Game.LossReward(1))
+    g.phase, g.roundWinner = 'end', 'defenders'
+    assert(Game.NextMinMoney(g, { side = 'attackers', money = 100 }) == 100 + Game.LossReward(1))
+    local keep = { money = 4200, primary = 'specialcarbine', pistol = 'pistol50', bought = { x = true }, items = { vest = 1 } }
+    resetLoadout(keep)
+    assert(keep.money == 4200 and keep.primary == nil and keep.pistol == Weapons.Default and next(keep.items) == nil)
 end
 do -- só com a pistola (sem arma principal) a pistola conta como entregue pelo servidor
     local pistol, rifle = Weapons.ById.pistol, Weapons.ById.specialcarbine
