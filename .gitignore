@@ -10,6 +10,7 @@ server-data/db/default/
 backup/
 backups/
 crashes/
+_backups/
 
 # Logs
 *.log
@@ -24,3 +25,13 @@ node_modules/
 # Configurações privadas
 .env
 .env.*
+
+# Segredos (nunca no GitHub): ver server-data/secrets.cfg.example
+server-data/secrets.cfg
+secrets.cfg
+server-tls.key
+server-monitor-token.key
+
+# Pastas locais de trabalho
+.claude/
+_caixas/
