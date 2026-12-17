@@ -729,11 +729,19 @@ function Store.DropPool(sex)
     return pool
 end
 
---- Quantos drops um jogador recebe (0, 1 ou 2), com rand() em [0, 1).
+--- Quantas peças um jogador recebe (0 a 4), com rand() em [0, 1): sorteio pelos pesos de Config.Clothing.Drops.Counts.
 function Store.DropCount(rand)
     local cfg = Config.Clothing.Drops
-    if not cfg.Enabled or rand() >= (cfg.Chance or 0) then return 0 end
-    return rand() < (cfg.SecondChance or 0) and 2 or 1
+    if not cfg.Enabled then return 0 end
+    local counts, total = cfg.Counts or {}, 0
+    for n = 1, 4 do total = total + math.max(0, tonumber(counts[n]) or 0) end
+    if total <= 0 then return 0 end
+    local roll, acc = rand() * total, 0
+    for n = 1, 4 do
+        acc = acc + math.max(0, tonumber(counts[n]) or 0)
+        if roll < acc then return n end
+    end
+    return 4
 end
 
 --- Dá `count` peças aleatórias ao jogador e devolve a lista para a NUI: { id, name, rarity, label, color, count }.
@@ -746,6 +754,12 @@ function Store.GiveDrops(src, count, reason)
     for _ = 1, count do
         local id = Store.Roll(pool, math.random)
         if not id then break end
+        -- Peças diferentes na mesma partida (enquanto houver por onde escolher).
+        if #pool > 1 then
+            for i = #pool, 1, -1 do
+                if pool[i] == id then table.remove(pool, i) end
+            end
+        end
         local qty = DB.GiveStackable(p.identifier, id, 'reward')
         if PVP.Players[src] ~= p then break end
         if qty then
@@ -768,7 +782,7 @@ RegisterCommand('pvpdrop', function(src, args)
     end
     if src ~= 0 and not Admin.Is(src) then return reply(T.NoPermission) end
     local pid, count = math.tointeger(tonumber(args[1])), math.tointeger(tonumber(args[2] or 1))
-    if not pid or not count or count < 1 or count > 2 then return reply(T.DropUsage) end
+    if not pid or not count or count < 1 or count > 4 then return reply(T.DropUsage) end
     local target = PVP.SourceFromPid(pid)
     if not target or not PVP.Players[target] then return reply(T.PlayerNotFound) end
     local drops = Store.GiveDrops(target, count, 'teste')
@@ -959,13 +973,20 @@ do
     assert(not Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 0 } }))
     assert(Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = {} }).weights == nil)
     assert(Store.CrateFor('nada').price == Config.Clothing.CratePrice and Store.CrateFor(true) == Store.Crates[1])
-    -- drops: rand fixo → 0, 1 ou 2 peças (sem tocar na config real)
+    -- drops: pesos da config somam 100; rand fixo → 1 a 4 peças; ~10 000 sorteios batem com os pesos (sem tocar na config real)
     local saved = Config.Clothing.Drops
-    Config.Clothing.Drops = { Enabled = true, Chance = 0.5, SecondChance = 0.1 }
-    local seq = function(...) local v, i = { ... }, 0 return function() i = i + 1 return v[i] end end
-    assert(Store.DropCount(seq(0.6)) == 0 and Store.DropCount(seq(0.4, 0.5)) == 1 and Store.DropCount(seq(0.4, 0.05)) == 2)
-    Config.Clothing.Drops = { Enabled = false, Chance = 1 }
-    assert(Store.DropCount(seq(0)) == 0)
+    local sum = 0
+    for n = 1, 4 do sum = sum + (saved.Counts and saved.Counts[n] or 0) end
+    assert(sum == 100, 'Config.Clothing.Drops.Counts tem de somar 100')
+    Config.Clothing.Drops = { Enabled = true, Counts = { [1] = 70, [2] = 22, [3] = 7, [4] = 1 } }
+    local fixed = function(v) return function() return v end end
+    assert(Store.DropCount(fixed(0)) == 1 and Store.DropCount(fixed(0.699)) == 1 and Store.DropCount(fixed(0.70)) == 2)
+    assert(Store.DropCount(fixed(0.919)) == 2 and Store.DropCount(fixed(0.92)) == 3 and Store.DropCount(fixed(0.99)) == 4)
+    local tally, draws = { 0, 0, 0, 0 }, 10000
+    for _ = 1, draws do local n = Store.DropCount(math.random) tally[n] = tally[n] + 1 end
+    for n, w in ipairs({ 70, 22, 7, 1 }) do assert(math.abs(tally[n] / draws * 100 - w) < 2.5, 'distribuição dos drops') end
+    Config.Clothing.Drops = { Enabled = false, Counts = { [1] = 100 } }
+    assert(Store.DropCount(fixed(0)) == 0)
     Config.Clothing.Drops = saved
 end
 end

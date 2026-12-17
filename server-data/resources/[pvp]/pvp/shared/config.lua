@@ -293,8 +293,8 @@ Config.Clothing = {
     -- (qualquer peça paga; repetidos somam à quantidade). A raridade sai pelos weight de Rarities (Lendária muito rara).
     Drops = {
         Enabled = true,
-        Chance = 1.0,          -- chance de receber uma peça (1.0 = 100 %, 0.25 = 25 %)
-        SecondChance = 0.05,   -- quem recebeu uma, chance de receber uma 2.ª na mesma partida
+        -- Quantas peças cada jogador recebe por partida (percentagem de cada quantidade; soma 100).
+        Counts = { [1] = 70, [2] = 22, [3] = 7, [4] = 1 },
         MinMatchSeconds = 100, -- partidas mais curtas (desistências rápidas) não dão drop
         Exclude = {},          -- peças que nunca saem, ex.: { 'cloth:m:torso_1:178' }
     },
@@ -780,7 +780,7 @@ Config.Text = {
     GiveBoxUsage = 'Usa: /darcaixa <id único do jogador> <%s> [quantidade 1-100]',
     GiveBoxCount = 'A quantidade tem de ser de 1 a 100.',
     GiveBoxDone = 'Deste %d× %s a %s.',
-    DropUsage = 'Usa: /pvpdrop <id único do jogador> [1-2]',
+    DropUsage = 'Usa: /pvpdrop <id único do jogador> [1-4]',
     DropDone = 'Drop de teste dado a %s: %s.',
     ClothNotToday = 'Esta peça não está na tua loja de hoje.',
     BoxNone = 'Não tens nenhuma caixa destas.',
