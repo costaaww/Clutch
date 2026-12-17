@@ -7,6 +7,18 @@ local ITEMS = {}
 for _, def in ipairs(cfg.Items) do ITEMS[def.id] = def end
 
 local zone            -- { center, radius }
+local storm           -- tempestade desta ronda: { zones, liveAt = GetGameTimer() do início da ronda ao vivo (ou nil) }
+local SC = Config.Storm
+
+--- Zona da tempestade agora (ou nil fora do modo tempestade). Na compra é a zona inicial, já com a seguinte marcada.
+function Game.StormNow()
+    if not storm then return nil end
+    if not storm.liveAt then
+        local z = storm.zones[1]
+        return { x = z.x, y = z.y, r = z.r, phase = 0, shrinking = false, next = storm.zones[2], damage = 0 }
+    end
+    return Storm.At(storm.zones, SC.Phases, GetGameTimer() - storm.liveAt)
+end
 local buyOpen = false -- menu de compra (tecla B) aberto
 local alive = false
 local damagers = {}   -- server ids que me acertaram nesta vida (assistências)
@@ -121,6 +133,52 @@ local function vitals(ped)
     return data
 end
 
+--- O que este jogador publica para quem o está a observar (statebag pvpHud, replicado): munição, arma na mão, armas
+--- compradas e consumíveis. Vida e colete não vão aqui: o OneSync já os sincroniza no ped.
+local function publicHud(v, slot)
+    local s = Game.state
+    local items = {}
+    for _, i in ipairs(s and s.items or {}) do items[i.id] = i.count end
+    return { hp = v.hp, armour = v.armour, clip = v.clip, reserve = v.reserve, slot = slot,
+        primary = s and s.economy.primary or nil, pistol = s and s.economy.pistol or nil, items = items }
+end
+
+local function hudKey(t)
+    local parts = { t.hp, t.armour, tostring(t.clip), tostring(t.reserve), tostring(t.slot), tostring(t.primary), tostring(t.pistol) }
+    for _, i in ipairs(Game.state and Game.state.items or {}) do parts[#parts + 1] = i.id .. '=' .. tostring(t.items[i.id]) end
+    return table.concat(parts, ':')
+end
+
+--- HUD de outro jogador (modo espectador, também o dos admins): vida e colete lidos do ped dele, o resto do pvpHud.
+function Game.RemoteHud(serverId)
+    local player = GetPlayerFromServerId(serverId)
+    local ped = player ~= -1 and GetPlayerPed(player) or 0
+    local pub = Player(serverId).state.pvpHud or {}
+    -- Sem ped (longe demais para o OneSync o enviar): usa a vida e o colete que o jogador publicou.
+    local v = { hp = pub.hp or 0, armour = pub.armour or 0, clip = pub.clip, reserve = pub.reserve }
+    if ped ~= 0 and DoesEntityExist(ped) and not IsPedDeadOrDying(ped, true) then
+        local maxHealth = GetEntityMaxHealth(ped)
+        v.hp = math.min(100, math.max(0, math.floor((GetEntityHealth(ped) - 100) * 100 / math.max(1, maxHealth - 100) + 0.5)))
+        v.armour = GetPedArmour(ped)
+    end
+    return v, pub
+end
+
+--- Vida e colete dos colegas para o painel do canto superior esquerdo. Lidos do pvpHud que cada um publica (funciona a
+--- qualquer distância, mesmo sem o ped do colega neste client). [server id] = { hp, armour }.
+local function matesVitals()
+    local s, out = Game.state, {}
+    if not s then return out end
+    local me = GetPlayerServerId(PlayerId())
+    for _, p in ipairs(s.teams[s.myTeam] or {}) do
+        if p.id ~= me then
+            local pub = p.alive and not p.left and Player(p.id).state.pvpHud or nil
+            out[tostring(p.id)] = { hp = pub and pub.hp or (p.alive and not p.left and 100 or 0), armour = pub and pub.armour or 0 }
+        end
+    end
+    return out
+end
+
 --- Nome dos colegas de equipa vivos por cima da cabeça (chamada em todos os frames).
 local function drawTeammateNames()
     local s = Game.state
@@ -162,6 +220,76 @@ local function teammateIds()
     if not s or not s.myTeam then return ids end
     for _, p in ipairs(s.teams[s.myTeam] or {}) do ids[p.id] = true end
     return ids
+end
+
+-- Contorno dos colegas vivos (Config.Game.TeammateOutline): visível através de carros e paredes. Nunca em adversários
+-- nem em mim; ao observar, o colega observado também fica sem contorno (é a câmara dele).
+local outlined = {} -- [ped] = true
+local mateBlips = {} -- [ped] = blip: colegas no minimapa (modo tempestade)
+
+local function clearOutlines()
+    for ped in pairs(outlined) do
+        if DoesEntityExist(ped) then SetEntityDrawOutline(ped, false) end
+    end
+    outlined = {}
+    for _, blip in pairs(mateBlips) do
+        if DoesBlipExist(blip) then RemoveBlip(blip) end
+    end
+    mateBlips = {}
+end
+
+--- Colegas vivos no minimapa (verdes, com a direção para onde olham). Só os que estão em alcance (com ped).
+local function updateMateBlips(want)
+    for ped, blip in pairs(mateBlips) do
+        if not want[ped] then
+            if DoesBlipExist(blip) then RemoveBlip(blip) end
+            mateBlips[ped] = nil
+        end
+    end
+    if not Storm.Enabled() then return end
+    for ped in pairs(want) do
+        if not mateBlips[ped] or not DoesBlipExist(mateBlips[ped]) then
+            local blip = AddBlipForEntity(ped)
+            SetBlipSprite(blip, 1)
+            SetBlipColour(blip, Config.Storm.MateBlipColour)
+            SetBlipScale(blip, 0.8)
+            ShowHeadingIndicatorOnBlip(blip, true)
+            SetBlipAsShortRange(blip, false)
+            mateBlips[ped] = blip
+        end
+    end
+end
+
+local function updateOutlines()
+    local oc = cfg.TeammateOutline
+    local want, s = {}, Game.state
+    if s then
+        local me = GetPlayerServerId(PlayerId())
+        for _, p in ipairs(s.teams[s.myTeam] or {}) do
+            if p.id ~= me and p.id ~= spectating and p.alive and not p.left then
+                local player = GetPlayerFromServerId(p.id)
+                local ped = player ~= -1 and GetPlayerPed(player) or 0
+                if ped ~= 0 and DoesEntityExist(ped) and not IsPedDeadOrDying(ped, true) then want[ped] = true end
+            end
+        end
+    end
+    updateMateBlips(want)
+    if not oc then
+        for ped in pairs(outlined) do
+            if DoesEntityExist(ped) then SetEntityDrawOutline(ped, false) end
+        end
+        outlined = {}
+        return
+    end
+    for ped in pairs(outlined) do
+        if not want[ped] and DoesEntityExist(ped) then SetEntityDrawOutline(ped, false) end
+    end
+    local c = type(oc) == 'table' and oc or { 63, 196, 216, 255 }
+    SetEntityDrawOutlineColor(c[1], c[2], c[3], c[4] or 255) -- cor única para todos os contornos deste client
+    for ped in pairs(want) do
+        if not outlined[ped] then SetEntityDrawOutline(ped, true) end
+    end
+    outlined = want
 end
 
 local function noLocalKills(ped)
@@ -235,8 +363,95 @@ AddStateBagChangeHandler('pvp:fixedVehicle', nil, function(bagName, _, value)
     if veh ~= 0 and IsEntityAVehicle(veh) then protectFixedVehicle(veh) end
 end)
 
+-- Minimapa no canto superior direito (modo tempestade): zona atual e próxima como anéis brancos.
+local minimapOn = false
+
+function Game.MinimapOn() return minimapOn end
+
+local function hideRadarBars()
+    -- As barras de vida/colete do GTA por baixo do minimapa ficam escondidas (o HUD é o da NUI).
+    local sf = RequestScaleformMovie('minimap')
+    if sf ~= 0 then
+        BeginScaleformMovieMethod(sf, 'SETUP_HEALTH_ARMOUR')
+        ScaleformMovieMethodAddParamInt(3)
+        EndScaleformMovieMethod()
+    end
+end
+
+local function setMinimap(on)
+    if on == minimapOn then return end
+    minimapOn = on
+    if not on then
+        DisplayRadar(false)
+        return
+    end
+    local m = Config.Storm.Minimap
+    SetMinimapComponentPosition('minimap', 'R', 'T', m.map[1], m.map[2], m.map[3], m.map[4])
+    SetMinimapComponentPosition('minimap_mask', 'R', 'T', m.mask[1], m.mask[2], m.mask[3], m.mask[4])
+    SetMinimapComponentPosition('minimap_blur', 'R', 'T', m.blur[1], m.blur[2], m.blur[3], m.blur[4])
+    SetMinimapClipType(0)
+    CreateThread(function()
+        -- O GTA só aplica as posições novas depois de abrir e fechar o mapa grande.
+        SetBigmapActive(true, false)
+        Wait(0)
+        SetBigmapActive(false, false)
+        while minimapOn do
+            DisplayRadar(true)
+            hideRadarBars()
+            Wait(1000)
+        end
+    end)
+end
+
+local zoneBlips = { now = nil, next = nil, nowKey = nil, nextKey = nil }
+
+local function makeZoneBlip(z, alpha)
+    local blip = AddBlipForRadius(z.x, z.y, 0.0, z.r)
+    SetBlipColour(blip, Config.Storm.ZoneBlipColour)
+    SetBlipAlpha(blip, alpha)
+    -- Só o contorno (SET_RADIUS_BLIP_EDGE); se o jogo não tiver este native, fica um círculo transparente.
+    pcall(Citizen.InvokeNative, 0x25615540D894B814, blip, true)
+    return blip
+end
+
+local function clearZoneBlips()
+    for _, k in ipairs({ 'now', 'next' }) do
+        if zoneBlips[k] and DoesBlipExist(zoneBlips[k]) then RemoveBlip(zoneBlips[k]) end
+        zoneBlips[k], zoneBlips[k .. 'Key'] = nil, nil
+    end
+end
+
+--- Anéis da zona no minimapa: o atual acompanha o fecho (refeito quando muda ~1 m), o próximo fica fixo.
+local function updateZoneBlips(s)
+    local sets = { now = (s and s.r > 0.5) and s or nil, next = s and not s.closed and s.next and s.next.r > 0.5 and s.next or nil }
+    for k, z in pairs(sets) do
+        local key = z and ('%d:%d:%d'):format(math.floor(z.x), math.floor(z.y), math.floor(z.r)) or nil
+        if key ~= zoneBlips[k .. 'Key'] then
+            if zoneBlips[k] and DoesBlipExist(zoneBlips[k]) then RemoveBlip(zoneBlips[k]) end
+            zoneBlips[k] = z and makeZoneBlip(z, k == 'now' and 220 or 140) or nil
+            zoneBlips[k .. 'Key'] = key
+        end
+    end
+end
+
+--- Filtro vermelho do ecrã fora da zona da tempestade.
+local tinted = false
+local function setStormTint(on)
+    if on == tinted then return end
+    tinted = on
+    if on then
+        SetTimecycleModifier(SC.Tint[1])
+        SetTimecycleModifierStrength(SC.Tint[2])
+    else
+        ClearTimecycleModifier()
+    end
+end
+
 local function gameLoop()
     local nextZoneCheck, outside, slot, lastVitals, nextVitals = 0, false, nil, nil, 0
+    local lastPublished, lastSpecLoadout, specSlot -- pvpHud publicado; armas do observado enviadas à NUI; arma dele
+    local lastMates, nextMates = nil, 0 -- painel dos colegas (só vai para a NUI quando muda)
+    local lastStorm, nextStorm = nil, 0 -- relógio da tempestade na NUI (só quando muda de fase)
     local nextSafety = 0
     NetworkSetFriendlyFireOption(true)
     while Game.active do
@@ -245,6 +460,7 @@ local function gameLoop()
         if GetGameTimer() >= nextSafety then
             nextSafety = GetGameTimer() + 500
             noLocalKills(ped)
+            updateOutlines() -- os peds dos colegas entram e saem de alcance: refaz a cada 0,5 s
         end
         NetworkOverrideClockTime(Game.hour or 12, 0, 0) -- hora das Definições (só neste ecrã)
         -- Com a faca na mão os ataques corpo a corpo ficam ativos; com armas de fogo não há coronhada.
@@ -260,9 +476,56 @@ local function gameLoop()
         HideHudComponentThisFrame(20) -- estatísticas da roda de armas
         DisplayAmmoThisFrame(false)
 
+        if GetGameTimer() >= nextStorm then
+            nextStorm = GetGameTimer() + 250
+            local s = Game.StormNow()
+            setMinimap(s ~= nil)
+            updateZoneBlips(s)
+            local info = s and { phase = s.phase, phases = #SC.Phases, shrinking = s.shrinking, closed = s.closed or false,
+                damage = s.damage } or false
+            local key = json.encode(info)
+            if key ~= lastStorm then
+                lastStorm = key
+                if info then info.left = s.left or 0 end -- ms até à próxima mudança (a NUI conta sozinha)
+                PVP.SendUI('game:storm', info)
+            end
+        end
+
+        if GetGameTimer() >= nextMates then
+            nextMates = GetGameTimer() + 250
+            local mates = matesVitals()
+            local key = json.encode(mates)
+            if key ~= lastMates then
+                lastMates = key
+                PVP.SendUI('game:mates', mates)
+            end
+        end
+
         if GetGameTimer() >= nextVitals then
             nextVitals = GetGameTimer() + 100
-            local v = vitals(ped)
+            local v
+            if spectating then
+                -- A observar: o HUD mostra a vida, o colete, a munição, as armas e os consumíveis do observado.
+                local pub
+                v, pub = Game.RemoteHud(spectating)
+                specSlot = pub.slot
+                local loadout = { primary = pub.primary, pistol = pub.pistol, items = pub.items }
+                local lk = json.encode(loadout)
+                if lk ~= lastSpecLoadout then
+                    lastSpecLoadout = lk
+                    PVP.SendUI('game:spectateHud', loadout)
+                end
+            else
+                v = vitals(ped)
+                specSlot, lastSpecLoadout = nil, nil
+                -- Publica só quando muda (não há tráfego por frame): quem me observa lê o statebag.
+                local pub = publicHud(v, heldSlot(ped))
+                local pk = alive and hudKey(pub) or 'dead'
+                if pk ~= lastPublished then
+                    lastPublished = pk
+                    LocalPlayer.state:set('pvpHud', alive and pub or nil, true)
+                end
+            end
             local key = ('%d:%d:%s:%s'):format(v.hp, v.armour, v.clip or '-', v.reserve or '-')
             if key ~= lastVitals then
                 lastVitals = key
@@ -270,13 +533,22 @@ local function gameLoop()
             end
         end
 
-        local current = heldSlot(ped)
+        local current
+        if spectating then current = specSlot else current = heldSlot(ped) end
         if current ~= slot then
             slot = current
             PVP.SendUI('game:slot', slot or false)
         end
 
-        if zone then
+        local sNow = Game.StormNow()
+        if sNow then
+            -- Parede da tempestade: cilindro alto (mapas grandes têm desníveis), visto de dentro e de fora.
+            if sNow.r > 0.5 then
+                local w = SC.Wall
+                DrawMarker(1, sNow.x, sNow.y, zone.center.z - 150.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, sNow.r * 2.0, sNow.r * 2.0,
+                    450.0, w[1], w[2], w[3], w[4], false, false, 2, false, nil, nil, false)
+            end
+        elseif zone then
             local c, r = zone.center, zone.radius
             DrawMarker(1, c.x, c.y, c.z - 40.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r * 2.0, r * 2.0, 120.0,
                 255, 79, 94, 35, false, false, 2, false, nil, nil, false)
@@ -294,8 +566,16 @@ local function gameLoop()
         if GetGameTimer() >= nextZoneCheck then
             nextZoneCheck = GetGameTimer() + 500
             local live = alive and Game.state and Game.state.phase == 'live'
-            local out = live and zone and #(GetEntityCoords(ped).xy - zone.center.xy) > zone.radius or false
-            if out then ApplyDamageToPed(ped, math.ceil(cfg.ZoneDamage / 2), false) end
+            local out
+            if sNow then
+                -- Tempestade: o servidor decide o dano (pvp:game:stormHit); aqui só o aviso e o filtro do ecrã.
+                local p = GetEntityCoords(ped)
+                out = live and Storm.Outside(sNow, p.x, p.y) or false
+                setStormTint(out)
+            else
+                out = live and zone and #(GetEntityCoords(ped).xy - zone.center.xy) > zone.radius or false
+                if out then ApplyDamageToPed(ped, math.ceil(cfg.ZoneDamage / 2), false) end
+            end
             if out ~= outside then
                 outside = out
                 PVP.SendUI('game:zone', out)
@@ -361,7 +641,11 @@ end
 local function stop()
     setBuyMenu(false)
     spectate(nil)
-    Game.active, Game.state, zone, alive = false, nil, nil, false
+    Game.active, Game.state, zone, alive, storm = false, nil, nil, false, nil
+    setStormTint(false)
+    setMinimap(false)
+    clearZoneBlips()
+    LocalPlayer.state:set('pvpHud', nil, true) -- fora da partida ninguém precisa do meu HUD
     ClearOverrideWeather()
     NetworkClearClockTimeOverride()
     SetNuiFocus(false, false)
@@ -375,10 +659,12 @@ local function stop()
     -- Repõe o que noLocalKills mudou (críticos e colegas protegidos) para o lobby.
     SetPedSuffersCriticalHits(ped, true)
     unprotectMates()
+    clearOutlines()
 end
 
 RegisterNetEvent('pvp:game:start', function(data)
     zone = { center = data.center, radius = data.radius }
+    storm = nil
     Game.active = true
     PVP.match = nil
     PVP.SendUI('match:ended')
@@ -409,6 +695,7 @@ RegisterNetEvent('pvp:game:spawn', function(pos)
 
     local ped = PlayerPedId()
     if isDead(ped) then ped = resurrect(pos) end
+    if IsPedInAnyVehicle(ped, true) then ClearPedTasksImmediately(ped) end -- sai do carro da ronda anterior
 
     SetEntityCoordsNoOffset(ped, pos.x, pos.y, pos.z + 1.0, false, false, false)
     FreezeEntityPosition(ped, true)
@@ -436,6 +723,12 @@ RegisterNetEvent('pvp:game:state', function(state)
     if not Game.active then return end
     local newRound = state.phase == 'buy' and not (Game.state and Game.state.phase == 'buy' and Game.state.round == state.round)
     Game.state = state
+    if state.storm then
+        -- elapsed = ms de ronda ao vivo no servidor; converte para o relógio deste client.
+        storm = { zones = state.storm.zones, liveAt = state.storm.elapsed and (GetGameTimer() - state.storm.elapsed) or nil }
+    else
+        storm = nil
+    end
     PVP.SendUI('game:state', state)
     if newRound then
         setBuyMenu(true) -- a ronda começa com o menu de compra aberto (B/Esc fecha)
@@ -449,6 +742,63 @@ RegisterNetEvent('pvp:game:state', function(state)
     end
     FreezeEntityPosition(PlayerPedId(), state.phase == 'buy')
     if buyOpen and not state.economy.canBuy then setBuyMenu(false) end
+end)
+
+-- Tempestade: o servidor viu-me fora da zona neste segundo (o dano ignora o colete).
+RegisterNetEvent('pvp:game:stormHit', function(damage)
+    if not Game.active or not alive or type(damage) ~= 'number' then return end
+    local ped = PlayerPedId()
+    if not isDead(ped) then ApplyDamageToPed(ped, math.floor(math.max(0, math.min(damage, 200))), false) end
+end)
+
+--- Encaixa um ponto aproximado na estrada mais próxima: devolve o spawn (atrás dos carros, mais longe do centro) e
+--- 'count' carros em nós de estrada diferentes, a pelo menos 'spacing' m uns dos outros, virados para o centro.
+local function snapSide(point, req)
+    local x1, y1, x2, y2 = point.x - req.radius, point.y - req.radius, point.x + req.radius, point.y + req.radius
+    local timeout = GetGameTimer() + 2500
+    while not AreNodesLoadedForArea(x1, y1, x2, y2) and GetGameTimer() < timeout do
+        RequestPathNodesInAreaThisFrame(x1, y1, x2, y2)
+        Wait(0)
+    end
+    local c = req.center
+    local cars = {}
+    for n = 1, 40 do
+        if #cars >= req.count then break end
+        local found, pos, heading = GetNthClosestVehicleNodeWithHeading(point.x, point.y, point.z, n, 1, 3.0, 0)
+        if found and #(pos.xy - vector2(point.x, point.y)) <= req.radius then
+            local ok = true
+            for _, other in ipairs(cars) do
+                if #(pos.xy - other.xy) < req.spacing then ok = false break end
+            end
+            if ok then
+                -- O nó dá o sentido da estrada; vira o carro para o lado do centro.
+                local toCenter = Storm.Heading(pos.x, pos.y, c.x, c.y)
+                local diff = math.abs(((heading - toCenter) + 180.0) % 360.0 - 180.0)
+                if diff > 90.0 then heading = (heading + 180.0) % 360.0 end
+                cars[#cars + 1] = vec4(pos.x, pos.y, pos.z, heading)
+            end
+        end
+    end
+    if #cars == 0 then return nil end
+    -- Os jogadores nascem 10 m atrás do primeiro carro (do lado de fora), virados para o centro.
+    local first = cars[1]
+    local dx, dy = first.x - c.x, first.y - c.y
+    local len = math.max(0.001, math.sqrt(dx * dx + dy * dy))
+    local sx, sy = first.x + dx / len * 10.0, first.y + dy / len * 10.0
+    return { spawn = vec4(sx, sy, first.z, Storm.Heading(sx, sy, c.x, c.y)), cars = cars }
+end
+
+-- O servidor não conhece as estradas: pede a um jogador da partida para encaixar os spawns e os carros (validado lá).
+RegisterNetEvent('pvp:game:resolveSides', function(token, req)
+    if type(req) ~= 'table' or not req.a or not req.b then return end
+    CreateThread(function()
+        local out = {}
+        for _, key in ipairs({ 'a', 'b' }) do
+            local ok, side = pcall(snapSide, req[key], req)
+            out[key] = ok and side or nil
+        end
+        TriggerServerEvent('pvp:game:sidesResolved', token, out)
+    end)
 end)
 
 RegisterNetEvent('pvp:game:kill', function(feed)

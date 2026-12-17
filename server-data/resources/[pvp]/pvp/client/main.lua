@@ -120,7 +120,7 @@ PVP.Forward('profile:setName', 'pvp:profile:setName')
 -- Repetido porque o jogo e outros scripts podem voltar a ligá-lo (ex.: ao renascer).
 CreateThread(function()
     while true do
-        DisplayRadar(false)
+        if not (Game and Game.MinimapOn and Game.MinimapOn()) then DisplayRadar(false) end -- tempestade: client/game.lua
         Wait(1000)
     end
 end)

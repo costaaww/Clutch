@@ -28,18 +28,10 @@ for _, w in ipairs(Weapons.List) do
     if w.category ~= 'melee' then CATALOG[#CATALOG + 1] = { id = w.id, label = w.label, category = w.category, price = w.price } end
 end
 
---- Prolongamento: as duas equipas chegaram a RoundsToWin - 1.
-function Game.InOvertime(score, n)
-    return score.attackers >= n - 1 and score.defenders >= n - 1
-end
-
---- Vencedor da partida ou nil. Chegar a n chega se a vantagem for de 2 (fora do prolongamento é sempre);
---- depois de maxOt rondas de prolongamento, basta estar à frente (morte súbita).
-function Game.Winner(score, n, maxOt)
+--- Vencedor da partida ou nil: a primeira equipa a chegar a n rondas ganha (sem prolongamento; no máximo 2n - 1 rondas).
+function Game.Winner(score, n)
     for _, w in ipairs(SIDES) do
-        local lead = score[w] - score[OTHER[w]]
-        if score[w] >= n and lead >= 2 then return w end
-        if lead > 0 and Game.InOvertime(score, n) and score.attackers + score.defenders - 2 * (n - 1) > maxOt then return w end
+        if score[w] >= n then return w end
     end
 end
 
@@ -102,9 +94,6 @@ end
 --- Dinheiro garantido na próxima ronda (o que se recebe se a equipa perder). Depois do intervalo volta ao inicial.
 function Game.NextMinMoney(game, pl)
     if game.round == HALF then return E.Start end
-    if game.overtime or (game.score and Game.InOvertime(game.score, cfg.RoundsToWin)) then
-        return math.max(cfg.Overtime.Money, math.min(E.Max, pl.money + Game.LossReward(1)))
-    end
     local streak = game.lossStreak[pl.side] or 0
     if game.phase == 'end' then -- o prémio desta ronda já foi pago: conta a ronda seguinte
         return math.min(E.Max, pl.money + (game.roundWinner == pl.side and Game.LossReward(1) or Game.LossReward(streak + 1)))
@@ -171,9 +160,10 @@ local function state(game, src)
         round = game.round,
         roundsToWin = cfg.RoundsToWin,
         swapped = game.round == HALF + 1 and game.phase == 'buy', -- primeira preparação depois da troca
-        overtime = game.overtime or nil,
         phase = game.phase,
         timeLeft = math.max(0, game.deadline - GetGameTimer()) / 1000, -- segundos com décimas (a contagem 3, 2, 1 da NUI usa-o)
+        -- Tempestade: zonas desta ronda e ms desde o início da ronda ao vivo (nil na compra: começa quando timeLeft acabar).
+        storm = game.stormZones and { zones = game.stormZones, elapsed = game.stormLiveAt and (GetGameTimer() - game.stormLiveAt) or nil } or nil,
         score = game.score,
         roundWinner = game.roundWinner,
         myTeam = me.side,
@@ -216,8 +206,230 @@ local function push(game, only)
     end
 end
 
+-- ---------------------------------------------------------------- modo tempestade (Config.Storm, shared/storm.lua)
+-- O servidor escolhe as zonas de cada ronda, cria os carros de cada equipa e aplica o dano fora da zona.
+
+local STORM = Storm.Enabled()
+local SC = Config.Storm
+local resolvedSides = {}  -- [mapa:raio:carros] = { a = { spawn, cars }, b = ... }: posições já corrigidas, para as partidas seguintes
+local pendingResolve = {} -- [token] = { src, result }
+
+local function removeRoundVehicles(game)
+    for _, veh in ipairs(game.roundVehicles or {}) do
+        if DoesEntityExist(veh) then DeleteEntity(veh) end
+    end
+    game.roundVehicles = {}
+end
+
+--- Carros da ronda: destrancados, qualquer um os usa ou destrói; apagados no início da ronda seguinte e no fim da partida.
+local function spawnRoundVehicles(game, cars)
+    game.roundVehicles = game.roundVehicles or {}
+    local hash = joaat(SC.Cars.Model)
+    for _, c in ipairs(cars) do
+        local veh = CreateVehicleServerSetter(hash, 'automobile', c.x, c.y, c.z + 0.5, c.w)
+        if veh and veh ~= 0 then
+            game.roundVehicles[#game.roundVehicles + 1] = veh
+            SetEntityRoutingBucket(veh, game.bucket)
+            SetEntityOrphanMode(veh, 2) -- só o servidor o apaga
+            SetVehicleDoorsLocked(veh, 1)
+        else
+            print(('[pvp] tempestade: não consegui criar o carro %s'):format(SC.Cars.Model))
+        end
+    end
+end
+
+--- Lado sem posições corrigidas: spawn no ponto aproximado e carros lado a lado 8 m à frente (virados para o centro).
+local function fallbackSide(point, count)
+    local h = math.rad(point.w)
+    local fx, fy = -math.sin(h), math.cos(h) -- frente
+    local rx, ry = fy, -fx                   -- direita
+    local cars = {}
+    for i = 1, count do
+        local off = (i - (count + 1) / 2) * SC.Cars.Spacing
+        cars[i] = vec4(point.x + fx * 8.0 + rx * off, point.y + fy * 8.0 + ry * off, point.z + 1.0, point.w)
+    end
+    return { spawn = point, cars = cars }
+end
+
+--- Resposta do client: posições perto do ponto pedido (anti-batota: nada longe do sítio combinado).
+local function validSide(side, point, count)
+    if type(side) ~= 'table' or type(side.cars) ~= 'table' or side.spawn == nil then return nil end
+    local function v4(t)
+        if type(t) ~= 'table' and type(t) ~= 'vector4' and type(t) ~= 'vector3' then return nil end
+        local x, y, z = tonumber(t.x), tonumber(t.y), tonumber(t.z)
+        if not (x and y and z) then return nil end
+        local dx, dy, max = x - point.x, y - point.y, SC.Cars.SearchRadius + 30.0
+        if dx * dx + dy * dy > max * max then return nil end
+        return vec4(x, y, z, (tonumber(t.w) or point.w) % 360.0)
+    end
+    local spawn = v4(side.spawn)
+    if not spawn then return nil end
+    local cars = {}
+    for i = 1, math.min(count, #side.cars) do
+        local c = v4(side.cars[i])
+        if c then cars[#cars + 1] = c end
+    end
+    return { spawn = spawn, cars = cars }
+end
+
+RegisterNetEvent('pvp:game:sidesResolved', function(token, data)
+    local p = pendingResolve[token]
+    if not p or p.src ~= source or p.result ~= nil then return end
+    p.result = type(data) == 'table' and data or false
+end)
+
+--- Spawn e carros de cada lado ('a' e 'b'). Gravados no mapa (map.storm.cars), já corrigidos numa partida anterior, ou
+--- pedidos a um jogador da partida, que os encaixa na estrada mais próxima (o servidor não conhece as estradas).
+--- Sem resposta em 8 s usa posições aproximadas. Bloqueia: chamar dentro de uma thread.
+local function resolveSides(game)
+    local points = Storm.SidePoints(game.map, game.stormRadius)
+    local count = Storm.CarCount(math.max(#game.match.teams.attackers, #game.match.teams.defenders))
+    local out = { a = fallbackSide(points.a, count), b = fallbackSide(points.b, count) }
+    local recorded = game.map.storm and game.map.storm.cars
+    if recorded then
+        for key in pairs(out) do
+            for i = 1, count do
+                if recorded[key] and recorded[key][i] then out[key].cars[i] = recorded[key][i] end
+            end
+        end
+        return out
+    end
+    local cacheKey = ('%s:%d:%d'):format(game.map.id, math.floor(game.stormRadius), count)
+    if resolvedSides[cacheKey] then return resolvedSides[cacheKey] end
+    local src = active(game)[1]
+    if not src then return out end
+
+    local token = ('%d:%d'):format(game.match.id, GetGameTimer())
+    local p = { src = src }
+    pendingResolve[token] = p
+    TriggerClientEvent('pvp:game:resolveSides', src, token, { a = points.a, b = points.b, count = count,
+        center = Storm.Center(game.map), spacing = SC.Cars.Spacing, radius = SC.Cars.SearchRadius })
+    local deadline = GetGameTimer() + 8000 -- 2,5 s por lado no client (carregar as estradas) + rede
+    while p.result == nil and GetGameTimer() < deadline do Wait(100) end
+    pendingResolve[token] = nil
+    if not p.result then
+        print(('^3[pvp] tempestade: %s sem posições corrigidas; uso as aproximadas^7'):format(game.map.id))
+        return out
+    end
+    local complete = true
+    for key, point in pairs(points) do
+        local side = validSide(p.result[key], point, count)
+        if side then
+            if #side.cars < count then complete = false end
+            for i = #side.cars + 1, count do side.cars[i] = out[key].cars[i] end
+            out[key] = side
+        else
+            complete = false
+        end
+    end
+    if complete then resolvedSides[cacheKey] = out end
+    return out
+end
+
+-- Posições gravadas em jogo pela staff (/pvpstorm), em data/stormmaps.json: { [mapa] = { center, radius, spawns, cars } }.
+local STORM_FILE = 'data/stormmaps.json'
+local stormData = {}
+
+local function toVec(t)
+    if type(t) ~= 'table' or not tonumber(t.x) or not tonumber(t.y) or not tonumber(t.z) then return nil end
+    return t.w and vec4(t.x + 0.0, t.y + 0.0, t.z + 0.0, t.w + 0.0) or vec3(t.x + 0.0, t.y + 0.0, t.z + 0.0)
+end
+
+--- Junta o ficheiro aos mapas (map.storm), por cima do que está em shared/maps.lua.
+local function applyStormData()
+    for id, d in pairs(stormData) do
+        local map = Maps.ById[id]
+        if map then
+            local s = map.storm or {}
+            map.storm = s
+            s.center = toVec(d.center) or s.center
+            if tonumber(d.radius) then s.radius = d.radius + 0.0 end
+            if d.spawns and toVec(d.spawns.a) and toVec(d.spawns.b) then
+                s.spawns = { a = toVec(d.spawns.a), b = toVec(d.spawns.b) }
+            end
+            if d.cars then
+                s.cars = {}
+                for _, key in ipairs({ 'a', 'b' }) do
+                    local list = {}
+                    for _, c in ipairs(d.cars[key] or {}) do list[#list + 1] = toVec(c) end
+                    s.cars[key] = list
+                end
+            end
+        end
+    end
+end
+
+do
+    local raw = LoadResourceFile(GetCurrentResourceName(), STORM_FILE)
+    local ok, data = pcall(json.decode, raw or '{}')
+    stormData = ok and type(data) == 'table' and data or {}
+    applyStormData()
+end
+
+-- /pvpstorm (só admins, dentro do jogo): grava o mapa de tempestade onde estás.
+--   centro <mapa> [raio]     centro da zona (e raio inicial, se indicado)
+--   lado <mapa> a|b          spawn da equipa a/b (posição e direção atuais)
+--   carro <mapa> a|b         acrescenta um carro do lado a/b (no carro: a posição dele; a pé: a tua)
+--   limpar <mapa> [a|b]      apaga os carros gravados (dos dois lados ou de um)
+--   ver <mapa>               mostra o que está gravado
+RegisterCommand('pvpstorm', function(src, args)
+    local function reply(text)
+        if src == 0 then print('[pvp] ' .. text) else PVP.Notify(src, 'info', text) end
+    end
+    if src == 0 or not Admin.Is(src) then return reply(T.NoPermission) end
+    local action, id, arg = args[1], args[2], args[3]
+    if not action or not id then return reply('Uso: /pvpstorm centro|lado|carro|limpar|ver <mapa> [a|b|raio]') end
+    if not Maps.ById[id] then return reply('Mapa desconhecido: ' .. tostring(id)) end
+    local d = stormData[id] or {}
+    stormData[id] = d
+    local ped = GetPlayerPed(src)
+    local ent = GetVehiclePedIsIn(ped, false)
+    if ent == 0 then ent = ped end
+    local c, h = GetEntityCoords(ent), GetEntityHeading(ent)
+    local here = { x = c.x, y = c.y, z = c.z, w = h }
+    local side = arg == 'a' or arg == 'b'
+
+    if action == 'centro' then
+        d.center = { x = c.x, y = c.y, z = c.z }
+        local r = tonumber(arg)
+        if r and r >= 50 and r <= 1500 then d.radius = r end
+        reply(('Centro de %s gravado%s.'):format(id, d.radius and (' (raio ' .. d.radius .. ' m)') or ''))
+    elseif action == 'lado' and side then
+        d.spawns = d.spawns or {}
+        d.spawns[arg] = here
+        reply(('Spawn %s de %s gravado.'):format(arg, id))
+    elseif action == 'carro' and side then
+        d.cars = d.cars or { a = {}, b = {} }
+        d.cars[arg] = d.cars[arg] or {}
+        table.insert(d.cars[arg], here)
+        reply(('Carro %d do lado %s de %s gravado.'):format(#d.cars[arg], arg, id))
+    elseif action == 'limpar' then
+        if d.cars then
+            if side then d.cars[arg] = {} else d.cars = nil end
+        end
+        Maps.ById[id].storm = Maps.ById[id].storm or {}
+        if not d.cars then Maps.ById[id].storm.cars = nil end
+        reply(('Carros de %s apagados.'):format(id))
+    elseif action == 'ver' then
+        local function n(list) return list and #list or 0 end
+        return reply(('%s: centro %s, raio %s, spawns a=%s b=%s, carros a=%d b=%d'):format(id, d.center and 'sim' or 'não',
+            tostring(d.radius or '-'), d.spawns and d.spawns.a and 'sim' or 'não', d.spawns and d.spawns.b and 'sim' or 'não',
+            n(d.cars and d.cars.a), n(d.cars and d.cars.b)))
+    else
+        return reply('Uso: /pvpstorm centro|lado|carro|limpar|ver <mapa> [a|b|raio]')
+    end
+
+    if not SaveResourceFile(GetCurrentResourceName(), STORM_FILE, json.encode(stormData, { indent = true }), -1) then
+        return reply('Não consegui gravar ' .. STORM_FILE)
+    end
+    applyStormData()
+    resolvedSides = {} -- as posições corrigidas na estrada eram das antigas
+    print(('[pvp] pvpstorm: %s [%d] %s %s'):format(GetPlayerName(src), src, action, id))
+end, false)
+
 local function spawnPoint(game, side, index)
     local base, count = game.map.spawns[side], #game.match.teams[side]
+    if STORM and game.stormSides then base = game.stormSides[Storm.SideKey(side, game.round)].spawn end
     if count <= 1 then return base end
     local angle = (index - 1) * (2 * math.pi / count)
     return vec3(base.x + math.cos(angle) * cfg.SpawnSpread, base.y + math.sin(angle) * cfg.SpawnSpread, base.z)
@@ -261,14 +473,14 @@ local function startRound(game)
         for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.SidesSwapped) end
     end
 
-    -- Prolongamento: cada ronda começa com dinheiro suficiente para comprar.
-    if Game.InOvertime(game.score, cfg.RoundsToWin) then
-        if not game.overtime then
-            game.overtime = true
-            for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.Overtime) end
+    -- Tempestade: carros novos à frente de cada equipa e zonas novas (o minimapa mostra já a primeira zona seguinte).
+    if STORM and game.stormSides then
+        removeRoundVehicles(game)
+        game.stormZones = Storm.BuildZones(Storm.Center(game.map), game.stormRadius, SC.Phases, math.random)
+        game.stormLiveAt, game.nextStormHit = nil, nil
+        for _, side in ipairs(SIDES) do
+            spawnRoundVehicles(game, game.stormSides[Storm.SideKey(side, game.round)].cars)
         end
-        game.lossStreak = { attackers = 0, defenders = 0 }
-        for _, pl in pairs(game.players) do pl.money = math.max(pl.money, cfg.Overtime.Money) end
     end
 
     for _, side in ipairs(SIDES) do
@@ -293,6 +505,11 @@ end
 local function goLive(game)
     game.phase = 'live'
     game.deadline = GetGameTimer() + cfg.RoundTime * 1000
+    if STORM then
+        -- A ronda acaba quando uma equipa fica sem ninguém; a última fase fecha a zona, por isso isto é só uma rede.
+        game.stormLiveAt = GetGameTimer()
+        game.deadline = game.stormLiveAt + Storm.Duration(SC.Phases) + 20000
+    end
     for _, src in ipairs(active(game)) do
         giveWeapons(src, game.players[src])
     end
@@ -320,7 +537,7 @@ local function endRound(game, winner)
         if not pl.left then addMoney(pl, pl.side == winner and E.Win or lossReward) end
     end
     game.deadline = GetGameTimer() + cfg.RoundEndTime * 1000
-    game.winner = Game.Winner(game.score, cfg.RoundsToWin, cfg.Overtime.MaxRounds)
+    game.winner = Game.Winner(game.score, cfg.RoundsToWin)
     push(game)
 end
 
@@ -385,6 +602,7 @@ end
 -- que os vê torná-los indestrutíveis (client/game.lua); o dano a eles também é cancelado no weaponDamageEvent.
 
 local function removeFixedVehicles(game)
+    removeRoundVehicles(game) -- e os carros da ronda (tempestade)
     for _, veh in ipairs(game.vehicles or {}) do
         if DoesEntityExist(veh) then DeleteEntity(veh) end
     end
@@ -514,6 +732,8 @@ function Game.Start(match)
         lossStreak = { attackers = 0, defenders = 0 },
         players = {},
         spectators = {}, -- [src] = true (admins a assistir)
+        phase = 'loading', deadline = math.huge, -- até a primeira ronda começar
+        stormRadius = STORM and Storm.StartRadius(map, match.mode) or nil,
     }
 
     for _, side in ipairs(SIDES) do
@@ -543,11 +763,18 @@ function Game.Start(match)
     spawnFixedVehicles(game)
     for _, src in ipairs(active(game)) do
         SetPlayerRoutingBucket(src, game.bucket)
-        TriggerClientEvent('pvp:game:start', src, { center = map.center, radius = map.radius, map = map.label })
+        TriggerClientEvent('pvp:game:start', src, { center = STORM and Storm.Center(map) or map.center, radius = game.stormRadius or map.radius, map = map.label, storm = STORM })
     end
 
     startRadio(game)
-    startRound(game)
+    if STORM then
+        CreateThread(function()
+            game.stormSides = resolveSides(game)
+            if games[match.id] == game and game.phase == 'loading' then startRound(game) end
+        end)
+    else
+        startRound(game)
+    end
 end
 
 -- ---------------------------------------------------------------- admin (server/admin.lua)
@@ -1001,6 +1228,19 @@ CreateThread(function()
                 end
             end
 
+            -- Tempestade: dano a quem está fora da zona, uma vez por segundo (decidido aqui, aplicado pelo client da vítima).
+            if STORM and game.phase == 'live' and game.stormLiveAt and now >= (game.nextStormHit or 0) then
+                game.nextStormHit = now + 1000
+                local s = Storm.At(game.stormZones, SC.Phases, now - game.stormLiveAt)
+                for _, src in ipairs(active(game)) do
+                    local ped = GetPlayerPed(src)
+                    if game.players[src].alive and ped ~= 0 then
+                        local c = GetEntityCoords(ped)
+                        if Storm.Outside(s, c.x, c.y) then TriggerClientEvent('pvp:game:stormHit', src, s.damage) end
+                    end
+                end
+            end
+
             if checkWeapons and game.phase == 'live' then
                 for _, src in ipairs(active(game)) do
                     local pl = game.players[src]
@@ -1071,13 +1311,9 @@ do -- só com a pistola (sem arma principal) a pistola conta como entregue pelo 
     assert(carried({ pistol = 'pistol' }, rifle.hashKey) == nil)
     assert(carried({}, Weapons.ById.knife.hashKey) == Weapons.ById.knife and Game.Buy({ money = 9000, bought = {} }, Weapons.ById.knife) == T.InvalidWeapon)
 end
-do -- prolongamento: 2 de vantagem; morte súbita depois de MaxRounds
-    local function w(a, d) return Game.Winner({ attackers = a, defenders = d }, 10, 6) end
-    assert(w(10, 8) == 'attackers' and w(5, 10) == 'defenders' and w(9, 9) == nil)
-    assert(w(10, 9) == nil and w(11, 9) == 'attackers' and w(12, 12) == nil and w(12, 14) == 'defenders')
-    -- 9:9 → 12:12 = 6 rondas de prolongamento sem vencedor; a 7.ª decide (morte súbita)
-    assert(w(13, 12) == 'attackers' and w(12, 13) == 'defenders' and w(11, 12) == nil)
-    assert(Game.InOvertime({ attackers = 9, defenders = 9 }, 10) and not Game.InOvertime({ attackers = 9, defenders = 8 }, 10))
+do -- primeira equipa a 4 ganha, sem prolongamento (3:3 → a ronda seguinte decide)
+    local function w(a, d) return Game.Winner({ attackers = a, defenders = d }, 4) end
+    assert(w(4, 0) == 'attackers' and w(3, 4) == 'defenders' and w(3, 3) == nil and w(0, 0) == nil and w(4, 3) == 'attackers')
 end
 do -- a troca mantém o resultado de cada equipa e muda o lado de cada jogador
     local g = { match = { teams = { attackers = { 1 }, defenders = { 2 } } }, score = { attackers = 4, defenders = 2 },

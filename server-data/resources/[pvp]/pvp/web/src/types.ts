@@ -170,6 +170,16 @@ export interface Economy {
   catalog: { id: string; label: string; category: WeaponCategory; price: number }[]
 }
 
+/** Tempestade (modo storm): fase atual e ms até à próxima mudança, recebidos quando a fase muda. */
+export interface StormInfo {
+  phase: number
+  phases: number
+  shrinking: boolean
+  closed: boolean
+  damage: number
+  left: number
+}
+
 export interface GameState {
   mode: string
   map: string
@@ -187,7 +197,6 @@ export interface GameState {
   /** Id do próprio jogador (realça a linha no TAB). */
   myId?: number
   /** Prolongamento (ganha quem tiver 2 rondas de vantagem). */
-  overtime?: boolean
   teams: Record<Side, GamePlayer[]>
   economy: Economy
   items: GameItem[]

@@ -1,7 +1,7 @@
 import { Avatar } from './Avatar'
 import { t } from '../i18n'
 import { formatClock, useNow } from '../hooks/useNow'
-import type { GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot } from '../types'
+import type { GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot, StormInfo } from '../types'
 import { BuyMenu, ItemIcon, weaponImage } from './BuyMenu'
 import { keyOf, useBinds } from '../binds'
 import { useEffect, useState } from 'react'
@@ -22,7 +22,40 @@ interface Props {
   /** Arma na mão (realça a ranhura 1 ou 2). */
   slot: WeaponSlot | null
   vitals: Vitals
+  /** Vida e colete dos colegas por server id. */
+  mates: Record<string, { hp: number; armour: number }>
+  /** Tempestade: fase e fim da fase (Date.now()); null fora do modo tempestade. */
+  storm: (StormInfo & { until: number }) | null
   run: (event: string, data?: object) => Promise<Result>
+}
+
+/** Painel dos colegas (canto superior esquerdo): avatar, nome, colete e vida. Sem colegas (1v1) não aparece. */
+function TeamPanel({ players, me, mates, spectating }: { players: GamePlayer[]; me: number; mates: Props['mates']; spectating: string | null }) {
+  const list = players.filter(p => p.id !== me)
+  if (list.length === 0) return null
+  return (
+    <div className="mates">
+      {list.map(p => {
+        const dead = p.alive === false || !!p.left
+        const v = mates[String(p.id)] ?? { hp: dead ? 0 : 100, armour: 0 }
+        const hp = dead ? 0 : Math.max(0, Math.min(100, v.hp))
+        const armour = dead ? 0 : Math.max(0, Math.min(100, v.armour))
+        return (
+          <div key={p.id} className={`mate ${dead ? 'dead' : ''} ${spectating === p.name ? 'watched' : ''}`}>
+            <div className="mate-avatar">
+              <Avatar src={p.avatar} name={p.name} size={30} />
+              {dead && <span className="mate-x" aria-label={t('Morto')}>✕</span>}
+            </div>
+            <div className="mate-info">
+              <span className="mate-name">{p.name}</span>
+              <div className="mate-bar armour" title={t('Colete')}><i style={{ width: `${armour}%` }} /></div>
+              <div className="mate-bar hp" title={t('Vida')}><i style={{ width: `${hp}%` }} /></div>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 
@@ -59,7 +92,31 @@ export function TeamTable({ side, players, mine, money = false, me, score }: { s
 }
 
 /** HUD da partida: marcador, relógio, vivos, killfeed, consumíveis, dinheiro, menu de compra e TAB. */
-export function GameHud({ game, kills, scoreboard, outside, spectating, buyOpen, slot, vitals, run }: Props) {
+/** Por baixo do minimapa: fase da tempestade e quanto falta para a zona fechar (ou acabar de fechar). */
+function StormTimer({ storm, now }: { storm: StormInfo & { until: number }; now: number }) {
+  const left = storm.until - now
+  let label: string
+  if (storm.phase === 0) label = t('Tempestade')
+  else if (storm.closed) label = t('Zona fechada')
+  else if (storm.shrinking) label = t('A zona está a fechar')
+  else label = t('A zona fecha em')
+  return (
+    <div className={`storm-timer ${storm.shrinking || storm.closed ? 'shrinking' : ''}`}>
+      <div className="storm-pips">
+        {Array.from({ length: storm.phases }, (_, i) => (
+          <span key={i} className={`storm-pip ${i + 1 < storm.phase || storm.closed ? 'done' : i + 1 === storm.phase ? 'now' : ''}`} />
+        ))}
+      </div>
+      <div className="storm-row">
+        <span className="storm-label">{label}</span>
+        {storm.phase > 0 && !storm.closed && <b className="storm-clock">{formatClock(left)}</b>}
+      </div>
+      {storm.phase > 0 && <small className="storm-dmg">{t('Fora da zona: {0} de vida/s', storm.damage)}</small>}
+    </div>
+  )
+}
+
+export function GameHud({ game, kills, scoreboard, outside, spectating, mates, storm, buyOpen, slot, vitals, run }: Props) {
   const now = useNow()
   const binds = useBinds()
   const left = game.deadline - now
@@ -118,7 +175,6 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, buyOpen,
         </div>
         <div className="hud-center">
           <div className={`hud-clock mono ${game.phase === 'live' && left < 10000 ? 'urgent' : ''}`}>{formatClock(left)}</div>
-          {game.overtime && <div className="hud-overtime">{t('Prolongamento')}</div>}
         </div>
         <div className={`hud-score ${enemy}`}>
           <b>{game.score[enemy]}</b>
@@ -127,7 +183,9 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, buyOpen,
         {roster(enemy, true)}
       </div>
 
-      <div className="killfeed">
+      {storm && <StormTimer storm={storm} now={now} />}
+
+      <div className={`killfeed ${storm ? 'below-map' : ''}`}>
         {kills.map(k => {
           const w = k.weapon ? eco.catalog.find(c => c.label === k.weapon) : undefined
           return (
@@ -143,6 +201,8 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, buyOpen,
         })}
       </div>
 
+
+      <TeamPanel players={game.teams[mine]} me={game.myId ?? -1} mates={mates} spectating={spectating} />
 
       {spectating && (
         <div className="spectate-bar">
@@ -166,13 +226,7 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, buyOpen,
         (() => {
           const n = Math.ceil(left / 1000)
           return (
-            <div className={`round-countdown ${n === 1 ? 'last' : ''}`} key={n}>
-              <span className="rc-label">{t('A ronda começa em')}</span>
-              <div className="rc-num">
-                <svg viewBox="0 0 120 120" aria-hidden="true"><circle className="rc-track" cx="60" cy="60" r="54" /><circle className="rc-ring" cx="60" cy="60" r="54" /></svg>
-                <b>{n}</b>
-              </div>
-            </div>
+            <div className="round-countdown" key={n}><b>{n}</b></div>
           )
         })()
       )}

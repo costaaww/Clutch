@@ -355,6 +355,7 @@ function startMockGame() {
     emitNui('game:kill', { victim: 'Kaze', victimSide: 'defenders' })
     emitNui('game:kill', { killer: 'Rafa', killerSide: 'attackers', victim: 'Vortex', victimSide: 'defenders', weapon: 'Combat PDW' })
     emitNui('game:zone', true)
+    emitNui('game:storm', { phase: 2, phases: 4, shrinking: false, closed: false, damage: 5, left: 18000 })
     emitNui('game:slot', mockGame.economy.primary ? 'primary' : 'pistol')
     emitNui('game:vitals', { hp: 74, armour: 50, clip: 23, reserve: 90 })
   }, 20000)
@@ -450,7 +451,7 @@ export function loadMock() {
     modes: [
       { id: '1v1', label: '1v1', teamSize: 1, description: 'Duelo direto. Sem equipa, sem desculpas — só a tua mira.' },
       { id: '2v2', label: '2v2', teamSize: 2, description: 'Dupla contra dupla. Comunicação e trocas rápidas decidem cada ronda.' },
-      { id: '5v5', label: '5v5', teamSize: 5, description: 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 10 rondas vence.' },
+      { id: '5v5', label: '5v5', teamSize: 5, description: 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 4 rondas vence.' },
     ],
     ranks: [
       { id: 'bronze', name: 'Bronze', color: '#b8784a', min: 0, max: 799 },

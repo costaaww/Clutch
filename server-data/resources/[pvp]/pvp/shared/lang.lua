@@ -193,8 +193,8 @@ Lang.en = {
     -- Modos
     ['Duelo direto. Sem equipa, sem desculpas — só a tua mira.'] = 'Straight duel. No team, no excuses — just your aim.',
     ['Dupla contra dupla. Comunicação e trocas rápidas decidem cada ronda.'] = 'Duo against duo. Communication and fast trades decide every round.',
-    ['Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 10 rondas vence.'] =
-        'Attackers against defenders, map pick and ban, first team to 10 rounds wins.',
+    ['Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 4 rondas vence.'] =
+        'Attackers against defenders, map pick and ban, first team to 4 rounds wins.',
 
     -- Consumíveis
     ['Adrenalina'] = 'Adrenaline',

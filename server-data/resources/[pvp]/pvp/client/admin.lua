@@ -48,7 +48,7 @@ end
 
 local function spectateLoop()
     local ped = PlayerPedId()
-    local current
+    local current, lastHud
     while watching do
         ped = PlayerPedId()
         SetEntityVisible(ped, false, false)
@@ -69,6 +69,21 @@ local function spectateLoop()
         elseif current then
             NetworkSetInSpectatorMode(false, ped)
             current = nil
+        end
+
+        -- HUD do observado (vida, colete, munição, arma na mão): só vai para a NUI quando muda.
+        if target then
+            local v, pub = Game.RemoteHud(target)
+            local weapon = pub.slot == 'knife' and 'knife' or pub.slot and pub[pub.slot] or nil
+            local hud = { hp = v.hp, armour = v.armour, clip = v.clip, reserve = v.reserve, weapon = weapon }
+            local key = json.encode(hud)
+            if key ~= lastHud then
+                lastHud = key
+                PVP.SendUI('admin:spectateHud', hud)
+            end
+        elseif lastHud then
+            lastHud = nil
+            PVP.SendUI('admin:spectateHud', false)
         end
 
         for _ = 1, 25 do -- ~0,5 s a ler teclas antes de reposicionar
@@ -119,6 +134,7 @@ RegisterNetEvent('pvp:admin:spectateEnd', function()
     FreezeEntityPosition(ped, false)
     SetEntityInvincible(ped, false)
     PVP.SendUI('admin:spectate', false)
+    PVP.SendUI('admin:spectateHud', false)
     PVP.OpenLobby()
 end)
 

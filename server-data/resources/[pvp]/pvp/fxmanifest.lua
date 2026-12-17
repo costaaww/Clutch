@@ -15,6 +15,7 @@ shared_scripts {
     'shared/ranks.lua',
     'shared/utils.lua',
     'shared/maps.lua',
+    'shared/storm.lua',
     'shared/weapons.lua',
     'shared/weaponskins.lua',
     'shared/loadout.lua',

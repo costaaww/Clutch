@@ -2,6 +2,7 @@ import { formatNumber, getLanguage, t } from '../i18n'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { PlayerStatus, Result } from '../types'
 import { AdminStore } from './AdminStore'
+import { weaponImage } from '../components/BuyMenu'
 
 interface AdminPlayer { id: number; pid: number; name: string; status: PlayerStatus; match?: number; admin?: boolean }
 interface AdminMatchPlayer { id: number; pid?: number; name: string; side: 'attackers' | 'defenders'; kills: number; deaths: number; left?: boolean }
@@ -338,8 +339,11 @@ export interface SpectateView {
   target?: string
 }
 
+/** Vida, colete, munição e arma na mão do jogador observado. */
+export interface AdminSpectateHud { hp: number; armour: number; clip?: number; reserve?: number; weapon?: string }
+
 /** Barra do modo espectador do admin (sem foco da NUI: as teclas são lidas no Lua). */
-export function AdminSpectate({ view }: { view: SpectateView }) {
+export function AdminSpectate({ view, hud }: { view: SpectateView; hud?: AdminSpectateHud | null }) {
   const { state } = view
   return (
     <div className="adm-spec">
@@ -349,6 +353,14 @@ export function AdminSpectate({ view }: { view: SpectateView }) {
         <b>{formatNumber(state.score.defenders)}</b><span>{t('Defensores')}</span>
       </div>
       <div className="adm-spec-target">{view.target ? `${t('A assistir')}: ${view.target}` : t('À espera de jogadores vivos…')}</div>
+      {view.target && hud && (
+        <div className="adm-spec-hud">
+          <span title={t('Vida')}><small>{t('Vida')}</small><b className="mono">{hud.hp}</b></span>
+          <span title={t('Colete')}><small>{t('Colete')}</small><b className="mono">{hud.armour}</b></span>
+          {hud.weapon && <img className="adm-spec-weapon" src={weaponImage(hud.weapon)} alt="" draggable={false} />}
+          {hud.clip !== undefined && <span><b className="mono">{hud.clip}</b><small className="mono">/ {hud.reserve ?? 0}</small></span>}
+        </div>
+      )}
       <div className="adm-spec-keys">← → {t('trocar de jogador')} · Backspace {t('sair')}</div>
     </div>
   )

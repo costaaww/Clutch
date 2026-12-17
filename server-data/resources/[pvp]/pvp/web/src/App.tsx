@@ -26,8 +26,20 @@ import { CoinsModal } from './components/CoinsModal'
 import { goBack } from './back'
 import { SettingsPage } from './pages/SettingsPage'
 import { InventoryPage } from './pages/InventoryPage'
-import { AdminPage, AdminSpectate, type SpectateView } from './pages/AdminPage'
-import type { ChatMessage, Counts, GameResult, GameState, MatchDrop, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot } from './types'
+import { AdminPage, AdminSpectate, type AdminSpectateHud, type SpectateView } from './pages/AdminPage'
+
+/** Armas e consumíveis que o jogador observado publica (statebag pvpHud). */
+interface SpectateLoadout { primary?: string; pistol?: string; items?: Record<string, number> }
+
+/** Estado da partida com as armas e os consumíveis do jogador observado no lugar dos meus (só para o HUD). */
+function withLoadout(game: GameState, l: SpectateLoadout): GameState {
+  return {
+    ...game,
+    economy: { ...game.economy, primary: l.primary, pistol: l.pistol ?? '', canBuy: false },
+    items: game.items.map(i => ({ ...i, count: l.items?.[i.id] ?? 0 })),
+  }
+}
+import type { ChatMessage, Counts, GameResult, GameState, MatchDrop, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot, StormInfo } from './types'
 
 // Separadores onde a cena 3D fica visível (os outros cobrem o ecrã com um painel).
 const SCENE_TABS: Tab[] = ['play', 'wardrobe']
@@ -76,7 +88,18 @@ export default function App() {
   const [buyOpen, setBuyOpen] = useState(false)
   useNuiEvent<boolean>('game:buy', setBuyOpen)
   const [spectating, setSpectating] = useState<string | null>(null)
-  useNuiEvent<{ name: string } | false>('game:spectate', data => setSpectating(data ? data.name : null))
+  useNuiEvent<{ name: string } | false>('game:spectate', data => {
+    setSpectating(data ? data.name : null)
+    if (!data) setSpecLoadout(null)
+  })
+  // Armas e consumíveis do jogador observado (o HUD mostra os dele, não os meus).
+  const [specLoadout, setSpecLoadout] = useState<SpectateLoadout | null>(null)
+  // Vida e colete dos colegas ([server id] = { hp, armour }) para o painel do canto superior esquerdo.
+  const [mates, setMates] = useState<Record<string, { hp: number; armour: number }>>({})
+  useNuiEvent<Record<string, { hp: number; armour: number }>>('game:mates', data => setMates(data || {}))
+  useNuiEvent<SpectateLoadout | false>('game:spectateHud', data => setSpecLoadout(data || null))
+  const [storm, setStorm] = useState<(StormInfo & { until: number }) | null>(null)
+  useNuiEvent<StormInfo | false>('game:storm', data => setStorm(data ? { ...data, until: Date.now() + data.left } : null))
   useNuiEvent('game:end', () => {
     setGame(null)
     setKills([])
@@ -85,6 +108,9 @@ export default function App() {
     setSlot(null)
     setVitals({ hp: 100, armour: 0 })
     setSpectating(null)
+    setSpecLoadout(null)
+    setMates({})
+    setStorm(null)
     setBuyOpen(false)
   })
   useNuiEvent<GameResult>('game:result', setResult)
@@ -92,6 +118,8 @@ export default function App() {
   useNuiEvent('clothing:photo', processClothingPhoto) // /pvpfotos (admin)
   const [adminView, setAdminView] = useState<SpectateView | null>(null)
   useNuiEvent<SpectateView | false>('admin:spectate', data => setAdminView(data || null))
+  const [adminHud, setAdminHud] = useState<AdminSpectateHud | null>(null)
+  useNuiEvent<AdminSpectateHud | false>('admin:spectateHud', data => setAdminHud(data || null))
   useNuiEvent<{ admin: boolean; staff: boolean }>('lobby:admin', ({ admin, staff }) => {
     setLobby(l => (l ? { ...l, admin: admin || undefined, staff: staff || undefined } : l))
     if (!staff && !admin) setTab(t => (t === 'admin' ? 'play' : t))
@@ -206,8 +234,8 @@ export default function App() {
     // Fora do lobby as notificações do servidor também aparecem (por cima do HUD).
     return (
       <>
-        {adminView ? <AdminSpectate view={adminView} />
-          : game && <GameHud game={game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
+        {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
+          : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} storm={storm} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
         <Toasts toasts={toasts} />
       </>
     )

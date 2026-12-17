@@ -3,6 +3,9 @@
 --   center/radius = zona jogável (fora dela o jogador perde vida).
 --   spawns        = ponto de cada equipa; a altura (z) é corrigida para o chão no client,
 --                   por isso basta um z aproximado. Ajusta as posições em jogo (/coords ou similar).
+--   storm         = (opcional, modo tempestade) { radius = número ou { ['1v1'] = ..., ['5v5'] = ... }, angle = graus
+--                   da linha entre as duas equipas }. Centro, spawns e carros podem ser gravados em jogo com /pvpstorm
+--                   (ficam em data/stormmaps.json e têm prioridade).
 --   vehicles      = (opcional) veículos fixos em todas as partidas do mapa, para servir de cobertura:
 --                   trancados, imóveis e indestrutíveis. { model = 'burrito', coords = vec4(x, y, z, heading) }
 Maps = {
@@ -40,6 +43,14 @@ Maps = {
             description = '',
             center = vec3(1329.5200, -561.7224, 73.1615), radius = 95.0,
             spawns = { attackers = vec3(1280.0021, -508.6007, 69.0927), defenders = vec3(1360.0181, -602.8637, 74.3379) },
+        },
+        {
+            -- Mapa grande de teste do modo tempestade (Sandy Shores: vila, aeródromo e deserto à volta).
+            id = 'sandy', label = 'Sandy Shores', color = '#c08a3e',
+            description = '',
+            center = vec3(1780.0, 3680.0, 34.0), radius = 250.0,
+            spawns = { attackers = vec3(1580.0, 3620.0, 35.0), defenders = vec3(1980.0, 3740.0, 32.0) },
+            storm = { radius = { ['1v1'] = 250.0, ['2v2'] = 250.0, ['5v5'] = 400.0 }, angle = 15 },
         },
         {
             id = 'fuente_blanca', label = 'La Fuente Blanca', color = '#b8475a',

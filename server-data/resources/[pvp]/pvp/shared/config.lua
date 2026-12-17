@@ -25,21 +25,21 @@ Config.Modes = {
         label = '1v1',
         teamSize = 1,
         description = 'Duelo direto. Sem equipa, sem desculpas — só a tua mira.',
-        maps = { 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
+        maps = { 'sandy', 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
     },
     {
         id = '2v2',
         label = '2v2',
         teamSize = 2,
         description = 'Dupla contra dupla. Comunicação e trocas rápidas decidem cada ronda.',
-        maps = { 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
+        maps = { 'sandy', 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
     },
     {
         id = '5v5',
         label = '5v5',
         teamSize = 5,
-        description = 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 10 rondas vence.',
-        maps = { 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
+        description = 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 4 rondas vence.',
+        maps = { 'sandy', 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
     },
 }
 
@@ -71,19 +71,53 @@ Config.Economy = {
 }
 
 -- Gameplay (armas: shared/weapons.lua).
+-- Modo de jogo das partidas:
+--   'storm' = tempestade: mapas grandes, cada equipa nasce num lado da zona com carros à frente e a zona fecha por fases
+--             (Config.Storm). Ganha a ronda quem eliminar a outra equipa.
+--   'arena' = modo antigo: mapas pequenos e zona fixa (Config.Game.ZoneDamage), ronda com tempo (RoundTime).
+Config.Storm = {
+    -- Raio inicial da zona (metros) por modo; um mapa pode ter o seu (Maps: storm = { radius = ... }).
+    Radius = { ['1v1'] = 250.0, ['2v2'] = 250.0, ['5v5'] = 400.0, default = 300.0 },
+    SpawnDistance = 0.85, -- cada equipa nasce a 85% do raio inicial, em lados opostos
+    -- Fases (segundos): a zona fica parada 'wait' s (o minimapa já mostra a próxima) e depois fecha durante 'shrink' s
+    -- até ao tamanho 'size' (fração do raio inicial). damage = vida por segundo fora da zona nessa fase (ignora o colete).
+    -- A última fase fecha a zona por completo, por isso a ronda acaba sempre (~3 min com estes valores).
+    Phases = {
+        { wait = 30, shrink = 25, size = 0.60, damage = 2 },
+        { wait = 25, shrink = 20, size = 0.35, damage = 5 },
+        { wait = 20, shrink = 20, size = 0.15, damage = 10 },
+        { wait = 15, shrink = 20, size = 0.0,  damage = 25 },
+    },
+    -- Carros de cada equipa, à frente do spawn e virados para o centro. PerPlayers = 1 → 1 carro por jogador
+    -- (2 → 1 carro por cada 2). Qualquer jogador os pode usar ou destruir; são apagados no fim da ronda.
+    Cars = { Model = 'sultan', PerPlayers = 1, Spacing = 6.0, SearchRadius = 120.0 },
+    Wall = { 140, 60, 220, 70 },      -- cor da parede da tempestade (r, g, b, a)
+    -- Minimapa no canto superior direito (só nas partidas em modo tempestade). Valores do GTA (frações do ecrã):
+    -- { x, y, largura, altura } com alinhamento à direita e em cima. Se ficar torto no jogo, é só afinar aqui.
+    Minimap = {
+        map  = { -0.0045, 0.022, 0.150, 0.188888 },
+        mask = { 0.020, 0.022, 0.111, 0.159 },
+        blur = { -0.03, 0.002, 0.266, 0.237 },
+    },
+    ZoneBlipColour = 0,               -- cor dos anéis da zona no minimapa (0 = branco)
+    MateBlipColour = 2,               -- cor dos colegas no minimapa (2 = verde); os adversários nunca aparecem
+    Tint = { 'damage', 0.6 },         -- filtro do ecrã fora da zona (timecycle do GTA, força 0–1)
+}
+
 Config.Game = {
+    Mode = 'storm',        -- 'storm' ou 'arena' (ver Config.Storm)
     RadioChannelBase = 60000, -- rádio do pma-voice de cada equipa = base + id da partida * 2 + (1 atacantes / 2 defensores)
     BucketOffset = 1000000, -- cada partida corre no routing bucket BucketOffset + id (longe dos do lobby, que crescem com os ids dos jogadores)
-    RoundsToWin = 5,       -- TESTES: voltar a 5 quando o servidor abrir
-    -- Prolongamento: em (RoundsToWin-1) a (RoundsToWin-1) ganha quem tiver 2 rondas de vantagem. Money = dinheiro mínimo
-    -- em cada ronda de prolongamento; ao fim de MaxRounds rondas de prolongamento, a ronda seguinte decide (morte súbita).
-    Overtime = { Money = 5000, MaxRounds = 6 },
+    RoundsToWin = 4,       -- a primeira equipa a chegar a 4 rondas ganha (sem prolongamento; no máximo 7 rondas)
     BuyTime = 10,          -- segundos da fase de compra (tecla B, jogadores parados)
 
     RoundTime = 180,       -- segundos por ronda; no fim ganha quem tiver mais vivos (empate = defensores)
     RoundEndTime = 6,      -- segundos a mostrar o vencedor da ronda
     SpawnSpread = 2.5,     -- metros entre jogadores da mesma equipa no spawn
     ZoneDamage = 10,       -- vida perdida por segundo fora da zona
+    -- Contorno dos colegas vivos, visível através de paredes e carros: true (azul-esverdeado), false (desligado)
+    -- ou uma cor { r, g, b, a }.
+    TeammateOutline = { 63, 196, 216, 255 },
     SpawnArmour = 100,     -- colete já vestido (grátis) no início de cada ronda; quem mata sem colete no inventário ganha um
     MaxKillDistance = 350.0, -- anti-batota: distância máxima aceite entre quem mata e quem morre
     -- Validação de tiros (weaponDamageEvent): dano com arma não entregue, fora da ronda ou de longe é cancelado.
@@ -690,7 +724,6 @@ Config.Text = {
     NoItem = 'Não tens mais %s.',
     PlayerAbandoned = '%s abandonou a partida.',
     SidesSwapped = 'Intervalo: as equipas trocaram de lado.',
-    Overtime = 'Prolongamento! Ganha quem tiver 2 rondas de vantagem.',
     ReportSent = 'Report enviado. Obrigado!',
     FriendSelf = 'Não te podes adicionar a ti próprio.',
     FriendAlready = 'Já são amigos ou o pedido já foi enviado.',
