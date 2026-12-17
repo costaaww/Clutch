@@ -78,13 +78,15 @@ Config.Economy = {
 --   'arena' = modo antigo: mapas pequenos e zona fixa (Config.Game.ZoneDamage), ronda com tempo (RoundTime).
 Config.Storm = {
     -- Raio inicial da zona (metros) por modo; um mapa pode ter o seu (Maps: storm = { radius = ... }).
-    -- 1v1 até 150 m de ponta a ponta, 5v5 até 500 m (Storm.MaxRadius no auto-teste).
-    Radius = { ['1v1'] = 75.0, ['2v2'] = 140.0, ['5v5'] = 250.0, default = 140.0 },
+    -- RAIOS da zona inicial (metade da distância de ponta a ponta): 1v1 = 200 m, 2v2 = 360 m, 5v5 = 650 m de ponta a ponta.
+    -- Todos os mapas usam estes valores (um mapa só tem storm.radius próprio se precisar de ser diferente).
+    -- O auto-teste (shared/storm.lua) aceita até 100 / 180 / 325 m.
+    Radius = { ['1v1'] = 100.0, ['2v2'] = 180.0, ['5v5'] = 325.0, default = 180.0 },
     SpawnDistance = 0.85, -- cada equipa nasce a 85% do raio inicial, em lados opostos
     -- Fases (segundos): a zona fica parada 'wait' s (o minimapa já mostra a próxima) e depois fecha durante 'shrink' s
     -- até ao tamanho 'size' (fração do raio inicial). damage = vida por segundo fora da zona nessa fase (ignora o colete).
     -- A última fase fecha a zona por completo, por isso a ronda acaba sempre (~4 min com estes valores; a maioria
-    -- acaba antes por eliminação). Fecha devagar: no 5v5 (250 m) a parede anda menos de 2 m/s.
+    -- acaba antes por eliminação). Fecha devagar: no 5v5 (325 m) a parede anda no máximo ~2,3 m/s.
     Phases = {
         { wait = 20, shrink = 40, size = 0.72, damage = 1 },
         { wait = 15, shrink = 35, size = 0.50, damage = 3 },
