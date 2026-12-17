@@ -102,13 +102,13 @@ Config.Storm = {
     -- com Height metros de altura. Só se desenha o arco a menos de Range metros da câmara (para não pesar).
     -- Color/Alpha = linhas do quadriculado; FillColor/Fill = véu por trás (0-255); GlowColor = faixa clara junto ao chão
     -- (nil desliga). Para afinar em jogo: /pvpparede fill <n> | cor <r> <g> <b> | linhas <n> | reset (imprime a linha na F8).
-    Wall = { Color = { 150, 110, 255 }, Alpha = 200, FillColor = { 95, 45, 180 }, Fill = 130, GlowColor = { 215, 190, 255 },
+    Wall = { Color = { 150, 110, 255 }, Alpha = 200, FillColor = { 95, 45, 180 }, Fill = 130, GlowColor = nil,
         Cell = 10.0, Height = 150.0, Range = 260.0 },
     -- Minimapa (só nas partidas em modo tempestade): o radar normal do GTA, no sítio dele (canto inferior esquerdo).
     -- Para testar em jogo: /pvpradar anel dots|edge|off | zoom <n> | reset (só muda o teu radar).
     Minimap = {
         Zoom = 0,        -- zoom do radar (0-1400; maior = vê-se mais longe); 0 = o do GTA
-        Ring = 'dots',   -- anel da zona: 'dots' (pontos), 'edge' (contorno do GTA) ou 'off'
+        Ring = 'edge',   -- anel da zona: 'edge' (contorno do GTA), 'dots' (pontos) ou 'off'
         RingDots = 56,   -- nº de pontos de cada anel
     },
     ZoneBlipColour = 0,               -- cor dos anéis da zona no minimapa (0 = branco)
