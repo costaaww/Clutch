@@ -34,6 +34,8 @@ local function limitsFor(ped, skin)
             max = GetNumberOfPedPropTextureVariations(ped, f.prop, num(skin, f.of)) - 1
         elseif f.kind == 'hairColor' then
             max = GetNumHairColors() - 1
+        elseif f.kind == 'gloves' then
+            max = #Config.Clothing.Gloves[Clothing.Sex(skin.sex)].Starts
         elseif f.kind == 'overlay' then
             max = GetPedHeadOverlayNum(f.index) - 1
         end
@@ -44,9 +46,22 @@ end
 
 -- Aplica a skin ao PED do lobby e devolve-a corrigida aos limites do modelo (ex.: depois de trocar de sexo).
 RegisterNUICallback('wardrobe:preview', function(data, cb)
-    local skin = type(data) == 'table' and type(data.skin) == 'table' and data.skin or {}
+    local skin = Clothing.Normalize(type(data) == 'table' and type(data.skin) == 'table' and data.skin or {})
+    -- Ajuste a ser testado por um admin (só visual: gravar passa por pvp:clothing:saveFit, validado no servidor).
+    -- O teste entra como ajuste do casaco durante a pré-visualização (o Normalize do Appearance.Apply aceita assim
+    -- qualquer t-shirt, não só as de Config.Clothing.Only) e o ajuste gravado volta logo a seguir.
+    local test = type(data) == 'table' and type(data.fitTest) == 'table' and data.fitTest
+    local fits, torso, saved = Clothing.Fit[Clothing.Sex(skin.sex)], math.tointeger(tonumber(skin.torso_1)) or 0, nil
+    if test then
+        saved = fits[torso]
+        fits[torso] = { arms = math.tointeger(tonumber(test.arms)), tshirt = math.tointeger(tonumber(test.tshirt)) }
+        skin = Clothing.Normalize(skin)
+    end
     local ped = Lobby.PreviewSelf(skin)
-    if not ped then return cb({ ok = false }) end
+    if not ped then
+        if test then fits[torso] = saved end
+        return cb({ ok = false })
+    end
 
     local limits = limitsFor(ped, skin)
     local fixed = false
@@ -59,6 +74,8 @@ RegisterNUICallback('wardrobe:preview', function(data, cb)
         Appearance.Apply(ped, skin)
         limits = limitsFor(ped, skin)
     end
+    if test then fits[torso] = saved end
+    skin.gloves = Clothing.GloveOf(Clothing.Sex(skin.sex), num(skin, 'arms')) -- só para a NUI mostrar a luva vestida
     cb({ ok = true, skin = skin, limits = limits })
 end)
 

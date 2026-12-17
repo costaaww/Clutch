@@ -70,6 +70,7 @@ files {
     'stream/skinforge.ytyp',
     'data/clothing.json', -- quantas peças há de cada campo (gerado pelo /pvpfotos)
     'clothes/*.webp',     -- fotos das peças (geradas pelo /pvpfotos; aparecem depois de "restart pvp")
+    'maps/*.webp',        -- imagens dos mapas (tiradas com /pvpmapa)
 }
 
 -- Skins de armas: os modelos em stream/ são enviados automaticamente; o .ytyp regista-os no jogo.

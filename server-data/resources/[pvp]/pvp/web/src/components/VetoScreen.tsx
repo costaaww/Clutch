@@ -79,8 +79,8 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
                 disabled={!clickable}
                 onClick={() => run('match:ban', { map: map.id })}
                 style={{
-                  // Se maps/<id>.jpg não existir, só a camada de gradiente aparece.
-                  backgroundImage: `linear-gradient(180deg, transparent 35%, rgba(6,8,11,.95)), url(maps/${map.id}.jpg), linear-gradient(160deg, ${map.color}, #0b0e13 80%)`,
+                  // Se maps/<id>.webp (na raiz do resource, tirada com /pvpmapa) não existir, só a camada de gradiente aparece.
+                  backgroundImage: `linear-gradient(180deg, transparent 35%, rgba(6,8,11,.95)), url(../../maps/${map.id}.webp), linear-gradient(160deg, ${map.color}, #0b0e13 80%)`,
                 }}
               >
                 <div className="map-info">

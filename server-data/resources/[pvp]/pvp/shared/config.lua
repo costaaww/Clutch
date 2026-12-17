@@ -25,21 +25,21 @@ Config.Modes = {
         label = '1v1',
         teamSize = 1,
         description = 'Duelo direto. Sem equipa, sem desculpas — só a tua mira.',
-        maps = { 'stab', 'monte_stab', 'cacadores' },
+        maps = { 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
     },
     {
         id = '2v2',
         label = '2v2',
         teamSize = 2,
         description = 'Dupla contra dupla. Comunicação e trocas rápidas decidem cada ronda.',
-        maps = { 'stab', 'monte_stab', 'cacadores' },
+        maps = { 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
     },
     {
         id = '5v5',
         label = '5v5',
         teamSize = 5,
         description = 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 10 rondas vence.',
-        maps = { 'stab', 'monte_stab', 'cacadores' },
+        maps = { 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
     },
 }
 
@@ -72,13 +72,13 @@ Config.Economy = {
 
 -- Gameplay (armas: shared/weapons.lua).
 Config.Game = {
+    RadioChannelBase = 60000, -- rádio do pma-voice de cada equipa = base + id da partida * 2 + (1 atacantes / 2 defensores)
     BucketOffset = 1000000, -- cada partida corre no routing bucket BucketOffset + id (longe dos do lobby, que crescem com os ids dos jogadores)
     RoundsToWin = 5,       -- TESTES: voltar a 5 quando o servidor abrir
     -- Prolongamento: em (RoundsToWin-1) a (RoundsToWin-1) ganha quem tiver 2 rondas de vantagem. Money = dinheiro mínimo
     -- em cada ronda de prolongamento; ao fim de MaxRounds rondas de prolongamento, a ronda seguinte decide (morte súbita).
     Overtime = { Money = 5000, MaxRounds = 6 },
     BuyTime = 10,          -- segundos da fase de compra (tecla B, jogadores parados)
-    BuyKey = 'B',
 
     RoundTime = 180,       -- segundos por ronda; no fim ganha quem tiver mais vivos (empate = defensores)
     RoundEndTime = 6,      -- segundos a mostrar o vencedor da ronda
@@ -112,7 +112,20 @@ Config.Game = {
     --   headshotInRangeInstaKill ...mata logo (true) ou só multiplica o dano (false)
     --   headshotDamageMultiplier dano na cabeça = damage × isto (fora da headshotDistance ou sem instakill); a cabeça ignora o colete
     --   damageFalloff            o dano cai a direito de 100% em minDistance até falloffFactor × dano em maxDistance (e fica assim)
-    HeadComponent = 20, -- hitComponent do weaponDamageEvent que corresponde à cabeça
+    -- true = a tabela Damage (abaixo) só decide os headshots; os tiros no corpo levam o dano normal do GTA para essa arma
+    -- (o valor que o jogo calculou, aplicado pelo servidor). false = a tabela decide todos os tiros.
+    DamageHeadshotOnly = true,
+    HeadComponent = 20, -- hitComponent do weaponDamageEvent que corresponde à cabeça (19 = pescoço)
+    -- Antitank: regista melhor os headshots. Quem dispara confirma ao servidor o osso que acertou (GetPedLastDamageBone);
+    -- se foi a cabeça e o tiro chegou como corpo, o servidor trata-o como headshot (dano/morte de headshot da config).
+    -- Só promove tiros a headshot: nunca mexe nos tiros no corpo, nunca dá dano sem um acerto real e nunca entre colegas.
+    AntiTank = {
+        Enabled = true,
+        HeadshotOnly = true,      -- só atua em headshots (fixo: é o objetivo do sistema)
+        WindowMs = 300,           -- tempo máximo entre o acerto e a confirmação do osso
+        NeckCountsAsHead = false, -- true = tiros no pescoço também contam como headshot
+        Debug = false,            -- true = escreve na consola do servidor cada tiro promovido a headshot
+    },
     Damage = {
         pistol             = { range = 80,  headshotDistance = 40.0,  headshotInRangeInstaKill = true, damage = 26, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
         pistol50           = { range = 110, headshotDistance = 110.0, headshotInRangeInstaKill = true, damage = 51, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 0.0,  maxDistance = 0.0,  falloffFactor = 1.0 } },
@@ -176,15 +189,16 @@ Config.Wardrobe = {
     { id = 'clothes', label = 'Roupa', camera = 'body', fields = {
         { key = 'torso_1', label = 'Casaco', kind = 'drawable', comp = 11, texture = 'torso_2' },
         { key = 'torso_2', label = 'Cor do casaco', kind = 'texture', comp = 11, of = 'torso_1' },
-        { key = 'tshirt_1', label = 'T-shirt', kind = 'drawable', comp = 8, texture = 'tshirt_2' },
-        { key = 'tshirt_2', label = 'Cor da t-shirt', kind = 'texture', comp = 8, of = 'tshirt_1' },
-        { key = 'arms', label = 'Braços', kind = 'drawable', comp = 3, texture = 'arms_2' },
+        -- hidden: não aparece no Vestuário. A t-shirt é a do casaco (ajuste do admin ou Undershirt), não se escolhe.
+        { key = 'tshirt_1', label = 'T-shirt', kind = 'drawable', comp = 8, texture = 'tshirt_2', hidden = true },
+        { key = 'tshirt_2', label = 'Cor da t-shirt', kind = 'texture', comp = 8, of = 'tshirt_1', hidden = true },
+        -- Braços: escondidos, vêm do casaco (ajuste do admin). O jogador só escolhe as luvas (Config.Clothing.Gloves).
+        { key = 'arms', label = 'Braços', kind = 'drawable', comp = 3, texture = 'arms_2', hidden = true },
+        { key = 'gloves', label = 'Luvas', kind = 'gloves', camera = 'wrist' },
         { key = 'pants_1', label = 'Calças', kind = 'drawable', comp = 4, texture = 'pants_2' },
         { key = 'pants_2', label = 'Cor das calças', kind = 'texture', comp = 4, of = 'pants_1' },
         { key = 'shoes_1', label = 'Sapatos', kind = 'drawable', comp = 6, texture = 'shoes_2' },
         { key = 'shoes_2', label = 'Cor dos sapatos', kind = 'texture', comp = 6, of = 'shoes_1' },
-        { key = 'mask_1', label = 'Máscara', kind = 'drawable', comp = 1, texture = 'mask_2' },
-        { key = 'mask_2', label = 'Cor da máscara', kind = 'texture', comp = 1, of = 'mask_1' },
         { key = 'chain_1', label = 'Colar', kind = 'drawable', comp = 7, texture = 'chain_2' },
         { key = 'chain_2', label = 'Cor do colar', kind = 'texture', comp = 7, of = 'chain_1' },
     } },
@@ -193,27 +207,161 @@ Config.Wardrobe = {
         { key = 'helmet_2', label = 'Cor do chapéu', kind = 'propTexture', prop = 0, of = 'helmet_1' },
         { key = 'glasses_1', label = 'Óculos', kind = 'prop', prop = 1, texture = 'glasses_2' },
         { key = 'glasses_2', label = 'Cor dos óculos', kind = 'propTexture', prop = 1, of = 'glasses_1' },
-        { key = 'ears_1', label = 'Brincos', kind = 'prop', prop = 2, texture = 'ears_2' },
-        { key = 'watches_1', label = 'Relógio', kind = 'prop', prop = 6, texture = 'watches_2' },
-        { key = 'bracelets_1', label = 'Pulseira', kind = 'prop', prop = 7, texture = 'bracelets_2' },
+        { key = 'mask_1', label = 'Máscara', kind = 'drawable', comp = 1, texture = 'mask_2' },
+        { key = 'mask_2', label = 'Cor da máscara', kind = 'texture', comp = 1, of = 'mask_1' },
+        -- Brincos, relógios e pulseiras foram retirados do servidor (Clothing.Removed tira-os de quem os tinha vestidos).
     } },
 }
 
 -- Roupa: cada peça (componente/prop do GTA) tem de ser obtida, exceto a roupa por defeito (drawable 0 nos componentes,
 -- nada nos acessórios) e os braços, que acompanham o casaco. Ter uma peça dá todas as cores dela.
 -- Id de uma peça: 'cloth:<m|f>:<campo>:<drawable>' (ex.: 'cloth:m:torso_1:15'). Lógica em shared/clothing.lua.
+-- Caixas (aba Caixas do lobby). OpenCost = Coins para abrir cada caixa (a chave); 0 = abrir é grátis e a NUI esconde o preço.
+-- HowToEarn = linhas do quadro "Como ganhar" da aba Caixas.
+Config.Crates = {
+    OpenCost = 60, -- ≈ 0,50 €
+    HowToEarn = { -- de onde vêm as caixas (o custo de abrir é mostrado à parte, a partir de OpenCost)
+        'Desafios diários e semanais',
+        'Passe de batalha (grátis e premium)',
+        'Oferecidas pela staff em eventos',
+    },
+}
+
 Config.Clothing = {
-    -- Raridades (por esta ordem). price = Coins na compra direta no Vestuário; weight = probabilidade na caixa de roupa.
+    -- Raridades (por esta ordem). price = Coins na compra direta no Vestuário; weight = probabilidade nas caixas
+    -- (também para as skins de armas que estejam numa caixa, pela raridade da skin).
     Rarities = {
-        { id = 'Common',    label = 'Comum',    color = '#b9bec7', price = 50,   weight = 70 },
-        { id = 'Rare',      label = 'Rara',     color = '#5b9dff', price = 150,  weight = 22 },
-        { id = 'Epic',      label = 'Épica',    color = '#bd7bff', price = 400,  weight = 7 },
-        { id = 'Legendary', label = 'Lendária', color = '#ffb938', price = 1000, weight = 1 },
+        -- price em Coins (120 Coins ≈ 1 €): Comum 1 € · Rara 2 € · Épica 3 € · Lendária 5 €
+        { id = 'Common',    label = 'Comum',    color = '#b9bec7', price = 120,  weight = 70 },
+        { id = 'Uncommon',  label = 'Incomum',  color = '#58d878', price = 180,  weight = 35 },
+        { id = 'Rare',      label = 'Rara',     color = '#5b9dff', price = 240,  weight = 22 },
+        { id = 'Epic',      label = 'Épica',    color = '#bd7bff', price = 360,  weight = 7 },
+        { id = 'Legendary', label = 'Lendária', color = '#ffb938', price = 600,  weight = 1 },
     },
     -- Peças com raridade acima de Comum. Ex.: ['cloth:m:torso_1:178'] = 'Legendary'.
-    Rarity = {},
-    -- Caixa de roupa sem peças por obter (ou antes de haver data/clothing.json): dá estas Coins.
+    Rarity = {
+        -- Caixas Amberforge e Candy Rush (as restantes peças dessas caixas são Comuns)
+        -- Amberforge
+        ['cloth:m:torso_1:306'] = 'Epic', ['cloth:f:torso_1:316'] = 'Epic',
+        ['cloth:m:torso_1:264'] = 'Rare', ['cloth:m:torso_1:27'] = 'Rare', ['cloth:m:chain_1:88'] = 'Rare', ['cloth:f:torso_1:24'] = 'Rare', ['cloth:f:pants_1:53'] = 'Rare',
+        -- Candy Rush
+        ['cloth:m:mask_1:36'] = 'Epic', ['cloth:f:mask_1:36'] = 'Epic', ['cloth:m:torso_1:9'] = 'Epic',
+        ['cloth:m:shoes_1:7'] = 'Rare', ['cloth:m:pants_1:1'] = 'Rare', ['cloth:f:pants_1:3'] = 'Rare',
+    },
+    -- Caixas: ganham-se (desafios, passe) e abrem-se no Inventário pagando a chave (Coins). Definem-se no Admin → Loja.
+    -- Sem nenhuma caixa definida, a recompensa dá estas Coins.
     CrateFallbackCoins = 100,
+    -- Drops no fim da partida (como no CS2): quem acaba a partida pode receber uma peça de roupa aleatória do seu sexo
+    -- (qualquer peça paga; repetidos somam à quantidade). A raridade sai pelos weight de Rarities (Lendária muito rara).
+    Drops = {
+        Enabled = true,
+        Chance = 1.0,          -- chance de receber uma peça (1.0 = 100 %, 0.25 = 25 %)
+        SecondChance = 0.05,   -- quem recebeu uma, chance de receber uma 2.ª na mesma partida
+        MinMatchSeconds = 100, -- partidas mais curtas (desistências rápidas) não dão drop
+        Exclude = {},          -- peças que nunca saem, ex.: { 'cloth:m:torso_1:178' }
+    },
+    -- Chave da caixa por defeito (antes de a staff definir caixas) e das caixas que a staff entretanto apagou.
+    CratePrice = Config.Crates.OpenCost, -- definido em Config.Crates
+    -- Loja diária de roupa (Loja → Roupas): peças por jogador e por dia. Nunca entram peças de pacotes, de caixas
+    -- (as escolhidas no Admin → Loja), do passe atual nem as de ShopExclude (põe aqui as peças de passes anteriores).
+    DailyCount = 8,
+    ShopExclude = {}, -- ex.: { 'cloth:m:torso_1:178', 'cloth:f:torso_1:180' }
+    -- Pacotes de roupa (Loja → Roupas). Cada pacote tem peças para cada sexo ({ campo, número }, só peças de List).
+    -- Quem já tem algumas peças paga menos: o preço desce na proporção do valor (raridade) das peças que já tem.
+    Packs = {
+        -- Preço ≈ 20 % abaixo da soma das peças (todas Comuns, 120 cada)
+        { id = 'urbano', label = 'Pacote Urbano', price = 290,
+          m = { { 'torso_1', 57 }, { 'pants_1', 14 }, { 'shoes_1', 12 } },
+          f = { { 'torso_1', 89 }, { 'pants_1', 23 }, { 'shoes_1', 14 } } },
+        { id = 'tatico', label = 'Pacote Tático', price = 380,
+          m = { { 'torso_1', 111 }, { 'pants_1', 33 }, { 'mask_1', 52 }, { 'helmet_1', 39 } },
+          f = { { 'torso_1', 104 }, { 'pants_1', 30 }, { 'mask_1', 52 }, { 'helmet_1', 38 } } },
+        { id = 'estilo', label = 'Pacote Estilo', price = 190,
+          m = { { 'glasses_1', 5 }, { 'chain_1', 18 } },
+          f = { { 'glasses_1', 6 }, { 'chain_1', 12 } } },
+    },
+    -- Luvas. No GTA cada luva é um bloco seguido de valores de "arms", um por cada tipo de braço base, sempre pela
+    -- mesma ordem (Order). Starts = primeiro valor de cada luva (o do braço 0), tirados das fotos m_arms_/f_arms_ do
+    -- /pvpfotos. Same: braços base sem variante de luva -> o tipo parecido que a tem. Com luva, os braços do casaco
+    -- (ajuste do admin) passam para a variante dessa luva; sem variante para esse braço, fica sem luva.
+    -- shortcut: só as luvas em blocos completos; as peças soltas (ex.: m 16-18, 96-98) ficam de fora.
+    Gloves = {
+        m = { Order = { 0, 1, 2, 4, 5, 6, 8, 11, 12, 14, 15 }, Starts = { 19, 30, 41, 52, 63, 74, 85, 99, 138, 151, 171 },
+              Same = { [3] = 4, [7] = 4, [9] = 4, [10] = 4, [13] = 4 } },
+        f = { Order = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 14, 15 }, Starts = { 20, 33, 46, 59, 72, 85, 98, 114, 171, 187, 212 },
+              Same = { [8] = 3, [10] = 3, [13] = 3 } },
+    },
+    -- Campos com lista fechada: só existem estas peças (nos dois sexos) e são todas grátis.
+    Only = {
+        tshirt_1 = { 0, 3, 15 },
+    },
+    -- Lista fechada por sexo (peças pagas): só estas existem no servidor. Escolhidas a partir das fotos do /pvpfotos,
+    -- uma por cada grupo de peças parecidas; o resto não aparece, não se compra, não sai em caixas e não se pode vestir.
+    List = {
+        m = {
+            torso_1 = { 0, 1, 3, 4, 5, 6, 7, 9, 11, 12, 15, 23, 26, 27, 37, 38, 57, 72, 76, 77, 79, 84, 85, 86, 96, 101, 111, 113, 123,
+                124, 125, 127, 130, 144, 167, 185, 186, 191, 217, 228, 233, 251, 264, 289, 306, 320, 357, 361, 370, 405, 409, 426,
+                436, 455, 481, 536 },
+            pants_1 = { 0, 1, 4, 5, 6, 9, 14, 17, 20, 21, 23, 24, 25, 33, 42, 43, 46, 47, 64, 66, 84, 86, 87, 90, 121, 132, 153, 168 },
+            shoes_1 = { 0, 1, 3, 4, 5, 6, 7, 12, 14, 15, 24, 28, 31, 32, 42, 52, 53, 56, 62, 75, 81, 114, 148, 149 },
+            mask_1 = { 0, 14, 15, 16, 29, 36, 46, 51, 52, 57, 90, 102, 104, 107, 111, 115, 118, 134, 177, 185, 208, 220, 230 },
+            chain_1 = { 0, 10, 18, 30, 42, 43, 74, 88, 112, 113, 119, 129, 133, 147, 151, 166, 179, 186 },
+            helmet_1 = { 0, 2, 4, 12, 13, 14, 18, 39, 47, 55, 59, 60, 104, 107, 112, 116, 118, 120, 124, 166, 205, 217 },
+            glasses_1 = { 2, 5, 8, 12, 13, 16, 19, 25, 40, 52, 58 },
+            gloves = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }, -- luva n de Config.Clothing.Gloves (0 = sem luvas, grátis)
+        },
+        f = {
+            torso_1 = { 0, 1, 2, 3, 5, 6, 7, 9, 15, 24, 27, 34, 35, 41, 45, 65, 70, 72, 74, 75, 77, 86, 87, 89, 97, 104, 106, 120,
+                122, 125, 156, 164, 169, 186, 187, 188, 194, 239, 248, 259, 266, 302, 316, 353, 380, 456, 458, 467, 580 },
+            pants_1 = { 0, 1, 3, 4, 10, 23, 30, 37, 45, 53, 64, 66, 68, 86, 89, 90, 109, 124, 127, 137, 139, 168 },
+            shoes_1 = { 0, 1, 2, 3, 9, 10, 11, 13, 14, 25, 33, 37, 47, 49, 53, 54, 60, 65, 77, 78, 79, 156, 157 },
+            mask_1 = { 0, 14, 15, 16, 29, 36, 46, 51, 52, 57, 90, 102, 104, 107, 111, 115, 118, 134, 177, 185 },
+            chain_1 = { 0, 9, 12, 21, 34, 36, 83, 84, 99, 102, 116, 135 },
+            helmet_1 = { 0, 4, 5, 6, 14, 18, 20, 28, 38, 46, 56, 103, 106, 111, 115, 117, 119, 123, 149, 204, 216 },
+            glasses_1 = { 1, 6, 9, 11, 21, 24, 27, 42, 54, 60 },
+            gloves = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+        },
+    },    -- Roupa unissexo: quem tem uma peça tem também a equivalente do outro sexo (comparadas pelas fotos). { campo = { [homem] = mulher } }.
+    -- SameNumber: campos em que a peça é a mesma nos dois sexos (mesmo número). Peças sem par só existem num sexo.
+    SameNumber = { mask_1 = true, gloves = true },
+    -- Peças de DLC pelo nome do ficheiro do GTA (coleção + número local, ex. mp_m_freemode_01_mp_m_heist4^lowr_001_r →
+    -- { 'mp_m_heist4', 1 }). O número global de cada uma só se sabe no jogo: o "/pvpfotos contar" (admin) converte-as
+    -- e grava-as em data/clothing.json (extra). Ficam à venda como as outras; a n.º i de homem e de mulher são o mesmo par.
+    -- Mulher: a peça com o mesmo número na coleção equivalente do mesmo DLC.
+    -- Exemplo: Collections = { pants_1 = { m = { { 'mp_m_heist4', 1 } }, f = { { 'mp_f_heist4', 1 } } } }. Depois de convertidas,
+    -- passa os números para List/Twins/Names (como as calças valentines/business2/gunrunning/heist4, 17/12/2026) e esvazia isto.
+    Collections = {},
+    Twins = {
+        torso_1 = { [0] = 0, [1] = 2, [4] = 7, [5] = 5, [7] = 3, [11] = 156, [12] = 27, [15] = 15, [38] = 75, [57] = 89, [72] = 104, [76] = 70,
+            [77] = 194, [79] = 72, [85] = 77, [86] = 9, [96] = 87, [113] = 106, [124] = 239, [125] = 122, [127] = 120, [144] = 86, [167] = 164,
+            [185] = 187, [186] = 188, [191] = 34, [217] = 186, [228] = 41, [251] = 259, [264] = 353, [289] = 302, [306] = 316, [361] = 380,
+            [426] = 456, [436] = 467, [536] = 580 },
+        pants_1 = { [0] = 0, [43] = 1, [1] = 3, [4] = 109, [33] = 30, [5] = 168, [6] = 10, [9] = 45, [42] = 137, [20] = 23, [47] = 64, [64] = 66,
+            [66] = 68, [84] = 86, [86] = 89, [87] = 90, [121] = 127, [168] = 53, [25] = 37, [132] = 139 },
+        shoes_1 = { [1] = 3, [4] = 47, [114] = 49, [42] = 1, [6] = 14, [14] = 60, [62] = 65, [53] = 54, [81] = 25, [31] = 33, [32] = 157,
+            [52] = 53, [56] = 37, [75] = 79, [148] = 156 },
+        helmet_1 = { [0] = 0, [2] = 5, [120] = 119, [217] = 216, [4] = 4, [12] = 28, [13] = 20, [18] = 18, [39] = 38, [47] = 46, [55] = 56,
+            [104] = 103, [107] = 106, [112] = 111, [116] = 115, [118] = 117, [124] = 123, [205] = 204 },
+        chain_1 = { [0] = 0, [10] = 21, [42] = 36, [112] = 83, [113] = 84, [119] = 34, [129] = 99, [133] = 102, [147] = 116, [166] = 135 },
+        glasses_1 = { [2] = 6, [5] = 11, [13] = 1, [16] = 24, [19] = 21, [25] = 27, [40] = 42, [52] = 54, [58] = 60 },
+    },
+    -- Casacos abertos que precisam de uma t-shirt própria: ao vestir o casaco, a t-shirt muda sozinha para esta
+    -- (mesmo que não esteja em Only). Com qualquer outro casaco, uma t-shirt fora de Only volta a NoUndershirt.
+    Undershirt = {
+        m = { [3] = 0, [4] = 10, [7] = 0, [23] = 10, [77] = 10, [101] = 10, [127] = 0, [130] = 0, [167] = 0, [185] = 0 }, -- 10 = camisa (blazer/sobretudo), 0 = t-shirt
+        f = { [1] = 72, [7] = 38, [35] = 72, [97] = 72, [120] = 72, [164] = 72, [187] = 72, [194] = 38, [353] = 72 }, -- 38 = blusa (blazer), 72 = t-shirt branca
+    },
+    NoUndershirt = 15,
+    -- Roupa inicial de cada sexo: quem entra pela primeira vez (ou troca de sexo no Vestuário) fica com ela, e é grátis.
+    -- A feminina é a equivalente da masculina (comparada pelas fotos): casaco raglan, sapatilhas baixas, sem t-shirt.
+    Default = {
+        m = { torso_1 = 38, tshirt_1 = 15, shoes_1 = 1 },
+        f = { torso_1 = 75, tshirt_1 = 15, shoes_1 = 3 },
+    },
+    -- Peças grátis além da por defeito (nos dois sexos). Casaco 15 = sem casaco.
+    Free = { torso_1 = { 15 } },
+    -- Nomes à mão (têm prioridade sobre os do GTA).
+    Names = { ['cloth:m:torso_1:15'] = 'Sem casaco', ['cloth:f:torso_1:15'] = 'Sem casaco' },
     -- /pvpfotos: roupa de base do boneco das fotos (o mínimo possível, para só se ver a peça fotografada).
     -- Valores do GTA base; ajusta se alguma peça aparecer tapada.
     PhotoBase = {
@@ -222,8 +370,78 @@ Config.Clothing = {
     },
 }
 
+-- Nomes das peças (sem cores: muitas trocam de cor). Os pares de Config.Clothing.Twins recebem o mesmo nome
+-- (shared/clothing.lua copia o da peça de homem para a de mulher). As peças só de mulher têm nome próprio em f.
+do
+    local N = {
+        m = {
+            torso_1 = { [0] = 'T-shirt Raglan', [1] = 'T-shirt Básica', [3] = 'Bomber Aberto', [4] = 'Blazer Clássico', [5] = 'Camisola de Alças',
+                [6] = 'Casaco de Motard', [7] = 'Hoodie de Fecho', [9] = 'T-shirt às Riscas', [11] = 'Colete de Fato', [12] = 'Camisa de Botões',
+                [23] = 'Blazer Casual', [26] = 'Camisa de Trabalho', [27] = 'Sobretudo Trespassado', [37] = 'Casaco Desportivo', [38] = 'Sweat Raglan',
+                [57] = 'Camisola Raglan', [72] = 'Sobretudo Comprido', [76] = 'Gabardina', [77] = 'Casaco Comprido Aberto', [79] = 'Casaco Varsity',
+                [84] = 'Sweat com Letras', [85] = 'Casaco de Botões', [86] = 'Hoodie', [96] = 'Hoodie Estampado', [101] = 'Blazer de Gala',
+                [111] = 'Camisola de Manga Comprida', [113] = 'Casaco de Treino', [123] = 'Polo', [124] = 'Casaco de Campo', [125] = 'Casaco de Trabalho',
+                [127] = 'Camisa de Flanela Aberta', [130] = 'Bomber com Logótipo', [144] = 'Camisa Social', [167] = 'Casaco Acolchoado',
+                [185] = 'Parka Aberta', [186] = 'Colete Balístico', [191] = 'Casaco Militar Aberto', [217] = 'Parka', [228] = 'Casaco Tático',
+                [233] = 'Casaco Militar', [251] = 'Casaco Utilitário', [264] = 'Casaco de Cabedal', [289] = 'Colete de Combate',
+                [306] = 'Hoodie com Logótipo', [320] = 'Colete Acolchoado', [357] = 'Camisola de Basquetebol', [361] = 'Casaco Souvenir',
+                [370] = 'Corta-Vento', [405] = 'Camisa Havaiana', [409] = 'Varsity com Logótipo', [426] = 'Casaco de Treino com Logótipo',
+                [436] = 'Camisa de Manga Curta', [455] = 'Camisola Térmica', [481] = 'Casaco Simples', [536] = 'Casaco de Malha' },
+            pants_1 = { [0] = 'Calças de Ganga', [1] = 'Calças Justas', [4] = 'Calças com Cinto', [5] = 'Calças de Fato de Treino', [6] = 'Calções',
+                [9] = 'Calças Cargo', [14] = 'Boxers', [17] = 'Calções Cargo', [20] = 'Calças de Linho', [23] = 'Calças de Treino Clássicas',
+                [33] = 'Joggers', [42] = 'Calções Largos', [43] = 'Calças de Ganga Largas', [46] = 'Calças Cargo com Joelheiras', [47] = 'Chinos',
+                [64] = 'Calças de Treino Largas', [66] = 'Calças de Treino com Risca', [84] = 'Calças com Joelheiras', [87] = 'Calças Camufladas', [86] = 'Calças Cargo Camufladas Retas',
+                [21] = 'Boxers de Corações', [24] = 'Calças de Fato Justas', [25] = 'Calças de Fato Clássicas', [132] = 'Calções de Basquetebol',
+                [90] = 'Calças de Ganga Direitas', [121] = 'Calças Táticas', [153] = 'Calças de Fato', [168] = 'Calças Cargo Camufladas' },
+            -- (corrigidos foto a foto: entre o 4 e o 24 os nomes estavam desfasados uma peça das fotos)
+            shoes_1 = { [0] = 'Ténis Xadrez', [1] = 'Ténis Clássicos', [3] = 'Ténis Baixos', [4] = 'Ténis de Lona', [5] = 'Chinelos',
+                [6] = 'Sandálias', [7] = 'Ténis de Cano Alto', [12] = 'Botas de Trabalho', [14] = 'Ténis Urbanos', [15] = 'Sapatos de Atacadores',
+                [24] = 'Botas de Combate', [28] = 'Ténis com Picos', [31] = 'Ténis Desportivos', [32] = 'Ténis de Skate',
+                [42] = 'Ténis Minimalistas', [52] = 'Botas de Cabedal', [53] = 'Botas Militares', [56] = 'Mocassins', [62] = 'Botas do Deserto',
+                [75] = 'Ténis Grossos', [81] = 'Botas Curtas', [114] = 'Ténis Retro', [148] = 'Botas de Neve', [149] = 'Ténis de Basquetebol' },
+            mask_1 = { [14] = 'Máscara de Hóquei', [15] = 'Máscara de Caveira', [16] = 'Máscara de Ferro', [29] = 'Máscara de Esqueleto',
+                [36] = 'Respirador', [46] = 'Máscara de Gás', [51] = 'Lenço de Cara', [52] = 'Balaclava', [57] = 'Passa-Montanhas',
+                [90] = 'Máscara de Tecido', [102] = 'Máscara Néon', [104] = 'Balaclava Estampada', [107] = 'Máscara Estampada',
+                [111] = 'Bandana de Cara', [115] = 'Lenço do Deserto', [118] = 'Lenço Enrolado', [134] = 'Máscara Integral',
+                [177] = 'Máscara de Gás Tática', [185] = 'Balaclava Aberta', [208] = 'Máscara de Demónio', [220] = 'Caveira Mexicana',
+                [230] = 'Gola Térmica' },
+            chain_1 = { [10] = 'Gravata', [18] = 'Gravata Fina', [30] = 'Cachecol de Malha', [42] = 'Fio com Pendente', [43] = 'Fio com Caveira',
+                [74] = 'Fio Fino', [88] = 'Fio Grosso', [112] = 'Lenço Shemagh', [113] = 'Fio de Corda', [119] = 'Fio com Medalhão',
+                [129] = 'Colar de Contas', [133] = 'Bolsas Táticas', [147] = 'Bolsas de Ombro', [151] = 'Lenço ao Pescoço', [166] = 'Cachecol',
+                [179] = 'Fio Duplo', [186] = 'Fio com Chapa' },
+            helmet_1 = { [0] = 'Protetores Auriculares', [2] = 'Gorro', [4] = 'Boné', [12] = 'Fedora', [13] = 'Chapéu de Cowboy', [14] = 'Bandana',
+                [18] = 'Capacete de Mota', [39] = 'Capacete Militar', [47] = 'Capacete de Piloto', [55] = 'Boné de Aba Reta',
+                [59] = 'Capacete de Soldado', [60] = 'Bandana Militar', [104] = 'Chapéu de Pescador', [107] = 'Boné Militar',
+                [112] = 'Capacete de Combate', [116] = 'Capacete com Visão Noturna', [118] = 'Capacete com Visão Noturna Quádrupla',
+                [120] = 'Gorro Justo', [124] = 'Capacete Tático', [166] = 'Boné Clássico', [205] = 'Capacete Tático com Rádio', [217] = 'Gorro de Malha' },
+            glasses_1 = { [2] = 'Óculos de Sol', [5] = 'Óculos sem Aros', [8] = 'Óculos Desportivos', [12] = 'Óculos Aviador', [13] = 'Óculos Redondos',
+                [16] = 'Óculos de Sol Retangulares', [19] = 'Óculos de Massa', [25] = 'Óculos de Esqui', [40] = 'Óculos de Proteção',
+                [52] = 'Óculos de Neve', [58] = 'Óculos de Tiro' },
+        },
+        f = {
+            torso_1 = { [1] = 'Casaco de Ganga Aberto', [6] = 'Blazer de Lapelas', [24] = 'Blazer Abotoado', [35] = 'Casaco Curto',
+                [45] = 'Camisola Justa', [65] = 'Casaco com Gola de Pelo', [74] = 'Top Curto', [97] = 'Casaco Matelassê', [125] = 'T-shirt Larga',
+                [169] = 'T-shirt Curta', [248] = 'Casaco com Pelo', [266] = 'Sweat Estampada', [458] = 'Casaco de Bolsos' },
+            pants_1 = { [4] = 'Calças Arregaçadas', [124] = 'Calças de Trabalho' },
+            shoes_1 = { [0] = 'Sabrinas', [2] = 'Botas de Pelo', [9] = 'Botas Altas', [10] = 'Ténis de Plataforma', [11] = 'Ténis Altos',
+                [13] = 'Sapatos Rasos', [77] = 'Botas de Salto', [78] = 'Ténis Leves' },
+            chain_1 = { [9] = 'Lenço Shemagh Largo', [12] = 'Colar de Pérolas' },
+            helmet_1 = { [6] = 'Boina de Pala', [14] = 'Boina', [149] = 'Capacete com Auscultadores' },
+            glasses_1 = { [9] = 'Óculos Finos' },
+        },
+    }
+    for sex, slots in pairs(N) do
+        for key, names in pairs(slots) do
+            for n, name in pairs(names) do
+                local id = ('cloth:%s:%s:%d'):format(sex, key, n)
+                Config.Clothing.Names[id] = Config.Clothing.Names[id] or name
+            end
+        end
+    end
+end
+
 Config.Settings = {
-    Defaults = { hitmarker = true, killSound = true, killSoundId = 'perfect', language = 'pt', weather = 'EXTRASUNNY', hour = 12, friendRequests = true }, -- language: shared/lang.lua
+    Defaults = { killSound = true, killSoundId = 'perfect', language = 'pt', weather = 'EXTRASUNNY', hour = 12, friendRequests = true, boostFps = false, radioVolume = 60, radioClicks = true, keys = {} }, -- radio*: pma-voice -- keys: Config.Keys (servidor completa e valida) -- language: shared/lang.lua
     -- Clima que cada jogador vê nas partidas (só no seu ecrã: SetOverrideWeather). id = tipo de clima do GTA.
     Weathers = {
         { id = 'EXTRASUNNY', label = 'Sol' },
@@ -245,8 +463,9 @@ Config.Settings = {
         { id = 22, label = 'Noite' },
         { id = 2,  label = 'Madrugada' },
     },
+    -- Sons de kill: são itens ('sound:<id>' no inventário), obtidos no passe. free = todos têm (o som por defeito).
     KillSounds = {
-        { id = 'perfect', label = 'Perfeito', name = 'CHECKPOINT_PERFECT', set = 'HUD_MINI_GAME_SOUNDSET' },
+        { id = 'perfect', label = 'Perfeito', name = 'CHECKPOINT_PERFECT', set = 'HUD_MINI_GAME_SOUNDSET', free = true },
         { id = 'beep',    label = 'Bip',      name = 'Beep_Red',           set = 'DLC_HEIST_HACKING_SNAKE_SOUNDS' },
         { id = 'success', label = 'Sucesso',  name = 'Hack_Success',       set = 'DLC_HEIST_BIOLAB_PREP_HACKING_SOUNDS' },
         { id = 'bell',    label = 'Sino',     name = 'TIMER_STOP',         set = 'HUD_MINI_GAME_SOUNDSET' },
@@ -256,50 +475,96 @@ Config.Settings = {
 
 -- Desafios: todos têm os mesmos (sorteados por dia/semana, UTC; a semana começa à segunda). Contam no fim de cada
 -- partida terminada (quem abandona não conta). stat: kills, headshots, assists, matches, wins, mvps,
--- kills_pistol, kills_primary, kills_melee (categoria da arma em shared/weapons.lua). Recompensa: Coins + XP do passe.
--- crate = true: além das Coins e XP, dá uma caixa de roupa (peça aleatória por obter).
+-- kills_pistol, kills_primary, kills_melee (categoria da arma em shared/weapons.lua). Recompensa: XP do passe.
+-- crate = true: além do XP, dá uma caixa (a primeira de Store.Crates, server/admin.lua: a Amberforge).
+-- PremiumDaily/PremiumWeekly: desafios extra (do mesmo sorteio) que só quem tem o passe premium pode resgatar.
+-- Teclas de jogo, mudadas pelo jogador nas Definições (o FiveM não deixa um script mudar as do menu do GTA, por isso
+-- o pvp lê as teclas ele próprio). Options: tecla → controlo do GTA (grupo 0) que essa tecla carrega por defeito.
+-- De fora: movimento (WASD, Espaço, Shift), R (recarregar), T (chat), N (voz), F8 (consola), Esc/Enter.
+-- Comprar Coins (janela que abre ao carregar nas Coins no topo do lobby). Cada botão abre o link na Tebex,
+-- onde o pagamento é feito; as Coins só entram pelo comando da Tebex no servidor, nunca pela NUI.
+-- url: link do pacote na tua loja Tebex. bonus: Coins extra (só para mostrar). tag: etiqueta opcional.
+Config.CoinPackages = {
+    { id = 'c500',   coins = 500,   bonus = 0,    price = '4,99 €',  url = 'https://a-tua-loja.tebex.io/package/0000001' },
+    { id = 'c1100',  coins = 1000,  bonus = 100,  price = '9,99 €',  url = 'https://a-tua-loja.tebex.io/package/0000002' },
+    { id = 'c2400',  coins = 2000,  bonus = 400,  price = '19,99 €', url = 'https://a-tua-loja.tebex.io/package/0000003', tag = 'Popular' },
+    { id = 'c6500',  coins = 5000,  bonus = 1500, price = '49,99 €', url = 'https://a-tua-loja.tebex.io/package/0000004' },
+    { id = 'c14000', coins = 10000, bonus = 4000, price = '99,99 €', url = 'https://a-tua-loja.tebex.io/package/0000005', tag = 'Melhor valor' },
+}
+
+Config.Keys = {
+    Options = {
+        ['1'] = 157, ['2'] = 158, ['3'] = 160, ['4'] = 164, ['5'] = 165, ['6'] = 159, ['7'] = 161, ['8'] = 162, ['9'] = 163,
+        B = 29, G = 47, H = 74, K = 311, L = 182, Y = 246, U = 303, X = 73, Z = 20, M = 244, Q = 44, E = 38, C = 26, F = 23,
+        TAB = 37, CAPS = 137, LEFTALT = 19, LEFTCTRL = 36,
+        F1 = 288, F2 = 289, F3 = 170, F5 = 166, F6 = 167, F7 = 168, F9 = 56, F10 = 57,
+    },
+    Binds = {
+        { id = 'buy', label = 'Menu de compra', default = 'B' },
+        { id = 'primary', label = 'Arma principal', default = '1' },
+        { id = 'pistol', label = 'Arma secundária', default = '2' },
+        { id = 'knife', label = 'Faca', default = '3' },
+        { id = 'adrenaline', label = 'Adrenalina', default = '4' },
+        { id = 'vest', label = 'Colete', default = '5' },
+        { id = 'medkit', label = 'Medkit', default = '6' },
+        { id = 'scoreboard', label = 'Tabela da partida', default = 'TAB', hold = true },
+        { id = 'radio', label = 'Falar na rádio', default = 'LEFTALT', hold = true },
+        { id = 'crouch', label = 'Agachar', default = 'LEFTCTRL' },
+    },
+}
+
 Config.Challenges = {
     Daily = 3,
     Weekly = 3,
+    PremiumDaily = 2,
+    PremiumWeekly = 2,
     Pool = {
         daily = {
-            { id = 'd_kills',   label = 'Faz 15 kills',                 stat = 'kills',        goal = 15, coins = 50, xp = 250 },
-            { id = 'd_hs',      label = 'Faz 5 headshots',              stat = 'headshots',    goal = 5,  coins = 50, xp = 250 },
-            { id = 'd_matches', label = 'Joga 2 partidas',              stat = 'matches',      goal = 2,  coins = 40, xp = 200 },
-            { id = 'd_win',     label = 'Ganha 1 partida',              stat = 'wins',         goal = 1,  coins = 60, xp = 300 },
-            { id = 'd_assists', label = 'Faz 6 assistências',           stat = 'assists',      goal = 6,  coins = 40, xp = 200 },
-            { id = 'd_pistol',  label = 'Faz 5 kills com pistolas',     stat = 'kills_pistol', goal = 5,  coins = 50, xp = 250 },
+            { id = 'd_kills',   label = 'Faz 15 kills',                 stat = 'kills',        goal = 15, xp = 250 },
+            { id = 'd_hs',      label = 'Faz 5 headshots',              stat = 'headshots',    goal = 5,  xp = 250 },
+            { id = 'd_matches', label = 'Joga 2 partidas',              stat = 'matches',      goal = 2,  xp = 200 },
+            { id = 'd_win',     label = 'Ganha 1 partida',              stat = 'wins',         goal = 1,  xp = 300 },
+            { id = 'd_assists', label = 'Faz 6 assistências',           stat = 'assists',      goal = 6,  xp = 200 },
+            { id = 'd_pistol',  label = 'Faz 5 kills com pistolas',     stat = 'kills_pistol', goal = 5,  xp = 250 },
         },
         weekly = {
-            { id = 'w_kills',   label = 'Faz 120 kills',                       stat = 'kills',         goal = 120, coins = 200, xp = 1000, crate = true },
-            { id = 'w_hs',      label = 'Faz 40 headshots',                    stat = 'headshots',     goal = 40,  coins = 200, xp = 1000, crate = true },
-            { id = 'w_wins',    label = 'Ganha 8 partidas',                    stat = 'wins',          goal = 8,   coins = 250, xp = 1200, crate = true },
-            { id = 'w_mvp',     label = 'Sê MVP 3 vezes',                      stat = 'mvps',          goal = 3,   coins = 250, xp = 1200, crate = true },
-            { id = 'w_primary', label = 'Faz 80 kills com armas principais',   stat = 'kills_primary', goal = 80,  coins = 200, xp = 1000, crate = true },
-            { id = 'w_matches', label = 'Joga 15 partidas',                    stat = 'matches',       goal = 15,  coins = 150, xp = 800, crate = true },
+            { id = 'w_kills',   label = 'Faz 120 kills',                       stat = 'kills',         goal = 120, xp = 1000, crate = true },
+            { id = 'w_hs',      label = 'Faz 40 headshots',                    stat = 'headshots',     goal = 40,  xp = 1000, crate = true },
+            { id = 'w_wins',    label = 'Ganha 8 partidas',                    stat = 'wins',          goal = 8,   xp = 1200, crate = true },
+            { id = 'w_mvp',     label = 'Sê MVP 3 vezes',                      stat = 'mvps',          goal = 3,   xp = 1200, crate = true },
+            { id = 'w_primary', label = 'Faz 80 kills com armas principais',   stat = 'kills_primary', goal = 80,  xp = 1000, crate = true },
+            { id = 'w_matches', label = 'Joga 15 partidas',                    stat = 'matches',       goal = 15,  xp = 800, crate = true },
         },
     },
 }
 
 -- Passe de batalha (um por temporada). Nível = XP // XpPerLevel. Cada nível tem recompensa grátis e premium
--- (coins = Coins; item = skin da loja, id de shared/shop.lua; crate = caixa de roupa: uma peça aleatória por obter).
+-- (coins = Coins; item = skin da loja, id de shared/shop.lua; crate = caixa: a primeira de Store.Crates, a Amberforge).
 -- O premium compra-se com Coins.
 Config.BattlePass = {
     XpPerLevel = 1000,
     MatchXp = 100,  -- por partida terminada
     WinXp = 150,    -- extra por vitória
-    PremiumPrice = 1500,
+    PremiumPrice = 1200, -- ≈ 10 €
+    PremiumWeaponXp = 1.5, -- com o premium, as armas ganham XP x1.5
     Levels = {},
 }
 do
-    -- Skins premium (pacote Winter Gala, exclusivo do passe: nunca aparece na loja) nos níveis 5/15/20; nos restantes, Coins.
+    -- Skins premium (pacote Winter Gala, exclusivo do passe: nunca aparece na loja) nos níveis 5/15/20.
+    -- Premium: caixas nos níveis 3/7/11/13/18 (alternadas) e 120 Coins nos outros 10 níveis = 1200 Coins no total (o preço do passe).
+    local crates = { [3] = 'amberforge', [7] = 'candyrush', [11] = 'amberforge', [13] = 'candyrush', [18] = 'amberforge' }
     local skins = { [5] = 'skin:pistol:gala', [15] = 'skin:combatpdw:gala', [20] = 'skin:advancedrifle:gala' }
+    -- Sons de kill (Config.Settings.KillSounds): grátis nos níveis 6 e 12, premium nos 9 e 17.
+    local sounds = { free = { [6] = 'sound:beep', [12] = 'sound:bell' }, premium = { [9] = 'sound:success', [17] = 'sound:mission' } }
     for level = 1, 20 do
         Config.BattlePass.Levels[level] = {
-            free = level % 5 == 3 and { crate = true } or { coins = level % 5 == 0 and 150 or 50 }, -- caixas nos níveis 3, 8, 13, 18
-            premium = skins[level] and { item = skins[level] } or { coins = 100 },
+            free = sounds.free[level] and { item = sounds.free[level] } or level % 5 == 3 and { crate = true } or { coins = level % 5 == 0 and 150 or 50 }, -- caixas nos níveis 3, 8, 13, 18
+            premium = sounds.premium[level] and { item = sounds.premium[level] } or skins[level] and { item = skins[level] } or crates[level] and { crate = crates[level] } or { coins = 120 },
         }
     end
+    local premiumCoins = 0
+    for _, l in ipairs(Config.BattlePass.Levels) do premiumCoins = premiumCoins + (l.premium.coins or 0) end
+    assert(premiumCoins <= 1200, 'BattlePass: o premium dá mais de 1200 Coins')
 end
 
 -- Reports de jogadores e alertas anti-batota: enviados para um webhook do Discord.
@@ -351,12 +616,14 @@ Config.Lobby = {
     FocusTransition = 700,
 
     -- Editor de personagem: câmaras (mesmo formato de Camera; o "camera" de cada secção do Vestuário
-    -- escolhe a inicial). No editor o PED fica de pé, sem animação.
+    -- escolhe a inicial; um campo com "camera" usa a sua). No editor o PED fica de pé, sem animação.
+    -- lookX: metros para o lado do ponto para onde a câmara olha (negativo = lado esquerdo do PED).
     EditCameras = {
         { id = 'body', label = 'Corpo', offset = vec3(0.0, 3.7, 1.0), lookAt = 0.95, fov = 40.0 },
         { id = 'face', label = 'Cara', offset = vec3(0.0, 0.95, 1.68), lookAt = 1.65, fov = 30.0 },
         { id = 'torso', label = 'Tronco', offset = vec3(0.0, 1.65, 1.35), lookAt = 1.25, fov = 36.0 },
         { id = 'legs', label = 'Pernas', offset = vec3(0.0, 1.9, 0.75), lookAt = 0.6, fov = 36.0 },
+        { id = 'wrist', label = 'Pulso', offset = vec3(-0.45, 0.9, 0.95), lookAt = 0.85, lookX = -0.25, fov = 30.0 },
         { id = 'feet', label = 'Pés', offset = vec3(0.0, 1.4, 0.35), lookAt = 0.12, fov = 36.0 },
     },
     EditTransition = 450,
@@ -437,7 +704,9 @@ Config.Text = {
     PlayerBlockedDone = '%s foi bloqueado.',
     PlayerUnblocked = '%s foi desbloqueado.',
     BlockFailed = 'Não foi possível bloquear. Tenta outra vez.',
-    ChallengeDone = 'Desafio concluído: %s (+%d Coins)',
+    ChallengeDone = 'Recompensa resgatada: %s (+%d XP)',
+    ChallengeReady = 'Desafio concluído: %s. Resgata a recompensa no lobby.',
+    ChallengeNotReady = 'Este desafio ainda não está concluído ou já foi resgatado.',
     PassLocked = 'Ainda não chegaste a este nível do passe.',
     PassNeedPremium = 'Esta recompensa é do passe premium.',
     PassClaimed = 'Já recebeste esta recompensa.',
@@ -462,7 +731,23 @@ Config.Text = {
     WeaponLevelUp = '%s subiu para o nível %d.',
     AttachmentLocked = 'Desbloqueia no nível %d da arma.',
     SkinsReceived = 'Recebeste %d skin(s) de armas.',
-    CrateReceived = 'Caixa de roupa: recebeste %s (%s).',
+    CrateReceived = 'Caixa aberta: recebeste %s (%s).',
+    PackOwned = 'Já tens todas as peças deste pacote.',
+    StoreSaved = 'Loja atualizada.',
+    BoxReceived = 'Recebeste uma caixa: %s. Abre-a no Inventário.',
+    BoxesReceived = 'Recebeste %d caixas: %s. Abre-as no Inventário.',
+    CrateUnknown = 'Essa caixa não existe.',
+    GiveBoxUsage = 'Usa: /darcaixa <id único do jogador> <%s> [quantidade 1-100]',
+    GiveBoxCount = 'A quantidade tem de ser de 1 a 100.',
+    GiveBoxDone = 'Deste %d× %s a %s.',
+    DropUsage = 'Usa: /pvpdrop <id único do jogador> [1-2]',
+    DropDone = 'Drop de teste dado a %s: %s.',
+    ClothNotToday = 'Esta peça não está na tua loja de hoje.',
+    BoxNone = 'Não tens nenhuma caixa destas.',
+    StoreInvalid = 'Dados inválidos: verifica o id (letras, números, _ ou -), o nome, o preço, a data e as peças.',
+    StoreLastBundle = 'Tem de ficar pelo menos um pacote de skins.',
+    StoreSaveFailed = 'Não foi possível gravar data/shop.json.',
+    CrateEmpty = 'Já tens tudo o que esta caixa pode dar.',
     ClothingNotOwned = 'Tens vestida uma peça que ainda não tens. Compra-a ou troca-a antes de guardar.',
     WeaponLevelSet = 'As tuas armas foram colocadas no nível %d.',
     EditUnavailable = 'Só podes editar o personagem quando estás disponível no lobby.',

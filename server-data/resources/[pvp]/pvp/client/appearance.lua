@@ -41,6 +41,10 @@ end
 function Appearance.Apply(ped, skin)
     SetPedDefaultComponentVariation(ped)
     if type(skin) ~= 'table' then return end
+    -- Braços e t-shirt certos do casaco (também em skins gravadas antes do ajuste). Cópia: não mexe na tabela de quem chamou.
+    local copy = {}
+    for k, v in pairs(skin) do copy[k] = v end
+    skin = Clothing.Normalize(copy)
 
     local function n(key) return math.floor(tonumber(skin[key]) or 0) end
 

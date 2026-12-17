@@ -240,7 +240,7 @@ end)
 -- Chat de voz do grupo (pma-voice, canal de chamada: fala-se com a tecla normal de voz).
 register('voice', function(src, data, _, party)
     if not voiceReady() then return fail(T.VoiceUnavailable) end
-    if not Utils.Throttle(src, 'party:voice', 500) then return fail(T.TooFast) end
+    if not Utils.Throttle(src, 'party:voice', 150) then return fail(T.TooFast) end
     voice[src] = data.on == true or nil
     syncVoice(src)
     Party.Push(party)

@@ -38,7 +38,7 @@ export function InviteModal({ onClose, run }: Props) {
       <div className="modal" onMouseDown={e => e.stopPropagation()}>
         <div className="panel-head">
           <h3>{t('Convidar amigos')}</h3>
-          <button className="icon-btn" onClick={onClose}><CloseIcon /></button>
+          <button className="icon-btn" title={t('Fechar')} onClick={onClose}><CloseIcon /></button>
         </div>
 
         <div className="invite-search">

@@ -4,12 +4,14 @@ Shop = { List = {}, ById = {} }
 
 -- Skins de armas: preço pela raridade. Uma skin equipada por arma.
 local RARITY = {
-    Common    = { label = 'Comum',    color = '#b9bec7', price = 1000 },
-    Uncommon  = { label = 'Incomum',  color = '#58d878', price = 2000 },
-    Rare      = { label = 'Rara',     color = '#5b9dff', price = 3500 },
-    Epic      = { label = 'Épica',    color = '#bd7bff', price = 5000 },
-    Legendary = { label = 'Lendária', color = '#ffb938', price = 8000 },
+    -- Preços em Coins (120 Coins ≈ 1 €, média dos pacotes de Coins): Comum 2,5 € · Rara 5 € · Épica 7,5 € · Lendária 10 €
+    Common    = { label = 'Comum',    color = '#b9bec7', price = 300 },
+    Uncommon  = { label = 'Incomum',  color = '#58d878', price = 450 },
+    Rare      = { label = 'Rara',     color = '#5b9dff', price = 600 },
+    Epic      = { label = 'Épica',    color = '#bd7bff', price = 900 },
+    Legendary = { label = 'Lendária', color = '#ffb938', price = 1200 },
 }
+Shop.Rarity = RARITY -- os admins podem mudar a raridade de uma skin (server/store.lua)
 Shop.SkinData = {} -- [model] = dados da skin (fx, sp, kind) para o client desenhar
 for _, weapon in ipairs(Weapons.List) do
     for _, gun in ipairs(SkinGuns) do
@@ -23,6 +25,7 @@ for _, weapon in ipairs(Weapons.List) do
                     weapon = weapon.id,
                     weaponLabel = weapon.label,
                     label = theme.label,
+                    rarityId = theme.rarity,
                     rarity = rarity.label,
                     color = rarity.color,
                     price = rarity.price,
@@ -54,7 +57,7 @@ Shop.Bundles = {
 Shop.PassOnly = {}
 for _, level in pairs(Config.BattlePass.Levels) do
     for _, reward in pairs({ level.free, level.premium }) do
-        if reward.item then
+        if reward.item and not reward.item:find('^sound:') then -- sons de kill: verificados em server/progression.lua
             assert(Shop.ById[reward.item], ('Shop: passe tem item inexistente %s'):format(reward.item))
             Shop.PassOnly[reward.item] = true
         end
@@ -67,7 +70,7 @@ for _, bundle in ipairs(Shop.Bundles) do
     end
 end
 assert(Shop.PassOnly['skin:advancedrifle:gala'] and not Shop.PassOnly['skin:pistol:sunken'])
-assert(Shop.ById['skin:pistol:gala'].price == 8000 and Shop.ById['skin:pistol:gala'].model == 'w_vg_pistol_gala' and Shop.SkinData.w_vg_pistol_gala)
+assert(Shop.ById['skin:pistol:gala'].price == Shop.Rarity.Legendary.price and Shop.ById['skin:pistol:gala'].model == 'w_vg_pistol_gala' and Shop.SkinData.w_vg_pistol_gala)
 do local n = 0 for _, i in ipairs(Shop.List) do if i.category == 'weapon_skin' then n = n + 1 end end assert(n == 50 and #Shop.List == 50, 'Shop: esperadas 50 skins') end
 for _, item in ipairs(Shop.List) do
     assert(item.price > 0 and math.type(item.price) == 'integer', ('Shop: preço inválido em %s'):format(item.id))

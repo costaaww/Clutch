@@ -41,7 +41,7 @@ end)
 lib.callback.register('pvp:wardrobe:equip', function(src, data)
     local p = PVP.Players[src]
     if not p then return { ok = false, error = T.NotLoaded } end
-    if not Utils.Throttle(src, 'wardrobe:equip', 300) then return { ok = false, error = T.TooFast } end
+    if not Utils.Throttle(src, 'wardrobe:equip', 100) then return { ok = false, error = T.TooFast } end
     if type(data) ~= 'table' or not WEAPON_IDS[data.weapon] then return { ok = false, error = T.ItemNotFound } end
 
     local itemId = data.item
@@ -77,7 +77,7 @@ lib.callback.register('pvp:wardrobe:saveSkin', function(src, changes)
     if p.status ~= PVP.Status.Available then return { ok = false, error = T.EditUnavailable } end
     if not Utils.Throttle(src, 'wardrobe:saveSkin', 2000) then return { ok = false, error = T.TooFast } end
 
-    local skin = PVP.MergeSkin(p.skin, changes)
+    local skin = Clothing.Normalize(PVP.MergeSkin(p.skin, changes))
     if #Clothing.Unowned(skin, p.inventory) > 0 then return { ok = false, error = T.ClothingNotOwned } end
     local done = promise.new()
     exports.esx_skin:SaveSkin(src, skin, function(success, reason) done:resolve({ success, reason }) end)

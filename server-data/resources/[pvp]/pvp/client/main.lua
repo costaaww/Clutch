@@ -33,12 +33,13 @@ function PVP.OpenLobby()
 
     PVP.ready = true
     PVP.profile, PVP.party, PVP.match, PVP.settings = data.profile, data.party, data.match, data.settings
+    PVP.ApplyBoostFps(PVP.Setting('boostFps'))
+    PVP.ApplyRadio()
     PVP.equipped = data.equipped or {}
     PVP.SendUI('lobby:open', {
         settings = data.settings,
         weapons = Weapons.List,
         wardrobe = Config.Wardrobe,
-        killSounds = PVP.KillSoundList(),
         weathers = Config.Settings.Weathers,
         hours = Config.Settings.Hours,
         selfId = GetPlayerServerId(PlayerId()),
@@ -52,6 +53,10 @@ function PVP.OpenLobby()
         reportReasons = Config.Reports.Reasons,
         lang = { en = Lang.en }, -- dicionários para a NUI traduzir labels dos configs
         admin = data.admin, -- só mostra a aba; o servidor verifica cada ação
+        staff = data.staff,
+        coinPackages = Config.CoinPackages,
+        keyBinds = Config.Keys.Binds, -- ações com tecla (a tecla de cada uma vem em settings.keys)
+        keyOptions = Config.Keys.Options,
     })
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(true) -- o jogo continua a receber o teclado: Alt+Enter funciona no lobby
@@ -82,8 +87,7 @@ end)
 
 RegisterNetEvent('pvp:notify', function(kind, text)
     text = PVP.T(text)
-    PVP.SendUI('notify', { type = kind, text = text })
-    if not Lobby.open then lib.notify({ description = text, type = kind == 'error' and 'error' or 'inform' }) end
+    PVP.SendUI('notify', { type = kind, text = text }) -- notificação própria (NUI), no lobby e em jogo
 end)
 
 RegisterNUICallback('ui:ready', function(_, cb)

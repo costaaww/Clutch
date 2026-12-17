@@ -40,7 +40,8 @@ end
 local function createCam(def, pos)
     local camPos = GetOffsetFromCoordAndHeadingInWorldCoords(pos.x, pos.y, pos.z, cfg.Origin.w, def.offset.x, def.offset.y, def.offset.z)
     local cam = CreateCamWithParams('DEFAULT_SCRIPTED_CAMERA', camPos.x, camPos.y, camPos.z, 0.0, 0.0, 0.0, def.fov, false, 2)
-    PointCamAtCoord(cam, pos.x, pos.y, pos.z + def.lookAt)
+    local look = GetOffsetFromCoordAndHeadingInWorldCoords(pos.x, pos.y, pos.z, cfg.Origin.w, def.lookX or 0.0, 0.0, def.lookAt)
+    PointCamAtCoord(cam, look.x, look.y, look.z)
     return cam
 end
 

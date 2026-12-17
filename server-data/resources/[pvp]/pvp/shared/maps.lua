@@ -1,8 +1,10 @@
 -- Mapas disponíveis. Adicionar um mapa = adicionar uma entrada aqui.
--- Imagem opcional: web/public/maps/<id>.jpg (sem imagem, a NUI usa a cor do mapa).
+-- Imagem opcional: maps/<id>.webp, tirada em jogo com /pvpmapa <id> (sem imagem, a NUI usa a cor do mapa).
 --   center/radius = zona jogável (fora dela o jogador perde vida).
 --   spawns        = ponto de cada equipa; a altura (z) é corrigida para o chão no client,
 --                   por isso basta um z aproximado. Ajusta as posições em jogo (/coords ou similar).
+--   vehicles      = (opcional) veículos fixos em todas as partidas do mapa, para servir de cobertura:
+--                   trancados, imóveis e indestrutíveis. { model = 'burrito', coords = vec4(x, y, z, heading) }
 Maps = {
     List = {
         {
@@ -22,18 +24,28 @@ Maps = {
             description = '',
             center = vec3(-1123.5826, 4894.3052, 219.4197), radius = 75.0,
             spawns = { attackers = vec3(-1146.6621, 4919.0078, 220.3636), defenders = vec3(-1089.1036, 4879.0215, 216.2197) },
+            vehicles = {
+                { model = 'burrito', coords = vec4(-1126.4457, 4907.5132, 218.5435, 47.5976) },
+                { model = 'tiptruck2', coords = vec4(-1137.4565, 4893.1309, 218.5160, 37.8811) },
+            },
         },
         {
-            id = 'airport', label = 'Aeroporto', color = '#5b6b80',
+            id = 'pescadores', label = 'Pescadores', color = '#2f8f8a',
             description = '',
-            center = vec3(-1200.0, -3350.0, 13.9), radius = 140.0,
-            spawns = { attackers = vec3(-1310.0, -3350.0, 13.9), defenders = vec3(-1090.0, -3350.0, 13.9) },
+            center = vec3(3893.7859, 4369.6938, 19.7351), radius = 75.0,
+            spawns = { attackers = vec3(3869.2993, 4348.2671, 6.2760), defenders = vec3(3929.6003, 4391.0195, 16.6911) },
         },
         {
-            id = 'quarry', label = 'Pedreira', color = '#8a7356',
+            id = 'mirror_park', label = 'Mirror Park', color = '#7a5cc2',
             description = '',
-            center = vec3(2950.0, 2800.0, 41.0), radius = 130.0,
-            spawns = { attackers = vec3(2850.0, 2800.0, 41.0), defenders = vec3(3050.0, 2800.0, 41.0) },
+            center = vec3(1329.5200, -561.7224, 73.1615), radius = 95.0,
+            spawns = { attackers = vec3(1280.0021, -508.6007, 69.0927), defenders = vec3(1360.0181, -602.8637, 74.3379) },
+        },
+        {
+            id = 'fuente_blanca', label = 'La Fuente Blanca', color = '#b8475a',
+            description = '',
+            center = vec3(1428.0203, 1154.5625, 114.3696), radius = 75.0,
+            spawns = { attackers = vec3(1380.3250, 1147.4604, 114.3259), defenders = vec3(1481.3741, 1154.2369, 114.2993) },
         },
     },
     ById = {},
@@ -42,6 +54,11 @@ Maps = {
 for _, map in ipairs(Maps.List) do
     assert(map.center and map.radius and map.spawns.attackers and map.spawns.defenders, ('Maps: %s sem zona ou spawns'):format(map.id))
     Maps.ById[map.id] = map
+    map.vehicles = map.vehicles or {}
+    for i, v in ipairs(map.vehicles) do
+        assert(type(v.model) == 'string' and v.model ~= '' and type(v.coords) == 'vector4',
+            ('Maps: %s, veículo %d precisa de model (texto) e coords (vec4)'):format(map.id, i))
+    end
 end
 
 -- Cada modo tem a sua lista de mapas (Config.Modes[].maps).

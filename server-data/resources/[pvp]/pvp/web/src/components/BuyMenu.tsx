@@ -2,6 +2,7 @@ import { t } from '../i18n'
 import { useEffect, type ReactNode } from 'react'
 import { fetchNui, isBrowser } from '../hooks/useNui'
 import { mockBuyClosed } from '../mock'
+import { keyFromCode, keyLabel, useBinds } from '../binds'
 import type { Economy, GameItem, Result, WeaponCategory } from '../types'
 
 interface Props {
@@ -38,13 +39,14 @@ const onSell = (sell: () => void) => (e: React.MouseEvent) => { e.preventDefault
 
 /** Menu de compra (tecla B na fase de compra). Uma arma principal e uma pistola; clique direito vende. O servidor valida tudo. */
 export function BuyMenu({ economy, items, run }: Props) {
+  const buyKey = useBinds().find(b => b.id === 'buy')?.key ?? 'B' // a tecla do menu também o fecha
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key.toLowerCase() === 'b') close()
+      if (e.key === 'Escape' || keyFromCode(e.code) === buyKey) close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [buyKey])
 
   return (
     <div className="buy-menu" onMouseDown={e => { if (e.target === e.currentTarget) close() }}>
@@ -55,7 +57,7 @@ export function BuyMenu({ economy, items, run }: Props) {
             <b className="buy-money mono">${economy.money}</b>
             <span className="buy-min mono">{t('Mín. próxima ronda: {0}', `$${economy.nextMin}`)}</span>
           </div>
-          <span className="muted small">{t('Clique direito para vender o que compraste nesta ronda')} · {t('B ou Esc para fechar')}</span>
+          <span className="muted small">{t('Clique direito para vender o que compraste nesta ronda')} · {t('{0} ou Esc para fechar', keyLabel(buyKey))}</span>
         </div>
         {GROUPS.map(group => (
           <section key={group.category}>

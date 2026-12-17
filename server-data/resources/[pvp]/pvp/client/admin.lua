@@ -1,5 +1,5 @@
 -- Aba Admin (client): só reencaminha para o servidor, que verifica a permissão em cada ação.
-for _, name in ipairs({ 'get', 'kick', 'ban', 'unban', 'endMatch', 'spectate', 'closeReport' }) do
+for _, name in ipairs({ 'get', 'kick', 'ban', 'unban', 'endMatch', 'spectate', 'closeReport', 'store' }) do
     PVP.Forward('admin:' .. name, 'pvp:admin:' .. name)
 end
 
@@ -9,6 +9,9 @@ RegisterNUICallback('admin:leaveLobby', function(_, cb)
     cb(res)
     if res.ok then PVP.CloseLobby() end
 end)
+
+-- Passou a admin / deixou de ser (/pvpgrupo): a NUI mostra ou esconde a aba Admin.
+RegisterNetEvent('pvp:admin:changed', function(admin, staff) PVP.SendUI('lobby:admin', { admin = admin == true, staff = staff == true }) end)
 
 local watching   -- estado da partida observada (pvp:admin:spectateState)
 local target     -- server id do jogador observado

@@ -173,7 +173,7 @@ local function state(game, src)
         swapped = game.round == HALF + 1 and game.phase == 'buy', -- primeira preparação depois da troca
         overtime = game.overtime or nil,
         phase = game.phase,
-        timeLeft = math.max(0, game.deadline - os.time()),
+        timeLeft = math.max(0, game.deadline - GetGameTimer()) / 1000, -- segundos com décimas (a contagem 3, 2, 1 da NUI usa-o)
         score = game.score,
         roundWinner = game.roundWinner,
         myTeam = me.side,
@@ -252,7 +252,7 @@ end
 local function startRound(game)
     game.round = game.round + 1
     game.phase, game.roundWinner = 'buy', nil
-    game.deadline = os.time() + cfg.BuyTime
+    game.deadline = GetGameTimer() + cfg.BuyTime * 1000
 
     if game.round == HALF + 1 then
         Game.SwapSides(game)
@@ -282,7 +282,6 @@ local function startRound(game)
                 local ped = GetPlayerPed(src)
                 if ped ~= 0 then
                     RemoveAllPedWeapons(ped, true)
-                    SetPedArmour(ped, 0)
                 end
                 TriggerClientEvent('pvp:game:spawn', src, spawnPoint(game, side, index))
             end
@@ -293,11 +292,9 @@ end
 
 local function goLive(game)
     game.phase = 'live'
-    game.deadline = os.time() + cfg.RoundTime
+    game.deadline = GetGameTimer() + cfg.RoundTime * 1000
     for _, src in ipairs(active(game)) do
         giveWeapons(src, game.players[src])
-        local ped = GetPlayerPed(src)
-        if ped ~= 0 then SetPedArmour(ped, cfg.SpawnArmour) end -- colete grátis já vestido
     end
     push(game)
 end
@@ -322,7 +319,7 @@ local function endRound(game, winner)
     for _, pl in pairs(game.players) do
         if not pl.left then addMoney(pl, pl.side == winner and E.Win or lossReward) end
     end
-    game.deadline = os.time() + cfg.RoundEndTime
+    game.deadline = GetGameTimer() + cfg.RoundEndTime * 1000
     game.winner = Game.Winner(game.score, cfg.RoundsToWin, cfg.Overtime.MaxRounds)
     push(game)
 end
@@ -353,10 +350,76 @@ local function releaseSpectator(src, game)
     TriggerClientEvent('pvp:admin:spectateEnd', src)
 end
 
+-- Rádio de equipa (pma-voice): o servidor põe cada jogador no canal da sua equipa e só ele lá entra (o pma-voice deixa
+-- o client pedir qualquer canal, por isso cada canal tem um addChannelCheck). 1v1: a equipa é um jogador, fica sozinho.
+local function voiceReady() return GetResourceState('pma-voice') == 'started' end
+
+function Game.RadioChannel(matchId, teamIndex) return cfg.RadioChannelBase + matchId * 2 + teamIndex end
+
+local function startRadio(game)
+    if not voiceReady() then return end
+    for i, side in ipairs(SIDES) do
+        local channel = Game.RadioChannel(game.match.id, i)
+        exports['pma-voice']:addChannelCheck(channel, function(src)
+            local g = playerGame[src]
+            return g ~= nil and g.players[src].radio == channel
+        end)
+        for _, src in ipairs(game.match.teams[side]) do
+            local pl = game.players[src]
+            pl.radio = channel -- fixo na partida: a troca de lados ao intervalo muda os dois lados juntos
+            if not pl.left then exports['pma-voice']:setPlayerRadio(src, channel) end
+        end
+    end
+end
+
+local function stopRadio(game)
+    if not voiceReady() then return end
+    for src, pl in pairs(game.players) do
+        if not pl.left then exports['pma-voice']:setPlayerRadio(src, 0) end
+    end
+    for i in ipairs(SIDES) do exports['pma-voice']:removeChannelCheck(Game.RadioChannel(game.match.id, i)) end
+end
+
+-- ---------------------------------------------------------------- veículos fixos do mapa (Maps[].vehicles)
+-- Criados pelo servidor no bucket da partida, trancados e congelados. A statebag pvp:fixedVehicle faz cada client
+-- que os vê torná-los indestrutíveis (client/game.lua); o dano a eles também é cancelado no weaponDamageEvent.
+
+local function removeFixedVehicles(game)
+    for _, veh in ipairs(game.vehicles or {}) do
+        if DoesEntityExist(veh) then DeleteEntity(veh) end
+    end
+    game.vehicles = {}
+end
+
+local function spawnFixedVehicles(game)
+    game.vehicles = {}
+    for _, v in ipairs(game.map.vehicles or {}) do
+        local c = v.coords
+        local veh = CreateVehicleServerSetter(joaat(v.model), 'automobile', c.x, c.y, c.z, c.w)
+        if veh and veh ~= 0 then
+            game.vehicles[#game.vehicles + 1] = veh
+            SetEntityRoutingBucket(veh, game.bucket)
+            SetEntityOrphanMode(veh, 2) -- não é apagado se o dono sair; só no fim da partida
+            FreezeEntityPosition(veh, true)
+            SetVehicleDoorsLocked(veh, 2)
+            Entity(veh).state:set('pvp:fixedVehicle', true, true)
+        else
+            print(('[pvp] mapa %s: não consegui criar o veículo %s'):format(game.map.id, v.model))
+        end
+    end
+end
+
+AddEventHandler('onResourceStop', function(resource)
+    if resource ~= GetCurrentResourceName() then return end
+    for _, game in pairs(games) do removeFixedVehicles(game) end
+end)
+
 local function finishGame(game)
     if game.phase == 'over' then return end
     game.phase = 'over'
     games[game.match.id] = nil
+    pcall(removeFixedVehicles, game) -- nunca interrompe o fim da partida
+    stopRadio(game)
     for src in pairs(game.spectators) do releaseSpectator(src, game) end
 
     local match, winner = game.match, game.winner
@@ -419,9 +482,13 @@ local function finishGame(game)
         teams[side] = list
     end
 
+    -- Drops (Config.Clothing.Drops): só quem acabou a partida e só em partidas com a duração mínima.
+    local long = os.time() - (game.startedAt or os.time()) >= (Config.Clothing.Drops.MinMatchSeconds or 0)
     for _, src in ipairs(active(game)) do
         local pl = game.players[src]
+        local drops = long and not pl.left and Store.GiveDrops(src, Store.DropCount(math.random), 'partida') or {}
         TriggerClientEvent('pvp:game:result', src, {
+            drops = #drops > 0 and drops or nil,
             won = pl.won,
             winner = winner,
             myTeam = pl.side,
@@ -467,16 +534,19 @@ function Game.Start(match)
         end
     end
 
+    game.startedAt = os.time()
     game.dbId = DB.CreateMatch(match)
     games[match.id] = game
 
     SetRoutingBucketPopulationEnabled(game.bucket, false)
     SetRoutingBucketEntityLockdownMode(game.bucket, 'relaxed') -- clients não criam entidades por script (veículos, objetos)
+    spawnFixedVehicles(game)
     for _, src in ipairs(active(game)) do
         SetPlayerRoutingBucket(src, game.bucket)
         TriggerClientEvent('pvp:game:start', src, { center = map.center, radius = map.radius, map = map.label })
     end
 
+    startRadio(game)
     startRound(game)
 end
 
@@ -511,6 +581,8 @@ function Game.Cancel(matchId)
     if not game or game.phase == 'over' then return false end
     game.phase = 'over'
     games[matchId] = nil
+    pcall(removeFixedVehicles, game) -- nunca interrompe o fim da partida
+    stopRadio(game)
     DB.CancelMatch(game.dbId)
     for src, pl in pairs(game.players) do
         playerGame[src] = nil
@@ -711,6 +783,12 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
             CancelEvent()
             return flag(game, sender, pl, ('acerto a %.0fm'):format(distance))
         end
+        -- Veículos fixos do mapa (cobertura): nunca levam dano.
+        if Entity(victim).state['pvp:fixedVehicle'] then return CancelEvent() end
+        -- Sem fogo amigo: um tiro num colega de equipa é cancelado (faca incluída) e não conta para nada.
+        if IsPedAPlayer(victim) and Game.IsTeammate(pl, game.players[NetworkGetEntityOwner(victim)]) then
+            return CancelEvent()
+        end
     end
 
     -- Cadência: acertos no último segundo (janela deslizante)
@@ -738,13 +816,79 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
         return
     end
 
-    local headshot = math.tointeger(tonumber(data.hitComponent)) == cfg.HeadComponent
-    local amount, kill = Game.Damage(def, distance, headshot)
+    local at = cfg.AntiTank or {}
+    local headshot = Game.IsHeadshot(data.hitComponent, at.NeckCountsAsHead)
+    -- Antitank: o tiro chegou como corpo mas quem disparou já confirmou que acertou na cabeça deste alvo.
+    if not headshot and at.Enabled and Game.HintMatches(pl.headHint, target, now, at.WindowMs) then
+        headshot = true
+        if at.Debug then print(('[pvp] antitank: %s → %s promovido a headshot (componente %s)'):format(pl.name, tpl.name, tostring(data.hitComponent))) end
+    end
+    pl.headHint = nil
+    local amount, kill
+    if headshot or not cfg.DamageHeadshotOnly then
+        amount, kill = Game.Damage(def, distance, headshot)
+    else
+        amount, kill = Game.NativeDamage(def, distance, data.weaponDamage), false -- corpo: dano normal do GTA
+    end
     if amount == 0 and not kill then return end
     tpl.lastHit = { by = sender, headshot = headshot, at = now } -- a kill usa este headshot, não o que o client diz
+    -- Tiro no corpo: fica guardado para a confirmação de cabeça que ainda pode chegar (promoção depois).
+    pl.lastBodyHit = not headshot and { target = target, at = now, def = def, distance = distance, amount = amount, weapon = weapon } or nil
     TriggerClientEvent('pvp:game:damage', target, sender, weapon.hashKey, amount, kill, headshot)
-    TriggerClientEvent('pvp:game:hitConfirm', sender)
 end)
+
+--- O tiro foi na cabeça? (hitComponent 20; o pescoço, 19, só com AntiTank.NeckCountsAsHead)
+function Game.IsHeadshot(component, neck)
+    component = math.tointeger(tonumber(component))
+    return component == cfg.HeadComponent or (neck == true and component == 19)
+end
+assert(Game.IsHeadshot(20) and Game.IsHeadshot('20') and not Game.IsHeadshot(19) and Game.IsHeadshot(19, true)
+    and not Game.IsHeadshot(10, true) and not Game.IsHeadshot(nil) and not Game.IsHeadshot('x'))
+
+--- Antitank: a confirmação de cabeça (hint) serve para este acerto? Mesmo alvo e dentro da janela.
+function Game.HintMatches(hint, target, now, windowMs)
+    return hint ~= nil and hint.target == target and now - hint.at >= -windowMs and now - hint.at <= windowMs
+end
+assert(Game.HintMatches({ target = 3, at = 1000 }, 3, 1200, 300) and not Game.HintMatches({ target = 3, at = 1000 }, 4, 1200, 300)
+    and not Game.HintMatches({ target = 3, at = 1000 }, 3, 1400, 300) and not Game.HintMatches(nil, 3, 1000, 300))
+
+--- Antitank: quem disparou diz que o último acerto neste alvo foi na cabeça (osso lido no seu jogo).
+--- Se o tiro no corpo já foi aplicado, aplica a diferença para o dano de headshot (ou a morte); se ainda não chegou,
+--- fica guardado e o weaponDamageEvent trata-o logo como headshot. Sem um acerto real dentro da janela, não faz nada.
+RegisterNetEvent('pvp:game:headHint', function(target)
+    local sender = source
+    local at = cfg.AntiTank
+    if not at or not at.Enabled then return end
+    local game = playerGame[sender]
+    target = math.tointeger(tonumber(target))
+    if not game or not target then return end
+    local pl, tpl = game and game.players[sender], game and target and game.players[target]
+    if not pl or not tpl or pl.left or tpl.left or playerGame[target] ~= game or Game.IsTeammate(pl, tpl) then return end
+    if not Utils.Throttle(sender, 'game:headHint', 40) then return end
+    local now = GetGameTimer()
+    local body = pl.lastBodyHit
+    if body and Game.HintMatches(body, target, now, at.WindowMs) then
+        pl.lastBodyHit = nil -- cada tiro só pode ser promovido uma vez
+        if not tpl.alive then return end
+        local amount, kill = Game.Damage(body.def, body.distance, true)
+        local extra = math.max(0, amount - body.amount)
+        if extra == 0 and not kill then return end
+        tpl.lastHit = { by = sender, headshot = true, at = now }
+        if at.Debug then print(('[pvp] antitank: %s → %s promovido a headshot depois do acerto (+%d%s)'):format(pl.name, tpl.name, extra, kill and ', morte' or '')) end
+        TriggerClientEvent('pvp:game:damage', target, sender, body.weapon.hashKey, extra, kill, true)
+    else
+        pl.headHint = { target = target, at = now }
+    end
+end)
+
+--- Colega de equipa (outro jogador do mesmo lado na mesma partida)?
+assert(Game.RadioChannel(7, 1) ~= Game.RadioChannel(7, 2) and Game.RadioChannel(7, 2) ~= Game.RadioChannel(8, 1))
+
+function Game.IsTeammate(a, b)
+    return a ~= nil and b ~= nil and a ~= b and a.side == b.side
+end
+assert(Game.IsTeammate({ side = 'attackers' }, { side = 'attackers' }) and not Game.IsTeammate({ side = 'attackers' }, { side = 'defenders' }))
+do local me = { side = 'defenders' }; assert(not Game.IsTeammate(me, me) and not Game.IsTeammate(me, nil)) end
 
 --- Dano de um tiro (vida de 0 a 100) com a distância e o headshot. Devolve o dano e se é morte imediata.
 function Game.Damage(def, distance, headshot)
@@ -758,6 +902,18 @@ function Game.Damage(def, distance, headshot)
     local damage = def.damage * factor * (headshot and def.headshotDamageMultiplier or 1.0)
     return math.max(1, math.floor(damage + 0.5)), false
 end
+--- Tiro no corpo com DamageHeadshotOnly: o dano que o GTA de quem disparou calculou (data.weaponDamage), limitado a
+--- 1,5× o dano da tabela para a arma (um client alterado não manda valores absurdos) e 0 fora do alcance da arma.
+function Game.NativeDamage(def, distance, weaponDamage)
+    if distance > def.range then return 0 end
+    local n = tonumber(weaponDamage) or 0
+    if n ~= n or n <= 0 then return 0 end
+    return math.min(math.floor(n + 0.5), math.floor(def.damage * 1.5 + 0.5))
+end
+assert(Game.NativeDamage({ range = 80, damage = 26 }, 10, 26) == 26 and Game.NativeDamage({ range = 80, damage = 26 }, 90, 26) == 0
+    and Game.NativeDamage({ range = 80, damage = 26 }, 10, 500) == 39 and Game.NativeDamage({ range = 80, damage = 26 }, 10, nil) == 0
+    and Game.NativeDamage({ range = 80, damage = 26 }, 10, -5) == 0)
+
 do
     local D = cfg.Damage
     for id, def in pairs(D) do
@@ -828,8 +984,8 @@ end)
 CreateThread(function()
     local nextWeaponCheck = 0
     while true do
-        Wait(500)
-        local now = os.time()
+        Wait(100) -- a ronda arranca no máximo 0,1 s depois do fim da contagem
+        local now = GetGameTimer()
         local checkWeapons = GetGameTimer() >= nextWeaponCheck
         if checkWeapons then nextWeaponCheck = GetGameTimer() + 2000 end
 

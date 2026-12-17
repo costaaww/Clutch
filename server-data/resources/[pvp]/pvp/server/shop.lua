@@ -9,6 +9,7 @@ local function dayStart(now)
     local t = os.date('*t', now)
     return os.time({ year = t.year, month = t.month, day = t.day, hour = 0 })
 end
+Shop.DayStart = dayStart
 
 --- 4 ofertas pessoais do dia. Determinístico por (jogador, dia): não precisa de tabela e não muda com restarts.
 --- Só exclui itens comprados ANTES de hoje, para a oferta não mudar quando o jogador compra uma delas.
@@ -40,10 +41,39 @@ function Shop.DailyFor(identifier, inventory, now)
     return offers
 end
 
---- Pacote do mês atual (roda pela lista de Shop.Bundles).
+local function today(now) return os.date('%Y-%m-%d', now) end
+
+--- start = 'AAAA-MM-DD' (dia em que entra na loja) ou nil (sem data).
+function Shop.Started(start, now) return not start or start <= today(now) end
+
+--- Pacote à venda: o agendado (start) mais recente que já começou; sem nenhum, roda um por mês pelos que não têm data.
 function Shop.BundleNow(now)
+    local d, best, rotation = today(now), nil, {}
+    for _, b in ipairs(Shop.Bundles) do
+        if not b.start then rotation[#rotation + 1] = b
+        elseif b.start <= d and (not best or b.start > best.start) then best = b end
+    end
+    if best then return best end
+    if #rotation == 0 then rotation = Shop.Bundles end
     local t = os.date('*t', now)
-    return Shop.Bundles[(t.year * 12 + t.month - 1) % #Shop.Bundles + 1]
+    return rotation[(t.year * 12 + t.month - 1) % #rotation + 1]
+end
+
+--- Segundos até o pacote mudar: próximo agendado ou fim do mês (rotação). nil = fica até haver outro.
+function Shop.BundleEndsIn(now)
+    local d, ends = today(now), nil
+    if not Shop.BundleNow(now).start then
+        local t = os.date('*t', now)
+        ends = os.time({ year = t.year, month = t.month + 1, day = 1, hour = 0 })
+    end
+    for _, b in ipairs(Shop.Bundles) do
+        if b.start and b.start > d then
+            local y, m, dd = b.start:match('^(%d+)-(%d+)-(%d+)$')
+            local at = os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(dd), hour = 0 })
+            ends = ends and math.min(ends, at) or at
+        end
+    end
+    return ends and ends - now or nil
 end
 
 --- Preço do pacote para este jogador: desconto sobre os itens que ainda não tem. 0 se já tem tudo.
@@ -80,7 +110,6 @@ lib.callback.register('pvp:shop:get', function(src)
     if not p then return { ok = false, error = T.NotLoaded } end
 
     local now = os.time()
-    local t = os.date('*t', now)
     local bundle = Shop.BundleNow(now)
     local price, _, full = Shop.BundlePrice(bundle, p.inventory)
     -- Cópia do item do catálogo com `owned` para este jogador (o catálogo partilhado não é alterado).
@@ -99,7 +128,8 @@ lib.callback.register('pvp:shop:get', function(src)
         daily = daily,
         dailyEndsIn = dayStart(now) + 86400 - now,
         bundle = { id = bundle.id, label = bundle.label, discount = bundle.discount, items = items, price = price, fullPrice = full },
-        bundleEndsIn = os.time({ year = t.year, month = t.month + 1, day = 1, hour = 0 }) - now,
+        bundleEndsIn = Shop.BundleEndsIn(now),
+
     }
 end)
 
@@ -248,4 +278,11 @@ do
     end
     local price = Shop.BundlePrice(Shop.Bundles[1], {})
     assert(price > 0 and price % 50 == 0 and select(2, Shop.BundlePrice(Shop.Bundles[1], { [Shop.Bundles[1].items[1]] = 1 }))[1] == Shop.Bundles[1].items[2])
+do -- pacotes agendados: o mais recente já começado ganha à rotação; o próximo marca o fim
+    local saved, at = Shop.Bundles, os.time({ year = 2030, month = 5, day = 10, hour = 12 })
+    Shop.Bundles = { { id = 'a' }, { id = 'b', start = '2030-05-01' }, { id = 'c', start = '2030-05-20' }, { id = 'd', start = '2030-04-01' } }
+    assert(Shop.BundleNow(at).id == 'b' and Shop.BundleEndsIn(at) == os.time({ year = 2030, month = 5, day = 20, hour = 0 }) - at)
+    assert(Shop.BundleNow(os.time({ year = 2030, month = 3, day = 1, hour = 12 })).id == 'a' and Shop.Started(nil, at) and not Shop.Started('2030-05-11', at))
+    Shop.Bundles = saved
+end
 end

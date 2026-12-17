@@ -9,12 +9,18 @@ function Admin.Is(src)
     return src ~= nil and IsPlayerAceAllowed(tostring(src), 'command.pvp_admin')
 end
 
+--- Staff (moderador ou admin): só a moderação da aba Admin (jogadores, partidas, reports, bans). A Loja e o resto é só admin.
+--- ACE command.pvp_moderate: o group.admin já a tem (`command allow`); o group.moderator recebe-a no server.cfg.
+function Admin.IsMod(src)
+    return src ~= nil and IsPlayerAceAllowed(tostring(src), 'command.pvp_moderate')
+end
+
 local function fail(message) return { ok = false, error = message } end
 
 local function guard(src, key)
     local p = PVP.Players[src]
-    if not p or not Admin.Is(src) then return nil, fail(T.NoPermission) end
-    if not Utils.Throttle(src, 'admin:' .. key, key == 'get' and 300 or 500) then return nil, fail(T.TooFast) end
+    if not p or not Admin.IsMod(src) then return nil, fail(T.NoPermission) end
+    if not Utils.Throttle(src, 'admin:' .. key, key == 'get' and 100 or 500) then return nil, fail(T.TooFast) end
     return p
 end
 
@@ -102,12 +108,13 @@ AddEventHandler('playerConnecting', function(_, _, deferrals)
     local src = source
     deferrals.defer()
     Wait(0)
-    local ok, identifier = pcall(ESX.GetIdentifier, src)
-    identifier = ok and identifier or nil
+    -- Mesmo valor que o ESX usa (a license sem o prefixo), lido direto do FiveM: o ESX.GetIdentifier escreve um erro
+    -- na consola quando quem se está a ligar ainda não tem license (id temporário durante a ligação).
+    local identifier = (GetPlayerIdentifierByType(src, 'license') or ''):match('^license:(.+)$')
     local ids = Admin.ConnectionIds(src)
     local found, ban = false, nil
     -- Admins nunca ficam presos por um identificador partilhado (ex.: o mesmo IP de casa de quem baniram).
-    local isAdmin = select(2, pcall(Admin.Is, src)) == true
+    local isAdmin = select(2, pcall(Admin.IsMod, src)) == true
     if not isAdmin then found, ban = pcall(findBan, identifier, ids) end
     if found and ban then
         pcall(linkToBan, ban.id, ids)
@@ -207,7 +214,7 @@ lib.callback.register('pvp:admin:get', function(src, data)
 
     local players = {}
     for id, p in pairs(PVP.Players) do
-        players[#players + 1] = { id = id, pid = p.pid, name = p.name, status = p.status, match = Game.MatchOf(id), admin = Admin.Is(id) }
+        players[#players + 1] = { id = id, pid = p.pid, name = p.name, status = p.status, match = Game.MatchOf(id), admin = Admin.IsMod(id) }
     end
     table.sort(players, function(a, b) return a.pid < b.pid end)
 
@@ -223,7 +230,7 @@ lib.callback.register('pvp:admin:kick', function(src, data)
     if not p then return err end
     local target = PVP.SourceFromPid(type(data) == 'table' and math.tointeger(tonumber(data.pid)))
     if not target then return fail(T.AdminNotOnline) end
-    if target == src or Admin.Is(target) then return fail(T.AdminCannotTarget) end
+    if target == src or Admin.IsMod(target) then return fail(T.AdminCannotTarget) end
     local tname, reason = PVP.Players[target].name, Reports.Clean(data.reason, 120)
     print(('[pvp] admin %s expulsou %s: %s'):format(p.name, tname, reason))
     DropPlayer(tostring(target), T.KickMessage:format(reason ~= '' and reason or '-'))
@@ -240,7 +247,7 @@ lib.callback.register('pvp:admin:ban', function(src, data)
     local target = accountByPid(data)
     if not target then return fail(T.PlayerNotFound) end
     local online = PVP.SourceFromPid(target.pid)
-    if target.identifier == p.identifier or (online and Admin.Is(online)) then return fail(T.AdminCannotTarget) end
+    if target.identifier == p.identifier or (online and Admin.IsMod(online)) then return fail(T.AdminCannotTarget) end
 
     -- O ban leva todos os identificadores e tokens que a conta já usou (e os da ligação atual, se estiver online).
     if online then remember(target.identifier, Admin.ConnectionIds(online)) end
@@ -265,7 +272,7 @@ lib.callback.register('pvp:admin:ban', function(src, data)
     for _, v in ipairs(MySQL.query.await('SELECT value FROM pvp_ban_ids WHERE ban_id = ?', { ban.id }) or {}) do banned[v.value] = true end
     for other, op in pairs(PVP.Players) do
         local hit = op.identifier == target.identifier
-        if not hit and not Admin.Is(other) then
+        if not hit and not Admin.IsMod(other) then
             for _, v in ipairs(Admin.ConnectionIds(other)) do
                 if banned[v] then hit = true break end
             end
@@ -342,4 +349,623 @@ do
     assert(Admin.BanMessage(7, 'batota'):find('#7', 1, true) and Admin.BanMessage(7, 'x'):find(T.BanPermanent, 1, true))
     local q, like = Admin.Search(' 50%_a ')
     assert(q == '50%_a' and like == '%50\\%\\_a%')
+end
+
+-- /pvpgrupo <id único> <admin|user>: torna um jogador ligado admin ou user (id único = o N de "Jogador #N").
+-- Funciona na consola do servidor ou por um admin. Usa o setGroup do ESX: dá/tira a permissão na hora e o ESX grava o grupo
+-- na tabela users (gravação automática e ao sair).
+-- /darcaixa <id único do jogador> <caixa> [quantidade 1-100]: dá caixas ao inventário (como recompensa).
+-- Só admins (ace command.pvp_admin) ou a consola do servidor. Ex.: /darcaixa 3 candyrush 5
+RegisterCommand('darcaixa', function(src, args)
+    local function reply(text)
+        if src == 0 then print('[pvp] ' .. text) else PVP.Notify(src, 'info', text) end
+    end
+    if src ~= 0 and not Admin.Is(src) then return reply(T.NoPermission) end
+    local ids = {}
+    for _, c in ipairs(Store.Crates) do ids[#ids + 1] = c.id end
+    local pid, crateId = math.tointeger(tonumber(args[1])), args[2]
+    local count = args[3] and math.tointeger(tonumber(args[3])) or 1
+    if not pid or not crateId then return reply(T.GiveBoxUsage:format(table.concat(ids, '|'))) end
+    if not Store.Crate(crateId) then return reply(T.CrateUnknown .. ' (' .. table.concat(ids, ', ') .. ')') end
+    if not count or count < 1 or count > 100 then return reply(T.GiveBoxCount) end
+    local target = PVP.SourceFromPid(pid)
+    if not target or not PVP.Players[target] then return reply(T.PlayerNotFound) end
+
+    local given, err = Store.GiveBoxes(target, crateId, count, 'admin')
+    if not given then return reply(err) end
+    local name = ('%s (#%d)'):format(PVP.Players[target].name or GetPlayerName(target), pid)
+    reply(T.GiveBoxDone:format(given, Store.Crate(crateId).label, name))
+    print(('[pvp] darcaixa: %s deu %dx %s a %s'):format(src == 0 and 'consola' or (GetPlayerName(src) .. ' [' .. src .. ']'), given, crateId, name))
+end, false)
+
+local GROUPS = { admin = true, moderator = true, user = true }
+RegisterCommand('pvpgrupo', function(src, args)
+    local function reply(text)
+        if src == 0 then print('[pvp] ' .. text) else PVP.Notify(src, 'info', text) end
+    end
+    if src ~= 0 and not Admin.Is(src) then return reply(T.NoPermission) end
+    local pid, group = math.tointeger(tonumber(args[1])), args[2]
+    if not pid or not GROUPS[group] then return reply('Usa: /pvpgrupo <id único do jogador> <admin|moderator|user>') end
+    local target = PVP.SourceFromPid(pid)
+    local xPlayer = target and ESX.GetPlayerFromId(target)
+    if not xPlayer then return reply(('O jogador #%d não está ligado.'):format(pid)) end
+    if target == src and group ~= 'admin' then return reply('Não podes tirar admin a ti próprio.') end
+
+    xPlayer.setGroup(group)
+    local name = ('%s (#%d)'):format(PVP.Players[target].name or GetPlayerName(target), pid)
+    SetTimeout(200, function() -- deixa o add_principal/remove_principal do ESX aplicar-se antes de verificar
+        local admin, staff = Admin.Is(target), Admin.IsMod(target)
+        if group ~= 'admin' and admin then
+            reply(('%s ficou %s no ESX, mas continua admin pelo server.cfg (add_principal).'):format(name, group))
+        else
+            reply(('%s agora é %s.'):format(name, group))
+        end
+        PVP.Notify(target, 'info', admin and 'Agora és admin.' or staff and 'Agora és moderador.' or 'Já não és staff.')
+        TriggerClientEvent('pvp:admin:changed', target, admin, staff) -- mostra/esconde a aba Admin no lobby
+    end)
+end, false)
+
+-- Permissão de admin dada ou tirada por qualquer via (/pvpgrupo, ESX, txAdmin, add_principal na consola): o FiveM não avisa,
+-- por isso verifica-se de 3 em 3 s e o lobby do jogador mostra/esconde logo tudo o que é de admin.
+local wasAdmin = {}
+CreateThread(function()
+    while true do
+        Wait(3000)
+        for src in pairs(PVP.Players) do
+            local admin, staff = Admin.Is(src), Admin.IsMod(src)
+            local key = (admin and 'a' or '') .. (staff and 's' or '')
+            if wasAdmin[src] ~= nil and wasAdmin[src] ~= key then TriggerClientEvent('pvp:admin:changed', src, admin, staff) end
+            wasAdmin[src] = key
+        end
+    end
+end)
+AddEventHandler('playerDropped', function() wasAdmin[source] = nil end)
+
+-- ===========================================================================
+-- Loja editável (aba Admin → Loja) e caixas do Inventário. Fica neste ficheiro (e não num novo) para não depender
+-- de 'refresh' no servidor: um ficheiro novo no fxmanifest só é lido depois de 'refresh'.
+do
+-- Loja editável pelos admins (aba Admin → Loja): pacotes de skins, raridades, pacotes de roupa e caixas.
+-- Grava em data/shop.json. Enquanto um tipo nunca foi editado, vale o do config (Shop.Bundles, Config.Clothing.Packs...).
+-- Tudo o que vem da NUI é validado aqui; preços e peças nunca são confiados ao client.
+-- Caixas de origem (valem enquanto a staff nunca gravou caixas na aba Admin → Loja; depois vale data/shop.json).
+-- price = preço da chave para abrir. Não estão à venda: ganham-se por comando (/darcaixa) e a primeira da lista
+-- (Amberforge) é a que os desafios semanais e o passe dão.
+-- Cada uma tem as skins da coleção (Lendárias, as mais raras) e roupa do tema, por sexo (só sai a do sexo do jogador).
+-- A raridade das peças está em Config.Clothing.Rarity (shared/config.lua).
+Store = { Crates = {
+    { id = 'amberforge', label = 'Caixa Amberforge', price = Config.Clothing.CratePrice,
+      items = { 'skin:assaultsmg:ember', 'skin:bullpuprifle_mk2:ember', 'skin:specialcarbine_mk2:ember', -- coleção Emberforge
+        -- roupa: branco/mármore, preto e dourado
+        'cloth:m:torso_1:306', 'cloth:m:torso_1:264', 'cloth:m:torso_1:27', 'cloth:m:shoes_1:28', 'cloth:m:chain_1:88', 'cloth:m:chain_1:43', 'cloth:m:glasses_1:19',
+        'cloth:f:torso_1:316', 'cloth:f:torso_1:24', 'cloth:f:torso_1:156', 'cloth:f:pants_1:53', 'cloth:f:shoes_1:77', 'cloth:f:chain_1:34' } },
+    { id = 'candyrush', label = 'Caixa Candy Rush', price = Config.Clothing.CratePrice,
+      items = { 'skin:pistol50:sugar', 'skin:microsmg:sugar', 'skin:bullpuprifle:sugar', 'skin:specialcarbine:sugar', -- coleção Sugar Rush
+        -- roupa escolhida pelo Antonio. Comum: Sandálias, Luvas 1, Cachecol de Malha · Rara: Ténis de Cano Alto, Calças Justas
+        -- · Épica: Respirador, T-shirt às Riscas (raridades em Config.Clothing.Rarity). Cachecol, ténis e t-shirt só existem de homem.
+        'cloth:m:shoes_1:6', 'cloth:m:gloves:1', 'cloth:m:chain_1:30', 'cloth:m:shoes_1:7', 'cloth:m:pants_1:1', 'cloth:m:mask_1:36', 'cloth:m:torso_1:9',
+        'cloth:f:shoes_1:14', 'cloth:f:gloves:1', 'cloth:f:pants_1:3', 'cloth:f:mask_1:36' } },
+} }
+
+local T = Config.Text
+local FILE = 'data/shop.json'
+local saved = { skinRarity = {}, clothRarity = {} }
+
+local function setSkinRarity(id, r)
+    local item, rarity = Shop.ById[id], Shop.Rarity[r]
+    item.rarityId, item.rarity, item.color, item.price = r, rarity.label, rarity.color, rarity.price
+end
+
+function Store.Load()
+    local raw = LoadResourceFile(GetCurrentResourceName(), FILE)
+    local data = raw and raw ~= '' and json.decode(raw)
+    if type(data) ~= 'table' then return end
+    saved.skinRarity = type(data.skinRarity) == 'table' and data.skinRarity or {}
+    saved.clothRarity = type(data.clothRarity) == 'table' and data.clothRarity or {}
+    if type(data.bundles) == 'table' and #data.bundles > 0 then Shop.Bundles, saved.bundles = data.bundles, true end
+    if type(data.packs) == 'table' then Config.Clothing.Packs, saved.packs = data.packs, true end
+    if type(data.crates) == 'table' then Store.Crates = data.crates end
+    for id, r in pairs(saved.skinRarity) do
+        if Shop.ById[id] and Shop.Rarity[r] then setSkinRarity(id, r) end
+    end
+    for id, r in pairs(saved.clothRarity) do Config.Clothing.Rarity[id] = r end
+end
+
+-- ---------------------------------------------------------------------------
+-- Validação (dados vindos da NUI do admin)
+
+local function cleanId(v) return type(v) == 'string' and #v <= 32 and v:match('^[%w_%-]+$') and v or nil end
+local function cleanLabel(v) local s = Reports.Clean(v, 40) return s ~= '' and s or nil end
+local function int(v, lo, hi) v = math.tointeger(tonumber(v)) return v and v >= lo and v <= hi and v or nil end
+--- '' / nil = sem data (false); 'AAAA-MM-DD' válida = a data; outra coisa = nil (erro).
+local function date(v)
+    if v == nil or v == '' then return false end
+    if type(v) ~= 'string' then return nil end
+    local y, m, d = v:match('^(%d%d%d%d)-(%d%d)-(%d%d)$')
+    return y and int(m, 1, 12) and int(d, 1, 31) and v or nil
+end
+--- Peça de roupa paga que existe (id 'cloth:<sexo>:<campo>:<n>').
+local function piece(id)
+    local sex, key, n = Clothing.Parse(id)
+    return sex and Clothing.Exists(sex, key, n) and not Clothing.IsFree(key, n, sex) and id or nil
+end
+local function save()
+    return SaveResourceFile(GetCurrentResourceName(), FILE, json.encode({
+        bundles = Shop.Bundles, packs = Config.Clothing.Packs, crates = Store.Crates,
+        skinRarity = saved.skinRarity, clothRarity = saved.clothRarity,
+    }), -1)
+end
+
+function Store.Crate(id)
+    for _, c in ipairs(Store.Crates) do
+        if c.id == id then return c end
+    end
+end
+
+--- Caixa de uma recompensa (crate = true → a primeira; 'id' → essa) ou de uma caixa que já não existe (ex. a antiga
+--- 'roupa', ou uma apagada pela staff): continua a abrir-se, com todas as peças de roupa pagas.
+function Store.CrateFor(id)
+    return Store.Crate(id) or (id == true and Store.Crates[1]) or { id = type(id) == 'string' and id or 'caixa', label = 'Caixa', price = Config.Clothing.CratePrice, items = {} }
+end
+
+-- ---------------------------------------------------------------------------
+-- Caixas no inventário: item 'box:<caixa>:<n>' (n único). Ganham-se nos desafios e no passe; abrem-se no
+-- Inventário pagando a chave (price da caixa). Podem dar roupa (do sexo do jogador) e skins de armas.
+
+local buying = {}
+
+--- { [caixa] = { box ids } } do jogador.
+function Store.Boxes(inventory)
+    local boxes = {}
+    for id in pairs(inventory) do
+        local crate = type(id) == 'string' and id:match('^box:([%w_%-]+):%d+$')
+        if crate then
+            boxes[crate] = boxes[crate] or {}
+            table.insert(boxes[crate], id)
+        end
+    end
+    return boxes
+end
+
+--- Dá uma caixa ao jogador (recompensa). Sem caixas definidas, dá Coins.
+function Store.GiveBox(src, crateId)
+    local p = PVP.Players[src]
+    if not p then return end
+    if #Store.Crates == 0 then
+        Coins.Add(src, Config.Clothing.CrateFallbackCoins, 'reward', 'crate')
+        return
+    end
+    local crate = Store.CrateFor(crateId)
+    local id = ('box:%s:%d%04d'):format(crate.id, os.time(), math.random(0, 9999))
+    if not DB.GiveItems(p.identifier, { id }, 'reward') then return end
+    p.inventory[id] = os.time()
+    PVP.Notify(src, 'success', T.BoxReceived:format(crate.label))
+    return id
+end
+
+--- Dá `count` caixas de uma caixa que existe (comando de staff). Devolve o número dado ou nil, erro.
+function Store.GiveBoxes(src, crateId, count, by)
+    local p, crate = PVP.Players[src], Store.Crate(crateId)
+    if not p then return nil, T.PlayerNotFound end
+    if not crate then return nil, T.CrateUnknown end
+    -- ids únicos 'box:<caixa>:<tempo><n>' (n sequencial a partir de um número ao acaso; salta os que já tem)
+    local ids, seq, now = {}, math.random(0, 9999), os.time()
+    while #ids < count do
+        seq = seq + 1
+        local id = ('box:%s:%d%04d'):format(crate.id, now, seq % 10000)
+        if not p.inventory[id] then ids[#ids + 1] = id end
+    end
+    if not DB.GiveItems(p.identifier, ids, by or 'admin') then return nil, T.ServerError end
+    for _, id in ipairs(ids) do p.inventory[id] = os.time() end
+    PVP.Notify(src, 'success', count == 1 and T.BoxReceived:format(crate.label) or T.BoxesReceived:format(count, crate.label))
+    return count
+end
+
+--- Recompensas que ainda podem sair a este jogador: { id, ... }. items vazio = todas as peças de roupa pagas.
+function Store.Drops(crate, sex, inventory)
+    local drops = {}
+    if #crate.items == 0 then
+        for _, slot in ipairs(Clothing.Slots) do
+            for n = 0, (Clothing.Counts[sex][slot.key] or 0) - 1 do
+                local id = Clothing.Id(sex, slot.key, n)
+                if Clothing.Allowed(sex, slot.key, n) and not Clothing.IsFree(slot.key, n, sex) then drops[#drops + 1] = id end -- repetidos podem sair
+            end
+        end
+        return drops
+    end
+    for _, id in ipairs(crate.items) do
+        local s = Clothing.Parse(id)
+        if Shop.ById[id] and not Shop.PassOnly[id] or s == sex then drops[#drops + 1] = id end
+    end
+    return drops
+end
+
+--- Raridade de uma recompensa (roupa ou skin) = id de Config.Clothing.Rarities.
+function Store.RarityOf(id)
+    local skin = Shop.ById[id]
+    return skin and skin.rarityId or Clothing.RarityOf(id).id
+end
+
+local function rarityWeight(id)
+    for _, r in ipairs(Config.Clothing.Rarities) do
+        if r.id == Store.RarityOf(id) then return r.weight end
+    end
+    return 1
+end
+
+--- Sorteio. Com weights (chance de cada item, definida pela staff): pelo peso de cada item que ainda pode sair
+--- (sem chance definida = peso da raridade). Sem weights: por raridade (Config.Clothing.Rarities.weight), depois ao calhas.
+function Store.Roll(drops, rand, weights)
+    if weights and next(weights) then
+        local total, cut = 0, {}
+        for i, id in ipairs(drops) do
+            total = total + math.max(1, math.floor((tonumber(weights[id]) or rarityWeight(id)) * 100 + 0.5))
+            cut[i] = total
+        end
+        if total == 0 then return end
+        local roll = rand(total)
+        for i, id in ipairs(drops) do
+            if roll <= cut[i] then return id end
+        end
+    end
+    local pools, total = {}, 0
+    for _, id in ipairs(drops) do
+        local r = Store.RarityOf(id)
+        pools[r] = pools[r] or {}
+        table.insert(pools[r], id)
+    end
+    for _, r in ipairs(Config.Clothing.Rarities) do
+        if pools[r.id] then total = total + r.weight end
+    end
+    if total == 0 then return drops[1] and drops[rand(#drops)] end
+    local roll = rand(total)
+    for _, r in ipairs(Config.Clothing.Rarities) do
+        if pools[r.id] then
+            if roll <= r.weight then return pools[r.id][rand(#pools[r.id])] end
+            roll = roll - r.weight
+        end
+    end
+end
+
+local function rewardName(id)
+    local skin = Shop.ById[id]
+    return skin and ('%s · %s'):format(skin.weaponLabel, skin.label) or Clothing.Name(Clothing.Parse(id))
+end
+
+-- Inventário: skins de armas, caixas (com o que pode sair) e os dados das skins que estão nas caixas.
+lib.callback.register('pvp:inventory:get', function(src)
+    local p = PVP.Players[src]
+    if not p then return { ok = false, error = T.NotLoaded } end
+    local skins, catalog, boxes = {}, {}, {}
+    local function view(item) return { id = item.id, weapon = item.weapon, weaponLabel = item.weaponLabel, label = item.label, rarity = item.rarity, rarityId = item.rarityId, color = item.color, icon = item.icon, model = item.model } end
+    for _, item in ipairs(Shop.List) do
+        if p.inventory[item.id] then skins[#skins + 1] = view(item) end
+    end
+    for crateId, ids in pairs(Store.Boxes(p.inventory)) do
+        local c = Store.CrateFor(crateId)
+        boxes[#boxes + 1] = { id = crateId, label = c.label, price = c.price, items = c.items, weights = c.weights, count = #ids }
+        for _, id in ipairs(c.items) do
+            if Shop.ById[id] then catalog[id] = view(Shop.ById[id]) end
+        end
+    end
+    -- Aba Caixas: as caixas que existem e o jogador não tem também aparecem (esbatidas, com 0).
+    local have = {}
+    for _, b in ipairs(boxes) do have[b.id] = true end
+    for _, c in ipairs(Store.Crates) do
+        if not have[c.id] then
+            boxes[#boxes + 1] = { id = c.id, label = c.label, price = c.price, items = c.items, weights = c.weights, count = 0 }
+            for _, id in ipairs(c.items) do
+                if Shop.ById[id] then catalog[id] = view(Shop.ById[id]) end
+            end
+        end
+    end
+    table.sort(boxes, function(a, b) return a.label < b.label end)
+    local sounds = {}
+    for _, s in ipairs(Config.Settings.KillSounds) do
+        if Settings.OwnsSound(p.inventory, s.id) then sounds[#sounds + 1] = { id = s.id, label = s.label } end
+    end
+    return { ok = true, skins = skins, boxes = boxes, catalog = catalog, rarities = Config.Clothing.Rarities, sounds = sounds, soundId = p.settings.killSoundId,
+        counts = p.counts or {}, howToEarn = Config.Crates.HowToEarn }
+end)
+
+-- data = { id = som }: passa a usar um som de kill que o jogador tem.
+lib.callback.register('pvp:inventory:useSound', function(src, data)
+    local p = PVP.Players[src]
+    if not p then return { ok = false, error = T.NotLoaded } end
+    if not Utils.Throttle(src, 'settings', 100) then return { ok = false, error = T.TooFast } end
+    local id = type(data) == 'table' and data.id
+    if not Settings.OwnsSound(p.inventory, id) then return { ok = false, error = T.ItemNotFound } end
+    p.settings.killSoundId = id
+    DB.SaveSettings(p.identifier, p.settings)
+    return { ok = true, settings = p.settings }
+end)
+
+-- data = { id = caixa }: abre uma caixa dessas. O sorteio é feito aqui e gravado na mesma transação que cobra a chave.
+lib.callback.register('pvp:inventory:openBox', function(src, data)
+    local p = PVP.Players[src]
+    if not p then return { ok = false, error = T.NotLoaded } end
+    if buying[src] or not Utils.Throttle(src, 'inventory:openBox', 1000) then return { ok = false, error = T.TooFast } end
+    local crateId = type(data) == 'table' and cleanId(data.id)
+    local box = crateId and (Store.Boxes(p.inventory)[crateId] or {})[1]
+    if not box then return { ok = false, error = T.BoxNone } end
+    local crate = Store.CrateFor(crateId)
+    if p.coins < crate.price then return { ok = false, error = T.NotEnoughCoins } end
+    local id = Store.Roll(Store.Drops(crate, Clothing.Sex(p.skin and p.skin.sex), p.inventory), math.random, crate.weights)
+    if not id then return { ok = false, error = T.CrateEmpty } end
+
+    buying[src] = true
+    local ok = DB.OpenBox(p.identifier, box, id, crate.price, p.coins - crate.price, 'crate:' .. crate.id)
+    buying[src] = nil
+    if not ok then return { ok = false, error = T.PurchaseFailed } end
+    if PVP.Players[src] ~= p then return { ok = false } end
+
+    p.inventory[box] = nil
+    -- Repetido: a quantidade vem da BD (a transação acabou de a somar).
+    local count = p.inventory[id] and math.tointeger(MySQL.scalar.await('SELECT quantity FROM pvp_inventory WHERE identifier = ? AND item_id = ?', { p.identifier, id })) or 1
+    p.inventory[id] = p.inventory[id] or os.time()
+    p.counts = p.counts or {}
+    p.counts[id] = count > 1 and count or nil
+    p.coins = p.coins - crate.price
+    TriggerClientEvent('pvp:coins', src, p.coins)
+    if Clothing.Parse(id) then TriggerClientEvent('pvp:clothing:owned', src, id) end
+    local rarity = Clothing.Rarity[Store.RarityOf(id)] or Clothing.Rarity.Common
+    -- result (e não message): a NUI só o mostra quando a roleta pára, para não estragar a surpresa.
+    return { ok = true, result = T.CrateReceived:format(rewardName(id), rarity.label), coins = p.coins, id = id, rarity = rarity.id, count = count }
+end)
+
+AddEventHandler('playerDropped', function() buying[source] = nil end)
+
+-- ---------------------------------------------------------------------------
+-- Drops no fim da partida (Config.Clothing.Drops): sorteio aqui, a NUI só mostra o que saiu.
+
+--- Peças que podem sair num drop para este sexo (todas as pagas, menos as de Exclude).
+function Store.DropPool(sex)
+    local exclude = {}
+    for _, id in ipairs(Config.Clothing.Drops.Exclude or {}) do exclude[id] = true end
+    local pool = {}
+    for _, id in ipairs(Store.Drops({ items = {} }, sex, {})) do
+        if not exclude[id] then pool[#pool + 1] = id end
+    end
+    return pool
+end
+
+--- Quantos drops um jogador recebe (0, 1 ou 2), com rand() em [0, 1).
+function Store.DropCount(rand)
+    local cfg = Config.Clothing.Drops
+    if not cfg.Enabled or rand() >= (cfg.Chance or 0) then return 0 end
+    return rand() < (cfg.SecondChance or 0) and 2 or 1
+end
+
+--- Dá `count` peças aleatórias ao jogador e devolve a lista para a NUI: { id, name, rarity, label, color, count }.
+function Store.GiveDrops(src, count, reason)
+    local p = PVP.Players[src]
+    if not p or count < 1 then return {} end
+    local sex = Clothing.Sex(p.skin and p.skin.sex)
+    local pool = Store.DropPool(sex)
+    local out = {}
+    for _ = 1, count do
+        local id = Store.Roll(pool, math.random)
+        if not id then break end
+        local qty = DB.GiveStackable(p.identifier, id, 'reward')
+        if PVP.Players[src] ~= p then break end
+        if qty then
+            p.inventory[id] = p.inventory[id] or os.time()
+            p.counts = p.counts or {}
+            p.counts[id] = qty > 1 and qty or nil
+            TriggerClientEvent('pvp:clothing:owned', src, id)
+            local r = Clothing.Rarity[Store.RarityOf(id)] or Clothing.Rarity.Common
+            out[#out + 1] = { id = id, name = Clothing.Name(Clothing.Parse(id)), rarity = r.id, label = r.label, color = r.color, count = qty }
+            print(('[pvp] drop (%s): %s recebeu %s (%s)'):format(reason, p.name or GetPlayerName(src), id, r.id))
+        end
+    end
+    return out
+end
+
+-- /pvpdrop <id único> [1-2] (só admins): dá um drop de teste e mostra o ecrã do drop a esse jogador.
+RegisterCommand('pvpdrop', function(src, args)
+    local function reply(text)
+        if src == 0 then print('[pvp] ' .. text) else PVP.Notify(src, 'info', text) end
+    end
+    if src ~= 0 and not Admin.Is(src) then return reply(T.NoPermission) end
+    local pid, count = math.tointeger(tonumber(args[1])), math.tointeger(tonumber(args[2] or 1))
+    if not pid or not count or count < 1 or count > 2 then return reply(T.DropUsage) end
+    local target = PVP.SourceFromPid(pid)
+    if not target or not PVP.Players[target] then return reply(T.PlayerNotFound) end
+    local drops = Store.GiveDrops(target, count, 'teste')
+    if #drops > 0 then TriggerClientEvent('pvp:drops', target, drops) end
+    local names = {}
+    for _, d in ipairs(drops) do names[#names + 1] = d.name end
+    reply(T.DropDone:format(('%s (#%d)'):format(PVP.Players[target].name or GetPlayerName(target), pid), table.concat(names, ', ')))
+end, false)
+
+--- Substitui (mesmo id) ou acrescenta.
+local function upsert(list, entry)
+    for i, e in ipairs(list) do
+        if e.id == entry.id then list[i] = entry return end
+    end
+    list[#list + 1] = entry
+end
+local function remove(list, id)
+    for i, e in ipairs(list) do
+        if e.id == id then table.remove(list, i) return true end
+    end
+end
+
+--- Cada função devolve a entrada limpa ou nil + erro.
+local Clean = {}
+
+function Clean.bundle(b)
+    if type(b) ~= 'table' or type(b.items) ~= 'table' then return nil, T.ServerError end
+    local id, label, discount, start = cleanId(b.id), cleanLabel(b.label), int(b.discount, 0, 90), date(b.start)
+    if not id or not label or not discount or start == nil then return nil, T.StoreInvalid end
+    local items, seen = {}, {}
+    for _, item in ipairs(b.items) do
+        if not Shop.ById[item] or Shop.PassOnly[item] then return nil, T.StoreInvalid end
+        if not seen[item] then seen[item], items[#items + 1] = true, item end
+    end
+    if #items == 0 or #items > 12 then return nil, T.StoreInvalid end
+    return { id = id, label = label, discount = discount / 100, items = items, start = start or nil }
+end
+
+function Clean.pack(pk)
+    if type(pk) ~= 'table' then return nil, T.ServerError end
+    local id, label, price, start = cleanId(pk.id), cleanLabel(pk.label), int(pk.price, 1, 1000000), date(pk.start)
+    if not id or not label or not price or start == nil then return nil, T.StoreInvalid end
+    local out, count = { id = id, label = label, price = price, start = start or nil }, 0
+    for _, sex in ipairs({ 'm', 'f' }) do
+        out[sex] = {}
+        for _, p in ipairs(type(pk[sex]) == 'table' and pk[sex] or {}) do
+            local key, n = type(p) == 'table' and p[1], type(p) == 'table' and math.tointeger(tonumber(p[2]))
+            if type(key) ~= 'string' or not n or not piece(Clothing.Id(sex, key, n)) then return nil, T.StoreInvalid end
+            out[sex][#out[sex] + 1], count = { key, n }, count + 1
+        end
+    end
+    if count == 0 or count > 30 then return nil, T.StoreInvalid end
+    return out
+end
+
+function Clean.crate(c)
+    if type(c) ~= 'table' or type(c.items) ~= 'table' then return nil, T.ServerError end
+    local id, label, price = cleanId(c.id), cleanLabel(c.label), int(c.price, 1, 1000000)
+    if not id or not label or not price or #c.items > 300 then return nil, T.StoreInvalid end
+    local items, seen = {}, {}
+    for _, pid in ipairs(c.items) do
+        if not piece(pid) and not (Shop.ById[pid] and not Shop.PassOnly[pid]) then return nil, T.StoreInvalid end
+        if not seen[pid] then seen[pid], items[#items + 1] = true, pid end
+    end
+    -- weights = { [item] = chance } (opcional, 0.01 a 100000; relativa: a % é calculada entre os itens que ainda podem sair)
+    local weights = {}
+    for _, pid in ipairs(items) do
+        local w = type(c.weights) == 'table' and tonumber(c.weights[pid])
+        if w then
+            if w < 0.01 or w > 100000 then return nil, T.StoreInvalid end
+            weights[pid] = math.floor(w * 100 + 0.5) / 100
+        end
+    end
+    return { id = id, label = label, price = price, items = items, weights = next(weights) and weights or nil } -- items vazio = todas as peças de roupa pagas
+end
+
+-- ---------------------------------------------------------------------------
+-- Callback único: data = { action, ... }. 'get' devolve o estado; as outras gravam e devolvem o estado novo.
+
+local function state()
+    local skins = {}
+    for _, item in ipairs(Shop.List) do
+        skins[#skins + 1] = { id = item.id, weapon = item.weaponLabel, label = item.label, rarity = item.rarityId, icon = item.icon, passOnly = Shop.PassOnly[item.id] or nil }
+    end
+    local skinRarities = {}
+    for _, id in ipairs({ 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary' }) do
+        local r = Shop.Rarity[id]
+        skinRarities[#skinRarities + 1] = { id = id, label = r.label, color = r.color, price = r.price }
+    end
+    local slots = {}
+    for _, s in ipairs(Clothing.Slots) do
+        if not s.free and not Config.Clothing.Only[s.key] then slots[#slots + 1] = { key = s.key, label = s.label } end
+    end
+    local now = os.time()
+    local bundles = {}
+    for i, b in ipairs(Shop.Bundles) do
+        bundles[i] = { id = b.id, label = b.label, discount = math.floor(b.discount * 100 + 0.5), items = b.items, start = b.start }
+    end
+    return {
+        ok = true, bundles = bundles, bundleNow = Shop.BundleNow(now).id, bundleEndsIn = Shop.BundleEndsIn(now),
+        packs = Config.Clothing.Packs, crates = Store.Crates, skins = skins, skinRarities = skinRarities,
+        clothRarities = Config.Clothing.Rarities, clothRarity = Config.Clothing.Rarity, slots = slots, list = Config.Clothing.List,
+        today = os.date('%Y-%m-%d', now),
+    }
+end
+
+local Actions = {}
+
+function Actions.bundle(data)
+    local b, err = Clean.bundle(data.bundle)
+    if not b then return err end
+    upsert(Shop.Bundles, b)
+end
+function Actions.deleteBundle(data)
+    if #Shop.Bundles <= 1 then return T.StoreLastBundle end
+    if not remove(Shop.Bundles, data.id) then return T.ItemNotFound end
+end
+function Actions.pack(data)
+    local pk, err = Clean.pack(data.pack)
+    if not pk then return err end
+    upsert(Config.Clothing.Packs, pk)
+end
+function Actions.deletePack(data)
+    if not remove(Config.Clothing.Packs, data.id) then return T.ItemNotFound end
+end
+function Actions.crate(data)
+    local c, err = Clean.crate(data.crate)
+    if not c then return err end
+    upsert(Store.Crates, c)
+end
+function Actions.deleteCrate(data)
+    if not remove(Store.Crates, data.id) then return T.ItemNotFound end
+end
+function Actions.skinRarity(data)
+    if not Shop.ById[data.id] or not Shop.Rarity[data.rarity] then return T.StoreInvalid end
+    saved.skinRarity[data.id] = data.rarity
+    setSkinRarity(data.id, data.rarity)
+end
+function Actions.clothRarity(data)
+    if not piece(data.id) or not Clothing.Rarity[data.rarity] then return T.StoreInvalid end
+    saved.clothRarity[data.id] = data.rarity
+    Config.Clothing.Rarity[data.id] = data.rarity
+end
+
+lib.callback.register('pvp:admin:store', function(src, data)
+    local p = PVP.Players[src]
+    if not p or not Admin.Is(src) then return { ok = false, error = T.NoPermission } end
+    if type(data) ~= 'table' then return { ok = false, error = T.ServerError } end
+    if data.action == 'get' then return state() end
+    local act = Actions[data.action]
+    if not act then return { ok = false, error = T.ServerError } end
+    if not Utils.Throttle(src, 'admin:store', 100) then return { ok = false, error = T.TooFast } end
+    local err = act(data)
+    if err then return { ok = false, error = err } end
+    if not save() then return { ok = false, error = T.StoreSaveFailed } end
+    print(('[pvp] Loja editada por %s (%s).'):format(p.name, data.action))
+    local res = state()
+    res.message = T.StoreSaved
+    return res
+end)
+
+Store.Load()
+
+-- Autoverificação (sem tocar no ficheiro)
+assert(cleanId('pacote_1') and not cleanId('a b') and not cleanId(('x'):rep(33)))
+assert(date('') == false and date('2030-05-01') == '2030-05-01' and date('2030-13-01') == nil and date('ontem') == nil)
+do
+    local skin = Shop.List[1].id
+    assert(Clean.bundle({ id = 'x', label = 'X', discount = 25, items = { skin, skin } }).discount == 0.25)
+    assert(#Clean.bundle({ id = 'x', label = 'X', discount = 25, items = { skin, skin } }).items == 1)
+    assert(not Clean.bundle({ id = 'x', label = 'X', discount = 95, items = { skin } }))
+    assert(not Clean.bundle({ id = 'x', label = 'X', discount = 10, items = { 'skin:pistol:nada' } }))
+    assert(not Clean.bundle({ id = 'x', label = 'X', discount = 10, items = { 'skin:advancedrifle:gala' } })) -- do passe
+    assert(Clean.crate({ id = 'c', label = 'C', price = 100, items = {} }) and not Clean.crate({ id = 'c', label = 'C', price = 0, items = {} }))
+    assert(not Clean.crate({ id = 'c', label = 'C', price = 100, items = { 'cloth:m:torso_1:0' } })) -- peça grátis
+    assert(not Clean.pack({ id = 'p', label = 'P', price = 100, m = {}, f = {} })) -- sem peças
+    assert(#Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin } }).items == 1) -- skins também
+    local boxes = Store.Boxes({ ['box:roupa:17000000001234'] = 1, ['box:roupa:17000000005678'] = 1, ['box:tatica:1'] = 1, [skin] = 1 })
+    assert(#boxes.roupa == 2 and #boxes.tatica == 1 and not boxes[skin])
+    local drops = Store.Drops({ items = { skin, Shop.List[2].id, 'cloth:f:torso_1:5', 'cloth:m:torso_1:5' } }, 'm', { [skin] = 1 })
+    -- repetidos podem sair (a skin que já tem continua na lista); roupa só do sexo do jogador
+    assert(#drops == 3 and drops[1] == skin and drops[2] == Shop.List[2].id and drops[3] == 'cloth:m:torso_1:5')
+    assert(Store.Roll({ 'a' }, function() return 1 end) == 'a' and Store.Roll({}, math.random) == nil)
+    -- chance por item: 'a' 1 % e 'b' 99 % → rand(10000) = 100 dá 'a', 101 dá 'b'
+    local w = { a = 1, b = 99 }
+    assert(Store.Roll({ 'a', 'b' }, function(n) assert(n == 10000) return 100 end, w) == 'a' and Store.Roll({ 'a', 'b' }, function() return 101 end, w) == 'b')
+    assert(Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 12.345 } }).weights[skin] == 12.35)
+    assert(not Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 0 } }))
+    assert(Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = {} }).weights == nil)
+    assert(Store.CrateFor('nada').price == Config.Clothing.CratePrice and Store.CrateFor(true) == Store.Crates[1])
+    -- drops: rand fixo → 0, 1 ou 2 peças (sem tocar na config real)
+    local saved = Config.Clothing.Drops
+    Config.Clothing.Drops = { Enabled = true, Chance = 0.5, SecondChance = 0.1 }
+    local seq = function(...) local v, i = { ... }, 0 return function() i = i + 1 return v[i] end end
+    assert(Store.DropCount(seq(0.6)) == 0 and Store.DropCount(seq(0.4, 0.5)) == 1 and Store.DropCount(seq(0.4, 0.05)) == 2)
+    Config.Clothing.Drops = { Enabled = false, Chance = 1 }
+    assert(Store.DropCount(seq(0)) == 0)
+    Config.Clothing.Drops = saved
+end
 end

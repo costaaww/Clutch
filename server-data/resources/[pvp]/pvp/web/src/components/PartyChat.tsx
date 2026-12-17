@@ -13,6 +13,9 @@ interface Props {
 /** Chat de texto e de voz do grupo (canto inferior esquerdo do Jogar). O servidor limpa e reenvia as mensagens. */
 export function PartyChat({ messages, party, selfId, run }: Props) {
   const [text, setText] = useState('')
+  const [open, setOpen] = useState(false) // fechado por defeito; abre ao carregar no título
+  const [seen, setSeen] = useState(messages.length) // mensagens já vistas (para o contador quando está fechado)
+  const unread = open ? 0 : Math.max(0, messages.length - seen)
   const listRef = useRef<HTMLDivElement>(null)
   const voiceOn = party.members.find(m => m.id === selfId)?.voice === true
   const inVoice = party.members.filter(m => m.voice).length
@@ -20,7 +23,8 @@ export function PartyChat({ messages, party, selfId, run }: Props) {
   useEffect(() => {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [messages.length])
+    if (open) setSeen(messages.length)
+  }, [messages.length, open])
 
   const send = (e: React.FormEvent) => {
     e.preventDefault()
@@ -31,9 +35,13 @@ export function PartyChat({ messages, party, selfId, run }: Props) {
   }
 
   return (
-    <section className="panel party-chat">
+    <section className={`panel party-chat ${open ? '' : 'collapsed'}`}>
       <div className="panel-head">
-        <h3>{t('Chat do grupo')}</h3>
+        <button className="chat-toggle" onClick={() => setOpen(o => !o)} title={t(open ? 'Fechar chat' : 'Abrir chat')}>
+          <span className="chat-chevron">{open ? '▾' : '▸'}</span>
+          <h3>{t('Chat do grupo')}</h3>
+          {unread > 0 && <span className="chat-unread">{unread}</span>}
+        </button>
         <button
           className={`voice-btn ${voiceOn ? 'on' : ''}`}
           title={t(voiceOn ? 'Sair do chat de voz' : 'Entrar no chat de voz')}
@@ -45,6 +53,7 @@ export function PartyChat({ messages, party, selfId, run }: Props) {
         </button>
       </div>
 
+      {open && <>
       <div className="chat-list" ref={listRef}>
         {messages.length === 0 && <div className="muted small chat-empty">{t('Fala com o teu grupo aqui.')}</div>}
         {messages.map(m => (
@@ -59,6 +68,7 @@ export function PartyChat({ messages, party, selfId, run }: Props) {
         <input value={text} maxLength={120} placeholder={t('Escreve uma mensagem…')} onChange={e => setText(e.target.value)} />
         <button className="btn small" disabled={!text.trim()}>{t('Enviar')}</button>
       </form>
+      </>}
       {voiceOn && <div className="muted small voice-hint">{t('Fala com a tecla de voz do FiveM (N).')}</div>}
     </section>
   )

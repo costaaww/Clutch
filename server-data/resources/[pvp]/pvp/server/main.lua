@@ -84,13 +84,25 @@ end
 assert(PVP.AvatarUrl('80351110224678912', 'a_1f2e') == 'https://cdn.discordapp.com/avatars/80351110224678912/a_1f2e.png?size=128')
 assert(PVP.AvatarUrl('80351110224678912', nil) == 'https://cdn.discordapp.com/embed/avatars/5.png')assert(PVP.AvatarUrl('123', '../x') == nil and PVP.AvatarUrl('12a', 'ff') == nil and PVP.AvatarUrl('123', 5) == nil)
 
+local avatarWarned = {} -- cada aviso aparece uma vez na consola (o token nunca é escrito)
+local function avatarWarn(key, text)
+    if avatarWarned[key] then return end
+    avatarWarned[key] = true
+    print('^3[pvp] Fotos do Discord: ' .. text .. '^7')
+end
+
 function PVP.FetchAvatar(src)
     local p = PVP.Players[src]
     local token = GetConvar('discord:botToken', '')
     local id = (GetPlayerIdentifierByType(src, 'discord') or ''):match('^discord:(%d+)$')
-    if not p or token == '' or not id then return end
+    if not p or not id then return end -- sem o Discord aberto ao entrar no FiveM, não há id
+    if token == '' then
+        return avatarWarn('token', 'falta o token do bot. Põe-no em server.cfg: set discord:botToken "<token>"')
+    end
     PerformHttpRequest(('https://discord.com/api/v10/users/%s'):format(id), function(status, body)
-        if status ~= 200 or PVP.Players[src] ~= p then return end
+        if status == 401 then return avatarWarn('401', 'o Discord recusou o token do bot (401). Gera um token novo no portal de developers.') end
+        if status ~= 200 then return avatarWarn('s' .. tostring(status), 'o Discord respondeu ' .. tostring(status) .. ' ao pedir o avatar.') end
+        if PVP.Players[src] ~= p then return end
         local ok, user = pcall(json.decode, body or '')
         local url = ok and type(user) == 'table' and PVP.AvatarUrl(id, user.avatar)
         if not url or url == p.avatar then return end
@@ -103,6 +115,7 @@ end
 -- Quem ainda não tem aparência recebe uma por defeito (gravada pelo servidor, via export do esx_skin) e muda-a no
 -- Vestuário. O editor do esx_skin não é usado: só abre com o esx_identity/esx_multicharacter, que não existem aqui.
 local DEFAULT_SKIN = { sex = 0 }
+for key, n in pairs(Config.Clothing.Default.m) do DEFAULT_SKIN[key] = n end -- roupa inicial masculina
 
 local function ensureSkin(src, identifier)
     local skin = DB.GetSkin(identifier)
@@ -144,12 +157,14 @@ local function loadPlayer(src, xPlayer)
         matches = row.matches_played,
         settings = Settings.Sanitize(DB.GetSettings(xPlayer.identifier)),
         inventory = DB.GetInventory(xPlayer.identifier),
+        counts = DB.GetCounts(xPlayer.identifier), -- [item] = quantidade, só os repetidos
         equipped = DB.GetEquipped(xPlayer.identifier),
         skin = ensureSkin(src, xPlayer.identifier),
         skinRev = (previous and previous.skinRev or 0) + 1,
     }
 
     PVP.Players[src].weaponXp, PVP.Players[src].attachments, PVP.Players[src].weaponStats = DB.GetLoadout(xPlayer.identifier)
+    PVP.Players[src].settings = Settings.Sanitize(PVP.Players[src].settings, PVP.Players[src].inventory) -- som de kill que não tem volta ao grátis
 
     -- Cada jogador no lobby tem o seu próprio routing bucket: ninguém de fora interfere com a cena.
     local bucket = Config.Lobby.BucketOffset + src
@@ -204,6 +219,7 @@ lib.callback.register('pvp:getLobbyData', function(src)
         settings = p.settings,
         equipped = p.equipped,
         admin = Admin.Is(src) or nil, -- só mostra a aba Admin; cada ação volta a verificar no servidor
+        staff = Admin.IsMod(src) or nil, -- moderador: aba Admin só com a Moderação
     }
 end)
 

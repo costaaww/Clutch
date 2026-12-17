@@ -12,6 +12,7 @@ function PVP.GrantWeaponXp(src, weaponId, headshot)
     local p = PVP.Players[src]
     if not p or not p.weaponXp or not Weapons.ById[weaponId] then return end
     local amount = Loadout.XpKill + (headshot and Loadout.XpHeadshot or 0)
+    if Progression.IsPremium(p) then amount = math.floor(amount * Config.BattlePass.PremiumWeaponXp) end
     local before = p.weaponXp[weaponId] or 0
     p.weaponXp[weaponId] = before + amount
     DB.AddWeaponXp(p.identifier, weaponId, amount)
@@ -60,7 +61,7 @@ end)
 lib.callback.register('pvp:loadout:attach', function(src, data)
     local p = PVP.Players[src]
     if not p or not p.weaponXp then return { ok = false, error = T.NotLoaded } end
-    if not Utils.Throttle(src, 'loadout:attach', 300) then return { ok = false, error = T.TooFast } end
+    if not Utils.Throttle(src, 'loadout:attach', 100) then return { ok = false, error = T.TooFast } end
     if type(data) ~= 'table' or not Weapons.ById[data.weapon] or type(data.slot) ~= 'string' then return { ok = false, error = T.ItemNotFound } end
 
     local id = data.attachment

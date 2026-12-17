@@ -3,6 +3,9 @@ import { t } from '../i18n'
 import { formatClock, useNow } from '../hooks/useNow'
 import type { GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot } from '../types'
 import { BuyMenu, ItemIcon, weaponImage } from './BuyMenu'
+import { keyOf, useBinds } from '../binds'
+import { useEffect, useState } from 'react'
+import { goSound, warmAudio } from '../pages/ShopPage'
 
 const SIDE: Record<Side, string> = { attackers: 'Atacantes', defenders: 'Defensores' }
 export const SIDE_LABEL = new Proxy(SIDE, { get: (o, k: Side) => t(o[k]) }) // traduzido a cada leitura
@@ -10,8 +13,6 @@ export const otherSide = (side: Side): Side => (side === 'attackers' ? 'defender
 
 interface Props {
   game: GameState
-  /** Hitmarker atual: kill = abate confirmado pelo servidor. */
-  hit: { key: number; kill: boolean } | null
   /** Nome do colega observado depois de morrer. */
   spectating: string | null
   kills: KillFeed[]
@@ -58,22 +59,47 @@ export function TeamTable({ side, players, mine, money = false, me, score }: { s
 }
 
 /** HUD da partida: marcador, relógio, vivos, killfeed, consumíveis, dinheiro, menu de compra e TAB. */
-export function GameHud({ game, hit, kills, scoreboard, outside, spectating, buyOpen, slot, vitals, run }: Props) {
+export function GameHud({ game, kills, scoreboard, outside, spectating, buyOpen, slot, vitals, run }: Props) {
   const now = useNow()
+  const binds = useBinds()
   const left = game.deadline - now
   const mine = game.myTeam
+  // Fim da contagem: o som e o "LUTA!" saem no instante exato em que o "1" desaparece (mesmo prazo que a contagem).
+  const [go, setGo] = useState(0)
+  useEffect(() => {
+    if (game.phase !== 'buy') return
+    const wait = game.deadline - Date.now()
+    if (wait <= 0) return
+    const warm = setTimeout(warmAudio, Math.max(0, wait - 3500))
+    const fire = setTimeout(() => { goSound(); setGo(Date.now()) }, wait)
+    return () => { clearTimeout(warm); clearTimeout(fire) }
+  }, [game.phase, game.round, game.deadline])
+  useEffect(() => {
+    if (!go) return
+    const id = setTimeout(() => setGo(0), 750)
+    return () => clearTimeout(id)
+  }, [go])
   const enemy = otherSide(mine)
   const eco = game.economy
 
-  const pips = (side: Side) => (
-    <div className={`pips ${side}`}>
-      {game.teams[side].map(p => <span key={p.id} className={`pip ${p.alive && !p.left ? 'alive' : ''}`} />)}
-    </div>
-  )
+  // Fotos quadradas lado a lado (como no CS2); quem morreu ou saiu fica a preto e branco.
+  const roster = (side: Side, right = false) => {
+    const alive = game.teams[side].filter(p => p.alive && !p.left).length
+    return (
+      <div className={`hud-team ${side} ${right ? 'right' : ''}`}>
+        <div className="hud-faces">
+          {game.teams[side].map(p => (
+            <span key={p.id} className={`hud-face ${p.alive && !p.left ? '' : 'dead'}`} title={p.name}><Avatar src={p.avatar} name={p.name} size={40} /></span>
+          ))}
+        </div>
+        <span className="hud-alive">{t(alive === 1 ? '{0} vivo' : '{0} vivos', alive)}</span>
+      </div>
+    )
+  }
 
   let banner: { title: string; sub: string; cls: string } | null = null
   if (game.phase === 'buy') {
-    const weapon = t(eco.canBuy ? 'Carrega em B para comprar' : 'Fase de compra')
+    const weapon = eco.canBuy ? t('Carrega em {0} para comprar', keyOf(binds, 'buy', 'B')) : t('Fase de compra')
     banner = game.swapped
       ? { title: t('Troca de lados'), sub: t('Agora és {0} · {1}', SIDE_LABEL[mine].toLowerCase(), weapon), cls: '' }
       : { title: t('Ronda {0}', game.round), sub: weapon, cls: '' }
@@ -85,21 +111,20 @@ export function GameHud({ game, hit, kills, scoreboard, outside, spectating, buy
   return (
     <div className="hud">
       <div className="hud-top">
-        {pips(mine)}
+        {roster(mine)}
         <div className={`hud-score ${mine}`}>
           <b>{game.score[mine]}</b>
           <small>{SIDE_LABEL[mine]}</small>
         </div>
         <div className="hud-center">
           <div className={`hud-clock mono ${game.phase === 'live' && left < 10000 ? 'urgent' : ''}`}>{formatClock(left)}</div>
-          <div className="hud-round">{t('Ronda {0} · {1} · até {2}', game.round, t(game.map), game.roundsToWin)}</div>
           {game.overtime && <div className="hud-overtime">{t('Prolongamento')}</div>}
         </div>
         <div className={`hud-score ${enemy}`}>
           <b>{game.score[enemy]}</b>
           <small>{SIDE_LABEL[enemy]}</small>
         </div>
-        {pips(enemy)}
+        {roster(enemy, true)}
       </div>
 
       <div className="killfeed">
@@ -118,7 +143,6 @@ export function GameHud({ game, hit, kills, scoreboard, outside, spectating, buy
         })}
       </div>
 
-      {hit && <div key={hit.key} className={`hitmarker ${hit.kill ? 'kill' : ''}`} />}
 
       {spectating && (
         <div className="spectate-bar">
@@ -130,12 +154,30 @@ export function GameHud({ game, hit, kills, scoreboard, outside, spectating, buy
 
       {outside && <div className="zone-warning">{t('Fora da zona — volta para dentro!')}</div>}
 
-      {banner && !buyOpen && (
+      {banner && !buyOpen && !(game.phase === 'buy' && left <= 3000) && ( // nos últimos 3 s fica só a contagem
         <div className={`hud-banner ${banner.cls}`} key={`${game.round}-${game.phase}`}>
           <h2>{banner.title}</h2>
           <p>{banner.sub}</p>
         </div>
       )}
+
+      {/* Últimos 3 s da fase de compra: 3, 2, 1 (o som e o "LUTA!" saem quando o 1 desaparece). */}
+      {game.phase === 'buy' && left > 0 && left <= 3000 && (
+        (() => {
+          const n = Math.ceil(left / 1000)
+          return (
+            <div className={`round-countdown ${n === 1 ? 'last' : ''}`} key={n}>
+              <span className="rc-label">{t('A ronda começa em')}</span>
+              <div className="rc-num">
+                <svg viewBox="0 0 120 120" aria-hidden="true"><circle className="rc-track" cx="60" cy="60" r="54" /><circle className="rc-ring" cx="60" cy="60" r="54" /></svg>
+                <b>{n}</b>
+              </div>
+            </div>
+          )
+        })()
+      )}
+
+      {go > 0 && <div className="round-go" key={go}><b>{t('LUTA!')}</b></div>}
 
       {buyOpen && eco.canBuy && <BuyMenu economy={eco} items={game.items} run={run} />}
 
@@ -158,7 +200,7 @@ export function GameHud({ game, hit, kills, scoreboard, outside, spectating, buy
             <div className="charges">
               {Array.from({ length: i.max }, (_, n) => <span key={n} className={n < i.count ? 'on' : ''} />)}
             </div>
-            <kbd>{i.key}</kbd>
+            <kbd>{keyOf(binds, i.id, i.key)}</kbd>
           </div>
         ))}
       </div>
@@ -176,7 +218,7 @@ export function GameHud({ game, hit, kills, scoreboard, outside, spectating, buy
           const weapon = id === 'knife' ? 'knife' : eco[id]
           return (
             <div key={key} className={`arm ${slot === id ? 'active' : ''} ${weapon ? '' : 'empty'}`}>
-              <kbd>{key}</kbd>
+              <kbd>{keyOf(binds, id, key)}</kbd>
               {weapon ? <WeaponIcon id={weapon} /> : <span className="arm-none">{id === 'primary' ? t('Sem arma principal') : '—'}</span>}
             </div>
           )

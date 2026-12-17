@@ -1,14 +1,44 @@
 -- Roupa (client): pedidos da NUI do Vestuário e a ferramenta de fotos /pvpfotos (só admins).
 PVP.Forward('clothing:get', 'pvp:clothing:get')
 PVP.Forward('clothing:buy', 'pvp:clothing:buy')
+PVP.Forward('inventory:get', 'pvp:inventory:get')
+PVP.Forward('inventory:openBox', 'pvp:inventory:openBox')
+RegisterNUICallback('inventory:useSound', function(data, cb)
+    local res = PVP.Localize(lib.callback.await('pvp:inventory:useSound', false, data))
+    if res.ok then PVP.settings = res.settings end
+    cb(res)
+end)
+PVP.Forward('clothing:buyPack', 'pvp:clothing:buyPack')
+PVP.Forward('clothing:saveFit', 'pvp:clothing:saveFit')
+
+-- Um admin gravou o ajuste de um casaco: vale já, sem restart.
+RegisterNetEvent('pvp:clothing:fit', function(sex, torso, arms, tshirt)
+    Clothing.Fit[sex] = Clothing.Fit[sex] or {}
+    Clothing.Fit[sex][torso] = { arms = arms, tshirt = tshirt }
+end)
 
 -- Peça recebida fora do Vestuário (caixa de roupa): a grelha marca-a logo como tua.
 RegisterNetEvent('pvp:clothing:owned', function(id) PVP.SendUI('clothing:owned', id) end)
 
+-- Nome que o GTA dá à peça (o das lojas de roupa). Só as peças das lojas/DLC têm; as outras devolvem nil.
+-- A struct ShopPedComponent/ShopPedProp tem 136 bytes e o texto (label) começa no byte 72.
+local function gtaName(ped, slot, n)
+    local ok, name = pcall(function()
+        local hash = slot.prop and GetHashNameForProp(ped, slot.id, n, 0) or GetHashNameForComponent(ped, slot.id, n, 0)
+        if not hash or hash == 0 then return end
+        local blob = ('\0'):rep(136)
+        Citizen.InvokeNative(slot.prop and 0x5D5CAFF661DDF6FC or 0x74C0E2A57EC66760, hash, blob) -- GetShopPedProp / GetShopPedComponent
+        local label = blob:sub(73):match('^[^%z]+')
+        local text = label and GetLabelText(label)
+        if text and text ~= 'NULL' and text ~= '' then return text end
+    end)
+    return ok and name or nil
+end
+
 -- ---------------------------------------------------------------------------
 -- /pvpfotos [campo | contar | parar]
 --   sem argumento: mede quantas peças há (data/clothing.json) e fotografa as que ainda não têm foto;
---   campo (ex.: torso_1): só esse campo; contar: só mede; parar: termina a sessão em curso.
+--   campo (ex.: torso_1): só esse campo; campo + número [m|f] (ex.: torso_1 264 m): refaz só essa foto; contar: só mede; parar: termina.
 -- Cada peça é vestida num boneco à frente de um fundo verde; a NUI recorta, tira o verde e devolve um webp,
 -- que o servidor grava em clothes/. As fotos novas aparecem na grelha depois de "restart pvp".
 -- ---------------------------------------------------------------------------
@@ -24,10 +54,7 @@ local FRAMING = {
     mask_1    = { bone = 31086, z = 0.03,  dist = 0.70 }, -- SKEL_Head
     helmet_1  = { bone = 31086, z = 0.10,  dist = 0.80 },
     glasses_1 = { bone = 31086, z = 0.03,  dist = 0.55 },
-    ears_1    = { bone = 31086, z = 0.00,  dist = 0.55, side = true },
     chain_1   = { bone = 39317, z = -0.12, dist = 0.80 }, -- SKEL_Neck_1
-    watches_1 = { bone = 18905, z = 0.00,  dist = 0.55, side = true }, -- SKEL_L_Hand
-    bracelets_1 = { bone = 57005, z = 0.00, dist = 0.55, side = true, right = true }, -- SKEL_R_Hand
 }
 
 local session -- { stop = bool } enquanto /pvpfotos corre
@@ -43,7 +70,7 @@ RegisterNUICallback('clothing:photoDone', function(data, cb)
     if type(data.image) == 'string' and data.image ~= '' then
         TriggerLatentServerEvent('pvp:clothing:photo', 200000, job.sex, job.key, job.n, data.image)
         taken = taken + 1
-        if taken % 50 == 0 then lib.notify({ description = ('%d fotos tiradas.'):format(taken), type = 'inform' }) end
+        if taken % 50 == 0 then PVP.SendUI('notify', { type = 'info', text = ('%d fotos tiradas.'):format(taken) }) end
     else
         print(('[pvpfotos] %s %s %d: recorte falhou, peça saltada'):format(job.sex, job.key, job.n))
     end
@@ -97,10 +124,10 @@ local function frame(cam, ped, key)
     return target, dir
 end
 
-local function screenshot()
+local function screenshot(encoding) -- 'jpg' (fotos das peças, a NUI recorta e passa a webp) ou 'webp' (mapas)
     local p = promise.new()
     local answered = false
-    exports['screenshot-basic']:requestScreenshot({ encoding = 'jpg', quality = 0.95 }, function(data) if not answered then answered = true; p:resolve(data) end end)
+    exports['screenshot-basic']:requestScreenshot({ encoding = encoding or 'jpg', quality = encoding == 'webp' and 0.85 or 0.95 }, function(data) if not answered then answered = true; p:resolve(data) end end)
     SetTimeout(5000, function() if not answered then answered = true; p:resolve(false) end end)
     return Citizen.Await(p)
 end
@@ -124,9 +151,20 @@ local function process(sex, key, n, image)
     end)
 end
 
-local function notify(text) lib.notify({ description = text, type = 'inform' }) print('[pvpfotos] ' .. text) end
+local function notify(text) PVP.SendUI('notify', { type = 'info', text = text }) print('[pvpfotos] ' .. text) end
 
-local function run(only)
+--- Casaco vestido como no Vestuário: roupa de base + o casaco, pelo mesmo Appearance.Apply (que faz o Clothing.Normalize:
+--- braços e t-shirt do ajuste da staff). Devolve os braços que ficaram, para o fio dos frames não os trocar.
+local function wearJacket(ped, sex, n)
+    local skin = { sex = sex == 'f' and 1 or 0 }
+    for key, v in pairs(Config.Clothing.PhotoBase[sex]) do skin[key] = v end
+    skin.torso_1 = n
+    wear(ped, Clothing.SlotByKey.torso_1, n) -- pré-carrega o casaco
+    Appearance.Apply(ped, skin)
+    return GetPedDrawableVariation(ped, 3)
+end
+
+local function run(only, redo, one, oneSex) -- one = só essa peça (refaz a foto), oneSex = só esse sexo
     local base = Config.Lobby.Origin
     if Lobby.open then PVP.CloseLobby() end
     DoScreenFadeOut(200)
@@ -147,9 +185,15 @@ local function run(only)
     CreateThread(function()
         while session do
             HideHudAndRadarThisFrame()
-            -- Braços SEMPRE os de base (Config.Clothing.PhotoBase), em todos os frames.
+            -- Só os bonecos das fotos ficam visíveis: outros jogadores no lobby (ou peds perto) entravam no enquadramento.
+            local mine = {}
+            for _, ped in pairs(session.peds or {}) do mine[ped] = true end
+            for _, ped in ipairs(GetGamePool('CPed')) do
+                if not mine[ped] then SetEntityLocallyInvisible(ped) end
+            end
+            -- Braços SEMPRE os de base (Config.Clothing.PhotoBase) ou os do casaco a ser fotografado, em todos os frames.
             for sex, ped in pairs(not session.armsFree and session.peds or {}) do -- exceto ao fotografar os próprios braços
-                local arms = Config.Clothing.PhotoBase[sex].arms
+                local arms = session.arms and session.arms[sex] or Config.Clothing.PhotoBase[sex].arms
                 if GetPedDrawableVariation(ped, 3) ~= arms then SetPedComponentVariation(ped, 3, arms, 0, 0) end
             end
             NetworkOverrideClockTime(12, 0, 0)
@@ -177,34 +221,66 @@ local function run(only)
             dressBase(ped, sex)
             peds[sex] = ped
             for _, slot in ipairs(Clothing.Slots) do
-                counts[sex][slot.key] = slot.prop and GetNumberOfPedPropDrawableVariations(ped, slot.id) or GetNumberOfPedDrawableVariations(ped, slot.id)
+                if not slot.gloves then counts[sex][slot.key] = slot.prop and GetNumberOfPedPropDrawableVariations(ped, slot.id) or GetNumberOfPedDrawableVariations(ped, slot.id) end
+            end
+        end
+    end
+    -- Peças de DLC (Config.Clothing.Collections): coleção + número local → número global neste game build.
+    counts.extra = { m = {}, f = {} }
+    for key, bySex in pairs(Config.Clothing.Collections or {}) do
+        local slot = Clothing.SlotByKey[key]
+        for _, sex in ipairs({ 'm', 'f' }) do
+            if slot and peds[sex] and type(bySex[sex]) == 'table' then
+                local out = {}
+                for i, ref in ipairs(bySex[sex]) do
+                    local ok, n = pcall(GetPedDrawableGlobalIndexFromCollection, peds[sex], slot.id, ref[1], ref[2])
+                    out[i] = ok and math.tointeger(n) or -1
+                    print(('[pvpfotos] %s %s %s^%03d → %s'):format(sex, key, ref[1], ref[2], tostring(out[i])))
+                end
+                counts.extra[sex][key] = out
             end
         end
     end
     if not lib.callback.await('pvp:clothing:saveCounts', false, counts) then notify('Não foi possível gravar data/clothing.json.') end
-    notify('Peças contadas e gravadas em data/clothing.json.')
+    for _, sex in ipairs({ 'm', 'f' }) do
+        if peds[sex] then
+            for _, slot in ipairs(Clothing.Slots) do
+                local list = {}
+                for n = 0, (counts[sex][slot.key] or 0) - 1 do list[tostring(n)] = gtaName(peds[sex], slot, n) end
+                lib.callback.await('pvp:clothing:saveNames', false, sex, slot.key, list)
+            end
+        end
+    end
+    notify('Peças contadas e nomes gravados em data/clothing.json.')
 
     taken = 0
     if only ~= 'contar' then
         for _, sex in ipairs({ 'm', 'f' }) do -- masculino primeiro (pairs não tem ordem)
-            local ped = peds[sex]
+            local ped = (not oneSex or oneSex == sex) and peds[sex]
             if ped then
             SetEntityVisible(ped, true, false)
             for _, slot in ipairs(Clothing.Slots) do
                 if session.stop then break end
-                if not only or only == slot.key then
+                if not slot.gloves and (not only or only == slot.key) then
                     session.armsFree = slot.key == 'arms'
                     local done = {}
-                    for _, n in ipairs(lib.callback.await('pvp:clothing:photosDone', false, sex, slot.key) or {}) do done[n] = true end
-                    for n = 0, (counts[sex][slot.key] or 0) - 1 do -- inclui a 0 (roupa por defeito): também tem foto
+                    if not redo and not one then -- refazer: tira outra vez as que já têm foto (substitui o ficheiro)
+                        for _, n in ipairs(lib.callback.await('pvp:clothing:photosDone', false, sex, slot.key) or {}) do done[n] = true end
+                    end
+                    for n = one or 0, one or (counts[sex][slot.key] or 0) - 1 do -- inclui a 0 (roupa por defeito): também tem foto
                         if session.stop then break end
-                        if not done[n] then
+                        if not done[n] and n < (counts[sex][slot.key] or 0) then
                             -- Cada passo fica no F8 (se travar, a última linha diz onde); um erro numa peça salta-a.
                             local tag = ('%s %s %d'):format(sex, slot.key, n)
                             local ok, err = pcall(function()
                                 dressBase(ped, sex)
-                                wear(ped, slot, n)
-                                if not session.armsFree then SetPedComponentVariation(ped, 3, Config.Clothing.PhotoBase[sex].arms, 0, 0) end -- braços de base sempre, por cima do que a peça tenha mudado
+                                session.arms = nil
+                                if slot.key == 'torso_1' then
+                                    session.arms = { [sex] = wearJacket(ped, sex, n) }
+                                else
+                                    wear(ped, slot, n)
+                                end
+                                if not session.armsFree then SetPedComponentVariation(ped, 3, session.arms and session.arms[sex] or Config.Clothing.PhotoBase[sex].arms, 0, 0) end -- braços certos, por cima do que a peça tenha mudado
                                 local target, dir = frame(cam, ped, slot.key)
                                 local back = target - dir * 1.2 -- parede 1,2 m atrás da peça, perpendicular à câmara
                                 local side = vec3(-dir.y, dir.x, 0.0) * 4.0
@@ -262,14 +338,16 @@ RegisterCommand('pvpfotos', function(_, args)
     if arg and arg ~= 'contar' and not Clothing.SlotByKey[arg] then
         local keys = {}
         for _, s in ipairs(Clothing.Slots) do keys[#keys + 1] = s.key end
-        return notify('Campo desconhecido. Usa: contar, parar ou ' .. table.concat(keys, ', '))
+        return notify('Campo desconhecido. Usa: contar, parar ou ' .. table.concat(keys, ', ') .. ' (+ refazer para tirar outra vez as que já existem, ou + número [m|f] para refazer só uma peça)')
     end
     if Game.active then return notify('Não podes usar isto durante uma partida.') end
     if not lib.callback.await('pvp:clothing:photoStart', false) then return notify(Config.Text.NoPermission) end
     if GetResourceState('screenshot-basic') ~= 'started' then return notify('O resource screenshot-basic não está a correr.') end
     session = { stop = false }
     CreateThread(function()
-        local ok, err = pcall(run, arg)
+        local one = math.tointeger(tonumber(args[2])) -- /pvpfotos torso_1 264 m → refaz só essa foto
+        local oneSex = (args[3] == 'm' or args[3] == 'f') and args[3] or nil
+        local ok, err = pcall(run, arg, args[2] == 'refazer', one and one >= 0 and one or nil, oneSex)
         if not ok then notify('Erro: ' .. tostring(err)) end
         finish()
     end)
@@ -278,7 +356,7 @@ end, false)
 -- ---------------------------------------------------------------------------
 -- /pvpmapa <id> (só admins): câmara livre sobre o mapa para tirar a imagem do ecrã de escolha de mapa.
 -- WASD + rato movem, Q/E descem/sobem, Shift mais rápido, roda do rato = zoom, Enter = foto, Backspace = cancelar.
--- A foto (sem HUD) é gravada pelo servidor em maps/<id>.jpg; aparece depois de "restart pvp".
+-- A foto (sem HUD) é gravada pelo servidor em maps/<id>.webp; aparece depois de "restart pvp".
 -- ---------------------------------------------------------------------------
 local mapping = false
 
@@ -352,7 +430,7 @@ local function mapPhoto(map)
             end
         end)
         Wait(100) -- o texto de ajuda desaparece
-        local shot = screenshot()
+        local shot = screenshot('webp')
         capturing = false
         if shot then
             TriggerLatentServerEvent('pvp:maps:photo', 500000, map.id, (shot:gsub('^data:image/[%w]+;base64,', '')))

@@ -1,4 +1,4 @@
-export type Tab = 'play' | 'loadout' | 'pass' | 'wardrobe' | 'shop' | 'settings' | 'ranking' | 'admin'
+export type Tab = 'play' | 'loadout' | 'pass' | 'wardrobe' | 'inventory' | 'shop' | 'settings' | 'ranking' | 'admin'
 
 export type PlayerStatus = 'available' | 'searching' | 'in_match'
 
@@ -69,6 +69,10 @@ export interface WardrobeField {
   key: string
   label: string
   kind: string
+  /** Câmara própria deste campo (ex.: relógio → pulso); senão usa a da secção. */
+  camera?: string
+  /** Não aparece no editor (ex.: t-shirt, que vem do casaco). */
+  hidden?: boolean
   /** Nomes por valor (ex.: sexo). */
   names?: string[]
   step?: number
@@ -223,6 +227,9 @@ export interface KillFeed {
   mine?: boolean
 }
 
+/** Peça recebida no fim da partida (sorteada no servidor). */
+export interface MatchDrop { id: string; name: string; rarity: string; label: string; color: string; count: number }
+
 export interface GameResult {
   won: boolean
   winner: Side
@@ -234,6 +241,7 @@ export interface GameResult {
   mmrAfter?: number
   rank?: Rank
   teams: Record<Side, GamePlayer[]>
+  drops?: MatchDrop[]
 }
 
 export interface LeaderboardEntry {
@@ -271,7 +279,6 @@ export interface Mode {
 }
 
 export interface Settings {
-  hitmarker: boolean
   killSound: boolean
   killSoundId: string
   language: string
@@ -281,6 +288,11 @@ export interface Settings {
   hour: number
   /** Aceita pedidos de amizade. */
   friendRequests: boolean
+  boostFps: boolean
+  /** Rádio (pma-voice): volume 0-100 e bips ao falar. */
+  radioVolume?: number
+  radioClicks?: boolean
+  keys?: Record<string, string>
 }
 
 export interface ShopItem {
@@ -314,7 +326,9 @@ export interface ShopData extends Result {
   daily: ShopItem[]
   dailyEndsIn: number
   bundle: ShopBundle
-  bundleEndsIn: number
+  /** Sem valor: o pacote fica até a staff agendar outro. */
+  bundleEndsIn?: number
+  /** Caixa de roupa à venda: preço e probabilidade (weight) de cada raridade. */
 }
 
 export interface WeaponInfo {
@@ -351,10 +365,12 @@ export interface WardrobeData extends Result {
 }
 
 export interface LobbyOpen {
+  coinPackages?: CoinPackage[]
+  keyBinds?: import('./binds').KeyBindDef[]
+  keyOptions?: Record<string, number>
   weapons: WeaponInfo[]
   wardrobe: WardrobeSection[]
   settings: Settings
-  killSounds: { id: string; label: string }[]
   weathers: { id: string; label: string }[]
   hours?: { id: number; label: string }[]
   selfId: number
@@ -369,6 +385,8 @@ export interface LobbyOpen {
   reportReasons?: { id: string; label: string }[]
   /** Só true para admins (mostra a aba Admin; o servidor verifica cada ação). */
   admin?: boolean
+  /** Staff (moderador ou admin): aba Admin só com a Moderação. */
+  staff?: boolean
   /** Dicionários do Lua (shared/lang.lua) por idioma. */
   lang: Record<string, Record<string, string>>
 }
@@ -409,31 +427,65 @@ export interface ChatMessage {
   text: string
 }
 
+/** Pacote de Coins à venda na Tebex (Config.CoinPackages). */
+export interface CoinPackage {
+  id: string
+  coins: number
+  bonus?: number
+  price: string
+  url: string
+  tag?: string
+}
+
 export interface ClothingRarity {
   id: string
   label: string
   color: string
   price: number
+  /** Probabilidade relativa numa caixa. */
+  weight?: number
 }
 
 /** Vestuário: peças que o jogador tem (ids 'cloth:<m|f>:<campo>:<n>') e campos que são roupa. */
 export interface ClothingData extends Result {
+  /** Sexo da personagem guardada ('m' | 'f'). */
+  sex?: string
+  /** Pacotes de roupa (Config.Clothing.Packs) com o preço já ajustado pelo servidor. */
+  packs?: { id: string; label: string; price: number; fullPrice: number; items: string[]; owned: boolean }[]
   owned: string[]
-  slots: { key: string; free?: boolean; prop?: boolean }[]
+  /** Loja diária de roupa deste jogador (ids) e segundos até renovar. */
+  daily?: string[]
+  dailyEndsIn?: number
+  /** only = lista fechada de peças (todas grátis). */
+  slots: { key: string; free?: boolean; prop?: boolean; only?: number[]; extraFree?: number[] }[]
   rarities: ClothingRarity[]
   /** Raridade de peças acima de Comum: { [id]: rarityId }. */
   rarity: Record<string, string>
+  /** Lista fechada por sexo: { m: { torso_1: [0, 1, 4, ...] } }. */
+  list?: Record<string, Record<string, number[]>>
+  /** Nomes do GTA: { m: { torso_1: { '15': 'Nome' } } }. */
+  names?: Record<string, Record<string, Record<string, string>>>
+  /** Roupa inicial grátis por sexo: { m: { torso_1: 38 } }. */
+  defaults?: Record<string, Record<string, number>>
+  /** Nomes à mão por id ('cloth:m:torso_1:15'), têm prioridade. */
+  customNames?: Record<string, string>
 }
 
 export interface PassReward {
   coins?: number
   crate?: boolean
+  crateId?: string
   item?: string
   label?: string
   weapon?: string
+  /** Arma e modelo da skin (para a ver em 3D, como na Loja). */
+  weaponId?: string
+  model?: string
   icon?: string
   color?: string
   rarity?: string
+  /** Som de kill (id em Config.Settings.KillSounds). */
+  sound?: string
 }
 
 export interface PassLevel {
@@ -450,13 +502,20 @@ export interface Challenge {
   goal: number
   progress: number
   completed: boolean
-  coins: number
+  /** Recompensa já resgatada (o servidor só paga quando o jogador carrega em Resgatar). */
+  claimed?: boolean
   xp: number
-  /** Dá também uma caixa de roupa. */
-  crate?: boolean
+  /** Desafio extra do passe premium; locked = o jogador não tem o premium. */
+  premium?: boolean
+  locked?: boolean
+  /** Dá também uma caixa: o nome dela. */
+  crate?: string
+  crateId?: string
 }
 
 export interface PassData extends Result {
+  /** O que o premium dá além das recompensas: desafios extra e % de XP a mais nas armas. */
+  perks?: { daily: number; weekly: number; weaponXp: number }
   season: SeasonInfo
   xp: number
   level: number

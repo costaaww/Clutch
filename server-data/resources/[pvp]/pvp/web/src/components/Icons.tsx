@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { ReactNode } from 'react'
 
 type P = { size?: number }
@@ -14,13 +15,29 @@ export const CrownIcon = ({ size = 14 }: P) => (
   </svg>
 )
 
-export const CoinIcon = ({ size = 16 }: P) => (
-  <svg width={size} height={size} viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="10" fill="#f2c14e" />
-    <circle cx="12" cy="12" r="6.5" fill="none" stroke="#a8781c" strokeWidth="2" />
-    <path d="M12 8.5v7" stroke="#a8781c" strokeWidth="2" strokeLinecap="round" />
-  </svg>
-)
+/** Coin do servidor: moeda cinzenta, vermelha e preta com o emblema da logo (C aberto + mira). Igual a web/public/coin.svg. */
+export const CoinIcon = ({ size = 16 }: P) => {
+  const id = 'coin' + useId().replace(/:/g, '') // ':' do useId parte o url(#...) em alguns browsers
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64">
+      <defs>
+        <linearGradient id={`${id}g`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#4a4e57" />
+          <stop offset=".5" stopColor="#24272d" />
+          <stop offset="1" stopColor="#0c0d10" />
+        </linearGradient>
+      </defs>
+      <circle cx="32" cy="32" r="30" fill="#8a8f99" />
+      <circle cx="32" cy="32" r="27" fill={`url(#${id}g)`} />
+      <circle cx="32" cy="32" r="22.5" fill="none" stroke="#ff4f5e" strokeWidth="1.5" opacity=".7" />
+      <g transform="translate(32 32) scale(.62) translate(-32 -32)">
+        <path d="M48.85 17.86 A22 22 0 1 0 48.85 46.14" fill="none" stroke="#c9ccd2" strokeWidth="8" strokeLinecap="round" />
+        <path d="M62 32 H44" stroke="#ff4f5e" strokeWidth="5" />
+        <path d="M32 24 L40 32 L32 40 L24 32 Z" fill="#ff4f5e" />
+      </g>
+    </svg>
+  )
+}
 
 export const UserPlusIcon = ({ size = 16 }: P) =>
   svg(size, <><circle cx="9" cy="8" r="4" /><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7" /><path d="M19 8v6M16 11h6" /></>)

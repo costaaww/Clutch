@@ -13,25 +13,28 @@ interface Props {
   run: Run
   /** Fundo pedido ao App: boneco sobre o fundo dos menus enquanto o editor está aberto. */
   onView: (view: WardrobeView) => void
+  /** Admin: mostra o ajuste do casaco (braços + t-shirt). */
+  admin?: boolean
 }
 
 /** editor = boneco sobre o fundo dos menus; covered = painel sem a cena. */
 export type WardrobeView = 'scene' | 'editor' | 'covered'
 
 /** Vestuário: editor de personagem (pré-visualização no PED do lobby). As skins de armas estão no Loadout. */
-export function WardrobePage({ sections, skin, run, onView }: Props) {
+export function WardrobePage({ sections, skin, run, onView, admin }: Props) {
   useEffect(() => {
     onView('editor')
     return () => onView('scene')
   }, [onView])
   return (
     <div className="side-page wardrobe">
-      <CharacterEditor sections={sections} saved={skin} run={run} />
+      <CharacterEditor sections={sections} saved={skin} run={run} admin={admin} />
     </div>
   )
 }
 
-function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]; saved: Skin; run: Run }) {
+function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSection[]; saved: Skin; run: Run; admin?: boolean }) {
+  const [fit, setFit] = useState<{ arms: number; tshirt: number } | null>(null) // admin a testar o ajuste do casaco
   const [skin, setSkin] = useState<Skin>(saved)
   const [limits, setLimits] = useState<Record<string, [number, number]>>({})
   const [section, setSection] = useState(sections[0]?.id)
@@ -51,10 +54,10 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
   useNuiEvent<string>('clothing:owned', id => setClothing(c => (c ? { ...c, owned: [...c.owned, id] } : c)))
 
   // Aplica ao PED e recebe a skin corrigida + limites reais do modelo. Só conta a resposta mais recente.
-  const preview = async (next: Skin) => {
+  const preview = async (next: Skin, fitTest?: { arms: number; tshirt: number }) => {
     const id = ++latest.current
     setSkin(next)
-    const res = (await run('wardrobe:preview', { skin: next })) as SkinPreview
+    const res = (await run('wardrobe:preview', { skin: next, fitTest })) as SkinPreview
     if (id !== latest.current || !res.ok) return
     setSkin(res.skin)
     setLimits(res.limits ?? {})
@@ -123,8 +126,12 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
   }
 
   const set = (f: WardrobeField, value: number) => {
+    if (f.key === 'torso_1') setFit(null)
+    if (f.camera && f.camera !== camera) pickCamera(f.camera)
     const next = { ...skin, [f.key]: value }
     if (f.texture) next[f.texture] = 0
+    // Trocar de sexo veste a roupa inicial desse sexo (os números das peças não são os mesmos).
+    if (f.key === 'sex') for (const [key, n] of Object.entries(clothing?.defaults?.[value === 1 ? 'f' : 'm'] ?? {})) { next[key] = n; next[key.replace(/_1$/, '_2')] = 0 }
     setDirty(true)
     preview(next)
   }
@@ -144,14 +151,25 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
   const current = sections.find(s => s.id === section) ?? sections[0]
   const slots = new Map((clothing?.slots ?? []).map(s => [s.key, s]))
   // Secções com roupa mostram a grelha de peças; as restantes (base, cara, cabelo) os seletores.
-  const gridFields = current?.fields.filter(f => slots.has(f.key)) ?? []
+  const gridFields = current?.fields.filter(f => !f.hidden && (slots.has(f.key) || f.kind === 'gloves')) ?? []
   const active = gridFields.find(f => f.key === slot) ?? gridFields[0]
   const sex = skin.sex === 1 ? 'f' : 'm'
   const pieceId = (key: string, n: number) => `cloth:${sex}:${key}:${n}`
   const owns = (key: string, n: number) => {
     const s = slots.get(key)
+    if (s?.only) return s.only.includes(n)
+    if (s?.extraFree?.includes(n) || clothing?.defaults?.[sex]?.[key] === n) return true
     return !s || s.free || n === (s.prop ? -1 : 0) || !!clothing?.owned.includes(pieceId(key, n))
   }
+  // Igual a Clothing.Allowed (shared/clothing.lua): fora das listas fechadas não aparece.
+  const allowed = (key: string, n: number) => {
+    const only = slots.get(key)?.only
+    const list = clothing?.list?.[sex]?.[key]
+    const isDefault = n === (slots.get(key)?.prop ? -1 : 0)
+    return (!list || list.includes(n) || isDefault) && (!only || only.includes(n))
+  }
+  const pieceName = (label: string, key: string, n: number) =>
+    n < 0 ? t('Nenhum') : clothing?.customNames?.[pieceId(key, n)] ?? clothing?.names?.[sex]?.[key]?.[String(n)] ?? `${t(label)} ${n}`
   const rarityOf = (id: string) => clothing?.rarities.find(r => r.id === (clothing.rarity[id] ?? 'Common')) ?? clothing?.rarities[0]
 
   const buy = async (key: string, n: number) => {
@@ -183,39 +201,97 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
   const renderGrid = (f: WardrobeField) => {
     const [min, max] = limits[f.key] ?? [0, -1]
     const worn = skin[f.key] ?? min
-    const query = search.trim()
+    const query = search.trim().toLowerCase()
+    // Luvas: peça paga como as outras; a 0 é "Sem luvas" (grátis, sem foto).
+    const glove = f.kind === 'gloves'
+    const nameOf = (n: number) => (glove ? (n === 0 ? t('Sem luvas') : `${t('Luvas')} ${n}`) : pieceName(f.label, f.key, n))
+    const photo = (n: number) => (n >= (glove ? 1 : 0) ? `../../clothes/${sex}_${f.key}_${n}.webp` : null)
     const values: number[] = []
-    for (let n = min; n <= max; n++) if (!query || String(n).includes(query)) values.push(n)
+    // Só as peças que o jogador tem (e as grátis). Admins veem todas, para poderem fazer o ajuste dos casacos.
+    for (let n = min; n <= max; n++) if (allowed(f.key, n) && (admin || owns(f.key, n) || n === worn) && (!query || nameOf(n).toLowerCase().includes(query))) values.push(n)
+    const first = slots.get(f.key)?.extraFree ?? [] // ex.: "Sem casaco" fica no início da grelha
+    // Ordem: "Sem casaco", depois as que o jogador tem (incluindo grátis), depois as por comprar; o resto por número.
+    const rank = (n: number) => (first.includes(n) ? 0 : owns(f.key, n) ? 1 : 2)
+    values.sort((a, b) => rank(a) - rank(b) || a - b)
     const texture = current?.fields.find(x => x.key === f.texture)
     const wornOwned = owns(f.key, worn)
     const wornRarity = rarityOf(pieceId(f.key, worn))
     return (
       <>
-        <div className="cloth-slots">
+        <div className="wd-cats" style={{ gridTemplateColumns: `repeat(${gridFields.length > 5 ? 3 : Math.max(3, gridFields.length)}, minmax(0, 1fr))` }}>
           {gridFields.map(g => (
-            <button key={g.key} className={`section-tab ${g.key === f.key ? 'active' : ''}`} onClick={() => setSlot(g.key)}>{t(g.label)}</button>
+            <button key={g.key} className={`wd-cat ${g.key === f.key ? 'active' : ''}`} title={t(g.label)} onClick={() => { setSlot(g.key); setSearch('') }}>
+              {SLOT_ICONS[g.key] ?? <span className="cloth-slot-initials">{t(g.label).slice(0, 2)}</span>}
+              <span className="wd-cat-label">{t(g.label)}</span>
+            </button>
           ))}
         </div>
-        <input className="cloth-search" placeholder={t('Procurar número…')} value={search} onChange={e => setSearch(e.target.value)} />
-        <div className="cloth-grid">
+
+
+        <input className="cloth-search" placeholder={t('Procurar…')} value={search} onChange={e => setSearch(e.target.value)} />
+        <div className="wd-grid">
           {values.map(n => {
             const id = pieceId(f.key, n)
             const mine = owns(f.key, n)
             const r = rarityOf(id)
+            const src = photo(n)
             return (
-              <button key={`__`} className={`cloth-tile ${n === worn ? 'active' : ''} ${mine ? '' : 'locked'}`} style={{ '--r': r?.color } as React.CSSProperties}
-                onClick={() => set(f, n)} title={`${t(f.label)} #${n}`}>
-                {n >= 0 && <img key={`__`} src={`../../clothes/${sex}_${f.key}_${n}.webp`} alt="" loading="lazy" draggable={false} onError={e => { e.currentTarget.style.display = 'none' }} />}
-                <span className="cloth-num">{n < 0 ? t('Nenhum') : `#${n}`}</span>
-                {!mine && <span className="cloth-price"><LockIcon size={10} /> {r?.price}</span>}
+              <button key={`tile_${sex}_${f.key}_${n}`} className={`wd-tile ${n === worn ? 'selected' : ''} ${mine ? '' : 'locked'}`} style={{ '--r': r?.color } as React.CSSProperties}
+                onClick={() => set(f, n)} title={nameOf(n)}>
+                <span className={`wd-tile-art ${src ? '' : 'missing'}`}>
+                  <span className="wd-tile-ph">{SLOT_ICONS[f.key] ?? t(f.label).slice(0, 2)}</span>
+                  {src && <img key={`img_${sex}_${f.key}_${n}`} src={src} alt="" decoding="async" draggable={false} onError={e => { e.currentTarget.parentElement?.classList.add('missing'); e.currentTarget.style.display = 'none' }} />}
+                </span>
+                <span className="wd-tile-name">{nameOf(n)}</span>
+                {n === worn && <span className="wd-badge on">✓</span>}
+                {!mine && <span className="wd-badge lock"><LockIcon size={10} /> {r?.price}</span>}
               </button>
             )
           })}
+          {values.length === 0 && <p className="muted small wd-empty">{t('Nenhuma peça encontrada.')}</p>}
         </div>
-        {texture && renderField(texture)}
-        {!wornOwned && wornRarity && (
+
+        {(texture || f.key === 'torso_1') && (
+          <div className="wd-options">
+            {texture && renderField(texture)}
+            {f.key === 'torso_1' && (() => { // a t-shirt vem do casaco; só a cor se escolhe
+              const shirtColor = current?.fields.find(x => x.key === 'tshirt_2')
+              return shirtColor && renderField(shirtColor)
+            })()}
+          </div>
+        )}
+        {admin && f.key === 'torso_1' && (() => {
+          const cur = fit ?? { arms: skin.arms ?? 0, tshirt: skin.tshirt_1 ?? 0 }
+          const step = (field: 'arms' | 'tshirt', dir: number) => {
+            const [min, max] = limits[field === 'arms' ? 'arms' : 'tshirt_1'] ?? [0, 0]
+            let v = cur[field] + dir
+            if (v > max) v = min
+            if (v < min) v = max
+            const next = { ...cur, [field]: v }
+            setFit(next)
+            preview({ ...skin, arms: next.arms, tshirt_1: next.tshirt }, next)
+          }
+          const saveFit = async () => {
+            const res = await run('clothing:saveFit', { sex, torso: skin.torso_1 ?? 0, arms: cur.arms, tshirt: cur.tshirt })
+            if (res.ok) setFit(null)
+          }
+          return (
+            <div className="fit-admin">
+              <div className="option-label">{t('Ajuste do casaco {0} (admin)', skin.torso_1 ?? 0)}</div>
+              {(['arms', 'tshirt'] as const).map(field => (
+                <div key={field} className="picker">
+                  <button className="picker-arrow" onClick={() => step(field, -1)}>‹</button>
+                  <span className="picker-value">{t(field === 'arms' ? 'Braços' : 'T-shirt')} {cur[field]}</span>
+                  <button className="picker-arrow" onClick={() => step(field, 1)}>›</button>
+                </div>
+              ))}
+              <button className="btn small" onClick={saveFit}>{t('Gravar para este casaco')}</button>
+            </div>
+          )
+        })()}
+        {!wornOwned && wornRarity && ( // pré-visualização de uma peça que não tens: a compra fica junto ao Guardar
           <button className="btn cloth-buy" onClick={() => buy(f.key, worn)}>
-            {t('Comprar')} {t(f.label)} #{worn} · <span style={{ color: wornRarity.color }}>{t(wornRarity.label)}</span> · <CoinIcon size={12} /> {wornRarity.price}
+            {t('Comprar')} {nameOf(worn)} · <CoinIcon size={12} /> {wornRarity.price}
           </button>
         )}
       </>
@@ -240,7 +316,7 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
       )}
 
       <div className={`wardrobe-fields ${active ? 'cloth-view' : ''}`}>
-        {active ? renderGrid(active) : current?.fields.map(renderField)}
+        {active ? renderGrid(active) : current?.fields.filter(f => !f.hidden).map(renderField)}
       </div>
 
       <div className="wardrobe-actions">
@@ -252,17 +328,35 @@ function CharacterEditor({ sections, saved, run }: { sections: WardrobeSection[]
 }
 
 /** Só para a pré-visualização no browser; no jogo a lista vem de Config.Lobby.EditCameras. */
-const BROWSER_CAMERAS: EditCamera[] = ['body', 'face', 'torso', 'legs', 'feet'].map(id => ({ id, label: id }))
+const BROWSER_CAMERAS: EditCamera[] = ['body', 'face', 'torso', 'legs', 'wrist', 'feet'].map(id => ({ id, label: id }))
 
 // Ícones das câmaras do editor (ids de Config.Lobby.EditCameras); um id sem ícone mostra as iniciais.
 const svg = (children: JSX.Element) => (
   <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
 )
+// Ícones das peças de roupa (chaves de Config.Wardrobe); uma chave sem ícone mostra as iniciais.
+const slotSvg = (children: JSX.Element) => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+)
+const SLOT_ICONS: Record<string, JSX.Element> = {
+  torso_1: slotSvg(<><path d="M8 3 3 6l2 5 2-1v11h10V10l2 1 2-5-5-3" /><path d="M8 3l4 5 4-5M12 8v13" /></>),
+  tshirt_1: slotSvg(<path d="M8 3 3 6.5l2 3.5 2-1V21h10V9l2 1 2-3.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3Z" />),
+  arms: slotSvg(<><path d="M7 21V12c0-1 .5-2 1.5-2.5L11 8V4.5a1.2 1.2 0 0 1 2.4 0V9" /><path d="M13.4 8.5V3.8a1.2 1.2 0 0 1 2.4 0V9M15.8 8.8V5a1.2 1.2 0 0 1 2.4 0v8.5c0 3-2 5-4.6 5.5L12 21" /></>),
+  pants_1: slotSvg(<path d="M6 3h12l1 18h-5l-2-11-2 11H5L6 3ZM6 7h12" />),
+  shoes_1: slotSvg(<path d="M3 17v-6c0-1 .8-2 2-2h1l3 3 4 1c4 .8 8 2 8 4v1H3ZM3 19.5h18" />),
+  mask_1: slotSvg(<><path d="M4 7c3-2 13-2 16 0v5c0 5-4 9-8 9s-8-4-8-9V7Z" /><path d="M7.5 11h3M13.5 11h3M10 16.5c1.3.7 2.7.7 4 0" /></>),
+  chain_1: slotSvg(<><path d="M5 4c0 6 3 10 7 10s7-4 7-10" /><circle cx="12" cy="17.5" r="3" /></>),
+  helmet_1: slotSvg(<><path d="M4 15c0-5 3.6-9 8-9s8 4 8 9" /><path d="M2 15h17c1.5 0 3 .7 3 2H2v-2Z" /></>),
+  glasses_1: slotSvg(<><circle cx="6.5" cy="14" r="3.5" /><circle cx="17.5" cy="14" r="3.5" /><path d="M10 14c1.3-1 2.7-1 4 0M3 14 2 9M21 14l1-5" /></>),
+  gloves: slotSvg(<path d="M7 21v-6L4.5 11.5a1.5 1.5 0 0 1 2.4-1.8L8 11V5a1.5 1.5 0 0 1 3 0v5V3.5a1.5 1.5 0 0 1 3 0V10V5a1.5 1.5 0 0 1 3 0v6l.5-2a1.5 1.5 0 0 1 3 .5L19 16v5Z" />),
+}
+
 const CAMERA_ICONS: Record<string, JSX.Element> = {
   body: svg(<><circle cx="12" cy="4" r="2" /><path d="M12 6.5v7M7 9.5h10M12 13.5l-3 7.5M12 13.5l3 7.5" /></>),
   face: svg(<><circle cx="12" cy="11" r="7" /><circle cx="9.5" cy="10" r=".6" fill="currentColor" /><circle cx="14.5" cy="10" r=".6" fill="currentColor" /><path d="M9.5 14c1.4 1.2 3.6 1.2 5 0" /></>),
   torso: svg(<path d="M8 3 4 6l2 4 2-1v12h8V9l2 1 2-4-4-3c-.5 1.5-2 2.5-4 2.5S8.5 4.5 8 3Z" />),
   legs: svg(<path d="M7 3h10l1 18h-4.5L12 10l-1.5 11H6L7 3Z" />),
+  wrist: svg(<><rect x="7" y="7" width="10" height="10" rx="2.5" /><path d="M9 7 9.7 3h4.6L15 7M9 17l.7 4h4.6l.7-4M12 10v2.2l1.4 1.2" /></>), // relógio
   feet: svg(<path d="M4 17h16v-1.5c0-1.2-1-2-2.3-2.3L13 12l-2-5H6l-1 5-1 3v2ZM4 17v2h16v-2" />),
 }
 

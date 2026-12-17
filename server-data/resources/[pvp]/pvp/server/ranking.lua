@@ -27,7 +27,7 @@ end
 lib.callback.register('pvp:ranking:get', function(src)
     local p = PVP.Players[src]
     if not p then return { ok = false, error = Config.Text.NotLoaded } end
-    if not Utils.Throttle(src, 'ranking', 500) then return { ok = false, error = Config.Text.TooFast } end
+    if not Utils.Throttle(src, 'ranking', 100) then return { ok = false, error = Config.Text.TooFast } end
 
     if not cached or GetGameTimer() > cached.expires then
         cached = { rows = DB.GetLeaderboard(TOP_SIZE), expires = GetGameTimer() + CACHE_MS }

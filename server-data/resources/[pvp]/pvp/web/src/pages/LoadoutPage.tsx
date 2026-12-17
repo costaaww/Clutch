@@ -49,8 +49,9 @@ export function LoadoutPage({ run }: { run: Run }) {
 
   return (
     <div className="lo">
-      {(['pistol', 'primary', 'melee'] as const).map(cat => (
-        <section key={cat} className="lo-section">
+      {/* Pistolas e corpo a corpo lado a lado, principais por baixo: cabe tudo sem scroll. */}
+      {(['pistol', 'melee', 'primary'] as const).map(cat => (
+        <section key={cat} className={`lo-section lo-${cat}`}>
           <h3 className="lo-kicker">{t(cat === 'pistol' ? 'Pistolas' : cat === 'primary' ? 'Armas principais' : 'Corpo a corpo')}</h3>
           <div className="lo-grid">
             {weapons.filter(w => w.category === cat).map(w => {

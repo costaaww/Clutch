@@ -1,6 +1,7 @@
 import { formatNumber, getLanguage, t } from '../i18n'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { PlayerStatus, Result } from '../types'
+import { AdminStore } from './AdminStore'
 
 interface AdminPlayer { id: number; pid: number; name: string; status: PlayerStatus; match?: number; admin?: boolean }
 interface AdminMatchPlayer { id: number; pid?: number; name: string; side: 'attackers' | 'defenders'; kills: number; deaths: number; left?: boolean }
@@ -61,7 +62,20 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Aba Admin. Só aparece quando o servidor diz que o jogador é admin; o servidor volta a verificar cada ação. */
-export function AdminPage({ run }: { run: (event: string, data?: object) => Promise<Result> }) {
+export function AdminPage({ run, full }: { run: (event: string, data?: object) => Promise<Result>; full: boolean }) {
+  const [page, setPage] = useState<'mod' | 'store'>('mod')
+  if (!full) return <div className="adm-wrap"><Moderation run={run} /></div> // moderador: só a Moderação (a Loja é só admin)
+  const tabs = (
+    <div className="adm-tabs adm-pages">
+      <button className={page === 'mod' ? 'active' : ''} onClick={() => setPage('mod')}>{t('Moderação')}</button>
+      <button className={page === 'store' ? 'active' : ''} onClick={() => setPage('store')}>{t('Loja')}</button>
+    </div>
+  )
+  if (page === 'store') return <div className="adm-wrap">{tabs}<AdminStore run={run} /></div>
+  return <div className="adm-wrap">{tabs}<Moderation run={run} /></div>
+}
+
+function Moderation({ run }: { run: (event: string, data?: object) => Promise<Result> }) {
   const [data, setData] = useState<AdminData | null>(null)
   const [confirm, setConfirm] = useState<string | null>(null)
   const [side, setSide] = useState<Side>('reports')

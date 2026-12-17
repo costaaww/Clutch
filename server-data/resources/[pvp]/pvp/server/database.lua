@@ -145,6 +145,11 @@ function DB.Migrate()
         MySQL.query.await('ALTER TABLE pvp_players ADD COLUMN nickname VARCHAR(16) NULL, ADD UNIQUE KEY uk_pvp_players_nickname (nickname)')
         print('^2[pvp] base de dados: coluna de nomes escolhidos criada (pvp_players.nickname)^7')
     end
+    -- Quantidade de cada item (as caixas podem dar repetidos). Só acrescenta a coluna: os itens existentes ficam com 1.
+    if not hasColumn('pvp_inventory', 'quantity') then
+        MySQL.query.await('ALTER TABLE pvp_inventory ADD COLUMN quantity SMALLINT UNSIGNED NOT NULL DEFAULT 1')
+        print('^2[pvp] base de dados: coluna de quantidade criada (pvp_inventory.quantity)^7')
+    end
     if not hasColumn('pvp_players', 'avatar') then
         MySQL.query.await('ALTER TABLE pvp_players ADD COLUMN avatar VARCHAR(160) NULL')
     end
@@ -292,7 +297,16 @@ function DB.GetInventory(identifier)
     for _, row in ipairs(MySQL.query.await('SELECT item_id, UNIX_TIMESTAMP(acquired_at) AS t FROM pvp_inventory WHERE identifier = ?', { identifier }) or {}) do
         owned[row.item_id] = math.tointeger(row.t) or 0
     end
-    return owned
+    return Clothing.Unisex(owned) -- roupa: ter uma peça dá também a do outro sexo
+end
+
+--- Itens que o jogador tem repetidos: { [item_id] = quantidade } (só os que tem mais de uma vez).
+function DB.GetCounts(identifier)
+    local counts = {}
+    for _, row in ipairs(MySQL.query.await('SELECT item_id, quantity FROM pvp_inventory WHERE identifier = ? AND quantity > 1', { identifier }) or {}) do
+        counts[row.item_id] = math.tointeger(row.quantity)
+    end
+    return counts
 end
 
 --- Skins equipadas: { [weaponId] = item_id } (só itens que ainda existem no catálogo). Slot na BD: 'weapon:<weaponId>'.
@@ -324,6 +338,21 @@ function DB.Purchase(identifier, itemIds, price, balanceAfter, reference)
     queries[#queries + 1] = { query = 'UPDATE pvp_players SET coins = coins - ? WHERE identifier = ?', values = { price, identifier } }
     queries[#queries + 1] = { query = "INSERT INTO pvp_coin_log (identifier, delta, balance_after, reason, reference) VALUES (?, ?, ?, 'shop', ?)",
         values = { identifier, -price, balanceAfter, reference } }
+    return MySQL.transaction.await(queries)
+end
+
+--- Abre uma caixa: tira a caixa do inventário, dá a recompensa e cobra a chave, tudo na mesma transação.
+function DB.OpenBox(identifier, boxId, rewardId, price, balanceAfter, reference)
+    local queries = {
+        { query = 'DELETE FROM pvp_inventory WHERE identifier = ? AND item_id = ?', values = { identifier, boxId } },
+        -- Repetido: soma 1 à quantidade (as caixas podem dar o que o jogador já tem).
+        { query = "INSERT INTO pvp_inventory (identifier, item_id, source) VALUES (?, ?, 'reward') ON DUPLICATE KEY UPDATE quantity = quantity + 1", values = { identifier, rewardId } },
+    }
+    if price > 0 then
+        queries[3] = { query = 'UPDATE pvp_players SET coins = coins - ? WHERE identifier = ?', values = { price, identifier } }
+        queries[4] = { query = "INSERT INTO pvp_coin_log (identifier, delta, balance_after, reason, reference) VALUES (?, ?, ?, 'shop', ?)",
+            values = { identifier, -price, balanceAfter, reference } }
+    end
     return MySQL.transaction.await(queries)
 end
 
@@ -371,6 +400,14 @@ function DB.GiveItems(identifier, itemIds, source)
         queries[#queries + 1] = { query = 'INSERT IGNORE INTO pvp_inventory (identifier, item_id, source) VALUES (?, ?, ?)', values = { identifier, id, source } }
     end
     return #queries > 0 and MySQL.transaction.await(queries)
+end
+
+--- Dá um item que pode repetir (drops): se já o tem, soma 1 à quantidade. Devolve a quantidade nova ou nil em erro.
+function DB.GiveStackable(identifier, itemId, source)
+    local ok = MySQL.prepare.await('INSERT INTO pvp_inventory (identifier, item_id, source) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE quantity = quantity + 1',
+        { identifier, itemId, source })
+    if not ok then return end
+    return math.tointeger(MySQL.scalar.await('SELECT quantity FROM pvp_inventory WHERE identifier = ? AND item_id = ?', { identifier, itemId })) or 1
 end
 
 --- Define o XP total de uma arma (comando de admin).

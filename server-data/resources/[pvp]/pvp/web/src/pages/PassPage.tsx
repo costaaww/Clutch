@@ -1,7 +1,10 @@
 import { formatNumber, t } from '../i18n'
 import { useEffect, useState } from 'react'
 import { CoinIcon, LockIcon } from '../components/Icons'
-import { timeLeft } from './ShopPage'
+import { CrateArt, timeLeft } from './ShopPage'
+import { WeaponStage } from '../components/WeaponStage'
+import { useBack } from '../back'
+import { ChallengeRow } from '../components/ChallengeRow'
 import type { Challenge, PassData, PassReward, Result } from '../types'
 
 type Run = (event: string, data?: object) => Promise<Result>
@@ -11,6 +14,9 @@ export function PassPage({ run }: { run: Run }) {
   const [pass, setPass] = useState<PassData | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
+  // Skin aberta em 3D (como na Loja): recompensa + nível e faixa.
+  const [view, setView] = useState<{ reward: PassReward; level: number; premium: boolean } | null>(null)
+  useBack(view ? () => setView(null) : null)
 
   const load = () =>
     run('pass:get').then(res => {
@@ -31,6 +37,21 @@ export function PassPage({ run }: { run: Run }) {
   }
 
   if (!pass) return <div className="center-page"><p className="muted">{t('A carregar o passe…')}</p></div>
+
+  if (view?.reward.weaponId) {
+    const r = view.reward
+    return (
+      <div className="shop-stage">
+        <WeaponStage weapon={r.weaponId!} skin={r.model} layout="center" />
+        <div className="stage-head">
+          <button className="stage-back" onClick={() => setView(null)}>{t('‹ Voltar')}</button>
+          <div className="muted small">{t('Passe · nível {0}', view.level)} · {t(view.premium ? 'Premium' : 'Grátis')} · {t(r.weapon ?? '')}</div>
+          {r.rarity && <span className="stage-rarity" style={{ '--r': r.color, '--r-soft': r.color + '33', '--r-strong': r.color + '99' } as React.CSSProperties}>{t(r.rarity)}</span>}
+          <h2>{t(r.label ?? '')}</h2>
+        </div>
+      </div>
+    )
+  }
 
   const max = pass.level >= pass.levels.length
   const into = pass.xp - pass.level * pass.xpPerLevel
@@ -53,7 +74,10 @@ export function PassPage({ run }: { run: Run }) {
               <button className="btn ghost" onClick={() => setConfirm(false)}>{t('Cancelar')}</button>
             </div>
           ) : (
+            <>
+            {pass.perks && <div className="muted small pass-perks">{t('Premium: recompensas premium, +{0} desafios diários, +{1} semanais e +{2}% XP nas armas.', pass.perks.daily, pass.perks.weekly, pass.perks.weaponXp)}</div>}
             <button className="btn" onClick={() => setConfirm(true)}>{t('Desbloquear premium')} · <CoinIcon size={14} /> {formatNumber(pass.premiumPrice)}</button>
+            </>
           )}
         </div>
       </section>
@@ -69,9 +93,9 @@ export function PassPage({ run }: { run: Run }) {
             return (
               <div key={l.level} className={`pass-level ${reached ? 'reached' : ''} ${l.level === pass.level + 1 ? 'next' : ''}`}>
                 <div className="pass-level-num mono">{l.level}</div>
-                <Reward reward={l.free} claimed={l.freeClaimed} locked={!reached} busy={busy}
+                <Reward reward={l.free} claimed={l.freeClaimed} locked={!reached} busy={busy} onView={() => setView({ reward: l.free, level: l.level, premium: false })}
                   onClaim={() => act('pass:claim', { level: l.level, track: 'free' })} />
-                <Reward reward={l.premium} claimed={l.premiumClaimed} locked={!reached || !pass.premium} premium busy={busy}
+                <Reward reward={l.premium} claimed={l.premiumClaimed} locked={!reached || !pass.premium} premium busy={busy} onView={() => setView({ reward: l.premium, level: l.level, premium: true })}
                   onClaim={() => act('pass:claim', { level: l.level, track: 'premium' })} />
               </div>
             )
@@ -80,21 +104,24 @@ export function PassPage({ run }: { run: Run }) {
       </section>
 
       <section className="panel challenges">
-        <Challenges title={t('Desafios diários')} endsIn={pass.dailyEndsIn} list={pass.challenges.daily} />
-        <Challenges title={t('Desafios semanais')} endsIn={pass.weeklyEndsIn} list={pass.challenges.weekly} />
+        <Challenges title={t('Desafios diários')} endsIn={pass.dailyEndsIn} list={pass.challenges.daily} run={run} onClaimed={load} />
+        <Challenges title={t('Desafios semanais')} endsIn={pass.weeklyEndsIn} list={pass.challenges.weekly} run={run} onClaimed={load} />
       </section>
     </div>
   )
 }
 
-function Reward({ reward, claimed, locked, premium, busy, onClaim }: { reward: PassReward; claimed: boolean; locked: boolean; premium?: boolean; busy: boolean; onClaim: () => void }) {
+function Reward({ reward, claimed, locked, premium, busy, onClaim, onView }: { reward: PassReward; claimed: boolean; locked: boolean; premium?: boolean; busy: boolean; onClaim: () => void; onView: () => void }) {
   const style = reward.color ? ({ '--r': reward.color } as React.CSSProperties) : undefined
   return (
-    <div className={`pass-reward ${premium ? 'premium' : ''} ${claimed ? 'claimed' : ''} ${locked ? 'locked' : ''}`} style={style}>
+    <div className={`pass-reward ${premium ? 'premium' : ''} ${claimed ? 'claimed' : ''} ${locked ? 'locked' : ''} ${reward.weaponId ? 'viewable' : ''}`} style={style}
+      onClick={reward.weaponId ? onView : undefined} title={reward.weaponId ? t('Ver a arma') : undefined}>
       {reward.icon ? (
-        <img src={reward.icon} alt="" draggable={false} title={`${reward.weapon ?? ''} · ${reward.label ?? ''}`} />
+        <img src={reward.icon} alt="" draggable={false} />
       ) : reward.crate ? (
-        <span className="pass-coins">{t('Caixa de roupa')}</span>
+        <><span className="pass-crate"><CrateArt id={reward.crateId ?? 'amberforge'} /></span><span className="pass-reward-name">{t(reward.label ?? 'Caixa')}</span></>
+      ) : reward.sound ? (
+        <span className="pass-coins">{t('Som de kill')}<br />{t(reward.label ?? '')}</span>
       ) : (
         <span className="pass-coins"><CoinIcon size={18} /> {formatNumber(reward.coins ?? 0)}</span>
       )}
@@ -104,29 +131,22 @@ function Reward({ reward, claimed, locked, premium, busy, onClaim }: { reward: P
       ) : locked ? (
         <span className="pass-state"><LockIcon size={12} /></span>
       ) : (
-        <button className="btn small" disabled={busy} onClick={onClaim}>{t('Receber')}</button>
+        <button className="btn small" disabled={busy} onClick={e => { e.stopPropagation(); onClaim() }}>{t('Receber')}</button>
       )}
     </div>
   )
 }
 
-function Challenges({ title, endsIn, list }: { title: string; endsIn: number; list: Challenge[] }) {
+function Challenges({ title, endsIn, list, run, onClaimed }: { title: string; endsIn: number; list: Challenge[]; run: Run; onClaimed: () => void }) {
+
   return (
     <div className="challenge-group">
       <div className="panel-head">
         <h3>{title}</h3>
         <span className="muted small">{t('Renovam em {0}', timeLeft(endsIn))}</span>
       </div>
-      {list.map(c => (
-        <div key={c.id} className={`challenge ${c.completed ? 'done' : ''}`}>
-          <div className="challenge-top">
-            <span>{t(c.label)}</span>
-            <span className="mono muted">{c.completed ? '✓' : `${c.progress} / ${c.goal}`}</span>
-          </div>
-          <div className="progress"><div style={{ width: `${Math.min(100, (c.progress / c.goal) * 100)}%` }} /></div>
-          <div className="challenge-reward muted small"><CoinIcon size={12} /> {c.coins} · {c.xp} XP{c.crate ? ` · ${t('Caixa de roupa')}` : ''}</div>
-        </div>
-      ))}
+      {list.map(c => <ChallengeRow key={c.id} c={c} run={run} onClaimed={onClaimed} />)}
+
     </div>
   )
 }

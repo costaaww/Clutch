@@ -6,11 +6,13 @@ import { InviteStack } from './components/InviteStack'
 import { NamePrompt } from './components/NamePrompt'
 import { Nameplates } from './components/Nameplates'
 import { ResultScreen } from './components/ResultScreen'
+import { DropScreen } from './components/DropScreen'
 import { Toasts } from './components/Toasts'
 import { TopBar } from './components/TopBar'
 import { VetoScreen } from './components/VetoScreen'
 import { fetchNui, isBrowser, useNuiEvent } from './hooks/useNui'
 import { useToasts } from './hooks/useToasts'
+import { setBinds } from './binds'
 import { loadMock, mockRun } from './mock'
 import { processClothingPhoto } from './clothingPhoto'
 import { PlayPage } from './pages/PlayPage'
@@ -20,9 +22,12 @@ import { FriendsPanel } from './components/FriendsPanel'
 import { RankingPage } from './pages/RankingPage'
 import { WardrobePage, type WardrobeView } from './pages/WardrobePage'
 import { ShopPage } from './pages/ShopPage'
+import { CoinsModal } from './components/CoinsModal'
+import { goBack } from './back'
 import { SettingsPage } from './pages/SettingsPage'
+import { InventoryPage } from './pages/InventoryPage'
 import { AdminPage, AdminSpectate, type SpectateView } from './pages/AdminPage'
-import type { ChatMessage, Counts, GameResult, GameState, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot } from './types'
+import type { ChatMessage, Counts, GameResult, GameState, MatchDrop, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot } from './types'
 
 // Separadores onde a cena 3D fica visível (os outros cobrem o ecrã com um painel).
 const SCENE_TABS: Tab[] = ['play', 'wardrobe']
@@ -44,12 +49,14 @@ export default function App() {
   const [inviteOpen, setInviteOpen] = useState(false)
   const [friendsOpen, setFriendsOpen] = useState(false)
   const [counts, setCounts] = useState<Counts>({})
+  const [coinsOpen, setCoinsOpen] = useState(false)
   const [match, setMatch] = useState<Match | null>(null)
   const [game, setGame] = useState<GameState | null>(null)
   const [kills, setKills] = useState<KillFeed[]>([])
   const [scoreboard, setScoreboard] = useState(false)
   const [outside, setOutside] = useState(false)
   const [result, setResult] = useState<GameResult | null>(null)
+  const [drops, setDrops] = useState<MatchDrop[] | null>(null) // drops da partida: aparecem depois do ecrã final
   const killKey = useRef(0)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const { toasts, push } = useToasts()
@@ -59,12 +66,6 @@ export default function App() {
     const key = ++killKey.current
     setKills(list => [...list.slice(-4), { ...data, key }])
     setTimeout(() => setKills(list => list.filter(k => k.key !== key)), 6000)
-  })
-  const [hit, setHit] = useState<{ key: number; kill: boolean } | null>(null)
-  useNuiEvent<boolean>('game:hit', kill => {
-    const key = ++killKey.current
-    setHit({ key, kill })
-    setTimeout(() => setHit(h => (h?.key === key ? null : h)), kill ? 450 : 200)
   })
   useNuiEvent<boolean>('game:scoreboard', setScoreboard)
   useNuiEvent<boolean>('game:zone', setOutside)
@@ -87,12 +88,18 @@ export default function App() {
     setBuyOpen(false)
   })
   useNuiEvent<GameResult>('game:result', setResult)
+  useNuiEvent<MatchDrop[]>('game:drops', d => { if (Array.isArray(d) && d.length) setDrops(d) }) // /pvpdrop (admin)
   useNuiEvent('clothing:photo', processClothingPhoto) // /pvpfotos (admin)
   const [adminView, setAdminView] = useState<SpectateView | null>(null)
   useNuiEvent<SpectateView | false>('admin:spectate', data => setAdminView(data || null))
+  useNuiEvent<{ admin: boolean; staff: boolean }>('lobby:admin', ({ admin, staff }) => {
+    setLobby(l => (l ? { ...l, admin: admin || undefined, staff: staff || undefined } : l))
+    if (!staff && !admin) setTab(t => (t === 'admin' ? 'play' : t))
+  })
 
   useNuiEvent<LobbyOpen>('lobby:open', data => {
     setLanguage(data.settings?.language, data.lang)
+    setBinds(data.keyBinds, data.settings?.keys)
     setLobby(data)
     setParty(withQueueStart(data.party))
     setCounts(data.counts ?? {})
@@ -173,12 +180,14 @@ export default function App() {
       else if (inviteOpen) setInviteOpen(false)
       else if (friendsOpen) setFriendsOpen(false)
       else if (focused !== null) focus(null) // o lobby em si não se fecha: só sai quando a partida começa
+      else if (coinsOpen) setCoinsOpen(false)
+      else if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) && goBack()) return // fecha a pré-visualização aberta
       // Nas outras abas, ESC volta a Jogar (não enquanto se escreve nem no editor do Vestuário).
       else if (tab !== 'play' && wardrobeView !== 'editor' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) setTab('play')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visible, inviteOpen, friendsOpen, focused, focus, match, result, tab, wardrobeView])
+  }, [visible, inviteOpen, friendsOpen, coinsOpen, focused, focus, match, result, tab, wardrobeView])
 
   /** Chama uma ação no servidor (via Lua) e mostra o erro/mensagem devolvidos. */
   const run = useCallback(async (event: string, data: object = {}) => {
@@ -194,19 +203,26 @@ export default function App() {
   }
 
   if (!visible || !lobby || !party) {
-    if (adminView) return <AdminSpectate view={adminView} />
-    return game ? <GameHud game={game} hit={hit} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} /> : null
+    // Fora do lobby as notificações do servidor também aparecem (por cima do HUD).
+    return (
+      <>
+        {adminView ? <AdminSpectate view={adminView} />
+          : game && <GameHud game={game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
+        <Toasts toasts={toasts} />
+      </>
+    )
   }
   // No editor a cena 3D continua visível (o boneco), mas com o fundo dos menus por cima e sem nomes.
-  const editorView = tab === 'wardrobe' && wardrobeView === 'editor'
-  const sceneVisible = SCENE_TABS.includes(tab) && !(tab === 'wardrobe' && wardrobeView === 'covered')
+  // Vestuário e Loja (experimentar roupa): boneco sobre o fundo dos menus.
+  const editorView = (tab === 'wardrobe' || tab === 'shop' || tab === 'inventory') && wardrobeView === 'editor'
+  const sceneVisible = (SCENE_TABS.includes(tab) && !(tab === 'wardrobe' && wardrobeView === 'covered')) || editorView
 
   return (
     <div className={`lobby ${sceneVisible ? 'scene' : 'covered'} ${editorView ? 'editor-view' : ''} tab-${tab}`}>
       <div className="vignette" />
       {!sceneVisible && <div className="watermark" aria-hidden="true"><img src="./logo.webp" alt="" /></div>}
-      <TopBar tab={tab} onTab={setTab} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} admin={lobby.admin}
-        avatar={party.members.find(m => m.id === lobby.selfId)?.avatar} />
+      <TopBar tab={tab} onTab={setTab} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} admin={lobby.admin || lobby.staff}
+        avatar={party.members.find(m => m.id === lobby.selfId)?.avatar} onCoins={() => setCoinsOpen(true)} />
 
       {sceneVisible && !editorView && (
         <Nameplates plates={plates} party={party} selfId={lobby.selfId} focused={focused} onFocus={focus} />
@@ -224,43 +240,61 @@ export default function App() {
             skin={party.members.find(m => m.id === lobby.selfId)?.skin ?? {}}
             run={run}
             onView={setWardrobeView}
+            admin={lobby.admin}
+          />
+        )}
+        {tab === 'inventory' && (
+          <InventoryPage
+            coins={lobby.profile.coins}
+            run={run}
+            sections={Array.isArray(lobby.wardrobe) ? lobby.wardrobe : []}
+            skin={party.members.find(m => m.id === lobby.selfId)?.skin ?? {}}
+            onView={setWardrobeView}
+            onCoins={coins => setLobby(l => (l ? { ...l, profile: { ...l.profile, coins } } : l))}
+            onSettings={settings => setLobby(l => (l ? { ...l, settings } : l))}
           />
         )}
         {tab === 'shop' && (
           <ShopPage
             coins={lobby.profile.coins}
             run={run}
+            sections={Array.isArray(lobby.wardrobe) ? lobby.wardrobe : []}
+            skin={party.members.find(m => m.id === lobby.selfId)?.skin ?? {}}
+            onView={setWardrobeView}
             onCoins={coins => setLobby(l => (l ? { ...l, profile: { ...l.profile, coins } } : l))}
           />
         )}
         {tab === 'settings' && (
           <SettingsPage
             initial={lobby.settings}
-            killSounds={lobby.killSounds}
             weathers={Array.isArray(lobby.weathers) ? lobby.weathers : []}
             hours={Array.isArray(lobby.hours) ? lobby.hours : []}
             languages={lobby.languages}
+            keyOptions={lobby.keyOptions ?? {}}
             run={run}
             onSaved={settings => {
               setLanguage(settings.language)
+              setBinds(lobby.keyBinds, settings.keys)
               setLobby(l => (l ? { ...l, settings } : l))
             }}
           />
         )}
-        {tab === 'admin' && lobby.admin && <AdminPage run={run} />}
+        {tab === 'admin' && (lobby.admin || lobby.staff) && <AdminPage run={run} full={!!lobby.admin} />}
         {tab === 'ranking' && <RankingPage profile={lobby.profile} ranks={lobby.ranks} run={run} />}
       </main>
 
+      {coinsOpen && <CoinsModal packages={Array.isArray(lobby.coinPackages) ? lobby.coinPackages : []} onClose={() => setCoinsOpen(false)} />}
       {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} run={run} />}
       {friendsOpen && <FriendsPanel run={run} onClose={() => setFriendsOpen(false)} />}
-      {result && <ResultScreen result={result} selfId={lobby.selfId} reasons={Array.isArray(lobby.reportReasons) ? lobby.reportReasons : []} run={run} onClose={() => setResult(null)} />}
+      {result && <ResultScreen result={result} selfId={lobby.selfId} reasons={Array.isArray(lobby.reportReasons) ? lobby.reportReasons : []} run={run} onClose={() => { if (result.drops?.length) setDrops(result.drops); setResult(null) }} />}
+      {!result && drops && <DropScreen drops={drops} onClose={() => setDrops(null)} />}
       {match && <VetoScreen match={match} modes={lobby.modes} selfId={lobby.selfId} run={run} />}
       <InviteStack invites={invites} onRespond={respond} />
       {lobby.profile.needsName && (
         <NamePrompt profileId={lobby.profile.id} onDone={profile => setLobby(l => (l ? { ...l, profile: { ...l.profile, ...profile, needsName: false } } : l))} />
       )}
       {tab !== 'play' && !editorView && (
-        <button className="esc-hint" onClick={() => setTab('play')}><kbd>ESC</kbd> {t('Voltar')}</button>
+        <button className="esc-hint" onClick={() => { if (!goBack()) setTab('play') }}><kbd>ESC</kbd> {t('Voltar')}</button>
       )}
       <Toasts toasts={toasts} />
     </div>

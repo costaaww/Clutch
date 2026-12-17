@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS `pvp_inventory` (
   `identifier` VARCHAR(60) NOT NULL,
   `item_id` VARCHAR(64) NOT NULL,
   `source` ENUM('shop', 'tebex', 'reward', 'admin') NOT NULL,
+  `quantity` SMALLINT UNSIGNED NOT NULL DEFAULT 1, -- repetidos (caixas)
   `acquired_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`identifier`, `item_id`),
   CONSTRAINT `fk_pvp_inventory_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE

@@ -11,7 +11,7 @@ local function yes(v) return v == true or v == 1 end
 
 for _, level in ipairs(BP.Levels) do
     for _, reward in pairs(level) do
-        assert(reward.coins or reward.crate or Shop.ById[reward.item], ('BattlePass: recompensa inválida %s'):format(tostring(reward.item)))
+        assert(reward.coins or reward.crate or Shop.ById[reward.item] or Settings.SoundItem[reward.item], ('BattlePass: recompensa inválida %s'):format(tostring(reward.item)))
     end
 end
 
@@ -38,13 +38,14 @@ function Progression.Pick(pool, count, number)
     return out
 end
 
---- Desafios ativos: { { kind, period, def }, ... }
+--- Desafios ativos: { { kind, period, def, premium }, ... }. Os últimos de cada período são só do passe premium.
 function Progression.Active(now)
     local periods, list = Progression.Periods(now), {}
     for _, kind in ipairs({ 'daily', 'weekly' }) do
         local count = kind == 'daily' and CH.Daily or CH.Weekly
-        for _, def in ipairs(Progression.Pick(CH.Pool[kind], count, periods[kind].number)) do
-            list[#list + 1] = { kind = kind, period = periods[kind].key, def = def }
+        local extra = kind == 'daily' and CH.PremiumDaily or CH.PremiumWeekly
+        for i, def in ipairs(Progression.Pick(CH.Pool[kind], count + extra, periods[kind].number)) do
+            list[#list + 1] = { kind = kind, period = periods[kind].key, def = def, premium = i > count }
         end
     end
     return list, periods
@@ -71,23 +72,19 @@ local function sourceOf(identifier)
     end
 end
 
---- Desafios + XP do passe de um jogador no fim de uma partida. Cada desafio só paga uma vez
---- (UPDATE ... WHERE completed = 0: só um pedido consegue mudar a linha).
+--- Progresso dos desafios + XP do passe de um jogador no fim de uma partida. A recompensa de um desafio não é paga aqui:
+--- o jogador resgata-a no lobby (pvp:challenges:claim). Na tabela, completed = 1 quer dizer "recompensa já resgatada".
 local function applyMatch(identifier, stats)
-    local xp, coins, crates, done = BP.MatchXp + (stats.wins > 0 and BP.WinXp or 0), 0, 0, {}
+    local xp, ready = BP.MatchXp + (stats.wins > 0 and BP.WinXp or 0), {}
     for _, c in ipairs((Progression.Active(os.time()))) do
         local def, delta = c.def, stats[c.def.stat] or 0
         if delta > 0 then
+            local before = MySQL.scalar.await('SELECT progress FROM pvp_challenge_progress WHERE identifier = ? AND period = ? AND challenge_id = ?',
+                { identifier, c.period, def.id }) or 0
             MySQL.prepare.await([[INSERT INTO pvp_challenge_progress (identifier, period, challenge_id, progress) VALUES (?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE progress = LEAST(?, progress + VALUES(progress))]],
                 { identifier, c.period, def.id, math.min(delta, def.goal), def.goal })
-            local changed = MySQL.update.await([[UPDATE pvp_challenge_progress SET completed = 1
-                WHERE identifier = ? AND period = ? AND challenge_id = ? AND completed = 0 AND progress >= ?]],
-                { identifier, c.period, def.id, def.goal })
-            if changed == 1 then
-                coins, xp, crates = coins + def.coins, xp + def.xp, crates + (def.crate and 1 or 0)
-                done[#done + 1] = def
-            end
+            if before < def.goal and before + delta >= def.goal then ready[#ready + 1] = def end
         end
     end
 
@@ -95,14 +92,8 @@ local function applyMatch(identifier, stats)
         { identifier, Config.Season, xp })
 
     local src = sourceOf(identifier)
-    if coins > 0 then
-        if src then Coins.Add(src, coins, 'reward', 'challenges') else DB.AddCoins(identifier, coins, 'reward', 'challenges') end
-    end
     if src then
-        for _, def in ipairs(done) do PVP.Notify(src, 'success', T.ChallengeDone:format(def.label, def.coins)) end
-        for _ = 1, crates do Clothing.GiveCrate(src) end
-    elseif crates > 0 then -- saiu antes de acabar: sem personagem para sortear a peça, recebe as Coins da caixa
-        DB.AddCoins(identifier, crates * Config.Clothing.CrateFallbackCoins, 'reward', 'crate')
+        for _, def in ipairs(ready) do PVP.Notify(src, 'success', T.ChallengeReady:format(def.label)) end
     end
 end
 
@@ -123,15 +114,24 @@ local function passRow(identifier)
         or { xp = 0, premium = 0 }
 end
 
+--- O jogador tem o passe premium desta temporada (guardado em p; muda só em pvp:pass:buy).
+function Progression.IsPremium(p)
+    if p.passPremium == nil then p.passPremium = yes(passRow(p.identifier).premium) end
+    return p.passPremium
+end
+
 local function rewardView(r)
     if r.coins then return { coins = r.coins } end
-    if r.crate then return { crate = true, label = 'Caixa de roupa' } end
+    if r.crate then local box = Store.CrateFor(r.crate) return { crate = true, crateId = box.id, label = box.label } end
+    local sound = Settings.SoundItem[r.item]
+    if sound then return { item = r.item, label = sound.label, sound = sound.id } end
     local item = Shop.ById[r.item]
-    return { item = item.id, label = item.label, weapon = item.weaponLabel, icon = item.icon, color = item.color, rarity = item.rarity }
+    return { item = item.id, label = item.label, weapon = item.weaponLabel, weaponId = item.weapon, model = item.model, icon = item.icon, color = item.color, rarity = item.rarity }
 end
 
 --- Desafios ativos com o progresso do jogador: { daily = {...}, weekly = {...} }, periods.
-local function playerChallenges(identifier)
+local function playerChallenges(p)
+    local identifier, premium = p.identifier, Progression.IsPremium(p)
     local active, periods = Progression.Active(os.time())
     local progress = {}
     for _, r in ipairs(MySQL.query.await('SELECT period, challenge_id, progress, completed FROM pvp_challenge_progress WHERE identifier = ? AND period IN (?, ?)',
@@ -141,8 +141,9 @@ local function playerChallenges(identifier)
     local challenges = { daily = {}, weekly = {} }
     for _, c in ipairs(active) do
         local r = progress[c.period .. ':' .. c.def.id]
-        table.insert(challenges[c.kind], { id = c.def.id, label = c.def.label, goal = c.def.goal, coins = c.def.coins, xp = c.def.xp, crate = c.def.crate or nil,
-            progress = r and r.progress or 0, completed = r and yes(r.completed) or false })
+        table.insert(challenges[c.kind], { id = c.def.id, label = c.def.label, goal = c.def.goal, xp = c.def.xp, crate = c.def.crate and Store.CrateFor(c.def.crate).label or nil, crateId = c.def.crate and Store.CrateFor(c.def.crate).id or nil, -- nome da caixa que dá
+            premium = c.premium or nil, locked = (c.premium and not premium) or nil,
+            progress = r and r.progress or 0, completed = (r and r.progress or 0) >= c.def.goal, claimed = r and yes(r.completed) or false })
     end
     return challenges, periods
 end
@@ -151,16 +152,45 @@ end
 lib.callback.register('pvp:challenges:get', function(src)
     local p = PVP.Players[src]
     if not p then return { ok = false, error = T.NotLoaded } end
-    if not Utils.Throttle(src, 'challenges:get', 300) then return { ok = false, error = T.TooFast } end
-    local challenges, periods = playerChallenges(p.identifier)
+    if not Utils.Throttle(src, 'challenges:get', 100) then return { ok = false, error = T.TooFast } end
+    local challenges, periods = playerChallenges(p)
     return { ok = true, daily = challenges.daily, endsIn = periods.daily.endsIn }
+end)
+
+-- data = { id = 'd_kills' }: resgata a recompensa de um desafio ativo já concluído. O UPDATE ... completed = 0 só
+-- muda a linha uma vez, por isso dois pedidos ao mesmo tempo não pagam duas vezes.
+lib.callback.register('pvp:challenges:claim', function(src, data)
+    local p = PVP.Players[src]
+    if not p then return { ok = false, error = T.NotLoaded } end
+    if type(data) ~= 'table' or type(data.id) ~= 'string' then return { ok = false, error = T.ItemNotFound } end
+    if busy[src] or not Utils.Throttle(src, 'challenges:claim', 150) then return { ok = false, error = T.TooFast } end
+    local found
+    for _, c in ipairs((Progression.Active(os.time()))) do
+        if c.def.id == data.id then found = c end
+    end
+    if not found then return { ok = false, error = T.ItemNotFound } end
+    if found.premium and not Progression.IsPremium(p) then return { ok = false, error = T.PassNeedPremium } end
+
+    busy[src] = true
+    local def = found.def
+    local changed = MySQL.update.await([[UPDATE pvp_challenge_progress SET completed = 1
+        WHERE identifier = ? AND period = ? AND challenge_id = ? AND completed = 0 AND progress >= ?]],
+        { p.identifier, found.period, def.id, def.goal })
+    if changed == 1 then
+        MySQL.prepare.await('INSERT INTO pvp_battlepass (identifier, season_id, xp) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE xp = xp + VALUES(xp)',
+            { p.identifier, Config.Season, def.xp })
+        if def.crate then Store.GiveBox(src, def.crate) end
+    end
+    busy[src] = nil
+    if changed ~= 1 then return { ok = false, error = T.ChallengeNotReady } end
+    return { ok = true, message = T.ChallengeDone:format(def.label, def.xp) }
 end)
 
 -- Passe + desafios do jogador.
 lib.callback.register('pvp:pass:get', function(src)
     local p = PVP.Players[src]
     if not p then return { ok = false, error = T.NotLoaded } end
-    if not Utils.Throttle(src, 'pass:get', 500) then return { ok = false, error = T.TooFast } end
+    if not Utils.Throttle(src, 'pass:get', 100) then return { ok = false, error = T.TooFast } end
 
     local row = passRow(p.identifier)
     local claimed = {}
@@ -174,7 +204,7 @@ lib.callback.register('pvp:pass:get', function(src)
             freeClaimed = claimed[i .. ':free'] or false, premiumClaimed = claimed[i .. ':premium'] or false }
     end
 
-    local challenges, periods = playerChallenges(p.identifier)
+    local challenges, periods = playerChallenges(p)
 
     return {
         ok = true,
@@ -185,6 +215,7 @@ lib.callback.register('pvp:pass:get', function(src)
         xpPerLevel = BP.XpPerLevel,
         premium = yes(row.premium),
         premiumPrice = BP.PremiumPrice,
+        perks = { daily = CH.PremiumDaily, weekly = CH.PremiumWeekly, weaponXp = math.floor((BP.PremiumWeaponXp - 1) * 100 + 0.5) },
         levels = levels,
         challenges = challenges,
         dailyEndsIn = periods.daily.endsIn,
@@ -201,7 +232,7 @@ lib.callback.register('pvp:pass:claim', function(src, data)
     local track = (data.track == 'free' or data.track == 'premium') and data.track or nil
     local reward = level and track and BP.Levels[level] and BP.Levels[level][track]
     if not reward then return { ok = false, error = T.ItemNotFound } end
-    if busy[src] or not Utils.Throttle(src, 'pass:claim', 300) then return { ok = false, error = T.TooFast } end
+    if busy[src] or not Utils.Throttle(src, 'pass:claim', 150) then return { ok = false, error = T.TooFast } end
 
     busy[src] = true
     local row = passRow(p.identifier)
@@ -227,7 +258,7 @@ lib.callback.register('pvp:pass:claim', function(src, data)
             p.coins = MySQL.scalar.await('SELECT coins FROM pvp_players WHERE identifier = ?', { p.identifier }) or p.coins
             TriggerClientEvent('pvp:coins', src, p.coins)
         elseif reward.crate then
-            Clothing.GiveCrate(src)
+            Store.GiveBox(src, reward.crate)
         else
             p.inventory[reward.item] = p.inventory[reward.item] or os.time()
         end
@@ -255,6 +286,7 @@ lib.callback.register('pvp:pass:buy', function(src)
           values = { p.identifier, Config.Season } },
     })
     if ok then
+        p.passPremium = true
         p.coins = MySQL.scalar.await('SELECT coins FROM pvp_players WHERE identifier = ?', { p.identifier }) or p.coins
         TriggerClientEvent('pvp:coins', src, p.coins)
     end
@@ -305,5 +337,11 @@ do
     assert(#a == 3 and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[1] ~= a[2] and a[2] ~= a[3] and a[1] ~= a[3])
     local s = Progression.MatchStats({ kills = 3, headshots = 1, assists = 0, won = true, wstats = { pistol = { kills = 2 }, combatpdw = { kills = 1 } } })
     assert(s.kills_pistol == 2 and s.kills_primary == 1 and s.wins == 1 and s.mvps == 0 and s.matches == 1)
+    for kind, n in pairs({ daily = CH.Daily + CH.PremiumDaily, weekly = CH.Weekly + CH.PremiumWeekly }) do
+        assert(#CH.Pool[kind] >= n, 'Challenges: a lista ' .. kind .. ' tem menos desafios do que os sorteados')
+    end
+    local act = Progression.Active(0)
+    assert(#act == CH.Daily + CH.PremiumDaily + CH.Weekly + CH.PremiumWeekly and not act[CH.Daily].premium and act[CH.Daily + 1].premium)
+    assert(Progression.IsPremium({ passPremium = true }) and not Progression.IsPremium({ passPremium = false }))
     assert(Progression.Level(0) == 0 and Progression.Level(BP.XpPerLevel * 3 + 5) == 3 and Progression.Level(10 ^ 9 // 1) == #BP.Levels)
 end

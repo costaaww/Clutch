@@ -56,7 +56,7 @@ export function FriendsPanel({ run, onClose }: { run: Run; onClose: () => void }
         <div className="panel-head">
           <h3>{t('Amigos')}</h3>
           {data && <span className="muted mono">{t('{0} online', online)} · {data.friends.length}</span>}
-          <button className="icon-btn" onClick={onClose}><CloseIcon /></button>
+          <button className="icon-btn" title={t('Fechar')} onClick={onClose}><CloseIcon /></button>
         </div>
 
         <form className="friend-add" onSubmit={add}>

@@ -4,13 +4,14 @@ import { fetchNui, isBrowser } from '../hooks/useNui'
 import { mockRun } from '../mock'
 import { timeLeft } from '../pages/ShopPage'
 import type { Challenge, Result } from '../types'
-import { CoinIcon } from './Icons'
+import { ChallengeRow } from './ChallengeRow'
 
 type Data = Result & { daily: Challenge[]; endsIn: number }
 
 /** Sugestões de desafios diários (canto superior direito do Jogar). Lido sem avisos: se falhar, não aparece. */
-export function DailyChallenges() {
+export function DailyChallenges({ run }: { run: (event: string, data?: object) => Promise<Result> }) {
   const [data, setData] = useState<Data | null>(null)
+  const [version, setVersion] = useState(0) // recarrega depois de resgatar
 
   useEffect(() => {
     let alive = true
@@ -18,11 +19,12 @@ export function DailyChallenges() {
       if (alive && res?.ok) setData({ ...res, daily: Array.isArray(res.daily) ? res.daily : [] }) // Lua envia {} para listas vazias
     })
     return () => { alive = false }
-  }, [])
+  }, [version])
 
   if (!data || data.daily.length === 0) return null
-  // Primeiro os que faltam fazer, mais perto de acabar primeiro.
-  const list = [...data.daily].sort((a, b) => Number(a.completed) - Number(b.completed) || b.progress / b.goal - a.progress / a.goal)
+  // Primeiro os prontos a resgatar, depois os que faltam (mais perto de acabar primeiro), no fim os já resgatados.
+  const rank = (c: Challenge) => (c.claimed ? 2 : c.completed && !c.locked ? 0 : 1)
+  const list = [...data.daily].sort((a, b) => rank(a) - rank(b) || b.progress / b.goal - a.progress / a.goal)
 
   return (
     <section className="panel daily">
@@ -30,16 +32,8 @@ export function DailyChallenges() {
         <h3>{t('Desafios diários')}</h3>
         <span className="muted small">{t('Renovam em {0}', timeLeft(data.endsIn))}</span>
       </div>
-      {list.map(c => (
-        <div key={c.id} className={`challenge ${c.completed ? 'done' : ''}`}>
-          <div className="challenge-top">
-            <span>{t(c.label)}</span>
-            <span className="mono muted">{c.completed ? '✓' : `${c.progress} / ${c.goal}`}</span>
-          </div>
-          <div className="progress"><div style={{ width: `${Math.min(100, (c.progress / c.goal) * 100)}%` }} /></div>
-          <div className="challenge-reward muted small"><CoinIcon size={12} /> {c.coins} · {c.xp} XP</div>
-        </div>
-      ))}
+      {list.map(c => <ChallengeRow key={c.id} c={c} run={run} onClaimed={() => setVersion(v => v + 1)} />)}
+
     </section>
   )
 }

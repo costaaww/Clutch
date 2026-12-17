@@ -1,22 +1,24 @@
 import { t } from '../i18n'
-import { useState, type ReactNode } from 'react'
-import { fetchNui } from '../hooks/useNui'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Result, Settings } from '../types'
+import { keyFromCode, keyLabel, useBinds } from '../binds'
 
 interface Props {
   initial: Settings
-  killSounds: { id: string; label: string }[]
   weathers: { id: string; label: string }[]
   hours: { id: number; label: string }[]
   languages: { id: string; label: string }[]
+  keyOptions: Record<string, number>
   run: (event: string, data?: object) => Promise<Result>
   onSaved: (settings: Settings) => void
 }
 
 /** Definições do jogador. Todas as opções têm efeito real; o servidor valida e guarda. */
-export function SettingsPage({ initial, killSounds, weathers, hours, languages, run, onSaved }: Props) {
+export function SettingsPage({ initial, weathers, hours, languages, keyOptions, run, onSaved }: Props) {
   const [settings, setSettings] = useState(initial)
-
+  const binds = useBinds()
+  const [listening, setListening] = useState<string | null>(null) // ação à espera de uma tecla
+  const [keyError, setKeyError] = useState('')
   const save = async (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch }
     setSettings(next)
@@ -29,14 +31,29 @@ export function SettingsPage({ initial, killSounds, weathers, hours, languages, 
     }
   }
 
-  // Seletor circular: as setas passam ao som anterior/seguinte e tocam-no.
-  const index = Math.max(0, killSounds.findIndex(s => s.id === settings.killSoundId))
-  const sound = killSounds[index]
-  const step = (dir: number) => {
-    const next = killSounds[(index + dir + killSounds.length) % killSounds.length]
-    save({ killSoundId: next.id })
-    fetchNui('settings:preview', { id: next.id })
-  }
+  // Mudar uma tecla: clica na ação e carrega na tecla nova (Esc cancela). Se outra ação já a usava, troca com ela.
+  useEffect(() => {
+    if (!listening) return
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation() // o Esc aqui não volta à aba Jogar
+      if (e.code === 'Escape') return setListening(null)
+      const key = keyFromCode(e.code)
+      if (!key || keyOptions[key] === undefined) return setKeyError(t('Essa tecla não pode ser usada (movimento, recarregar, chat, voz ou consola).'))
+      const keys = Object.fromEntries(binds.map(b => [b.id, b.key]))
+      const other = binds.find(b => b.key === key && b.id !== listening)
+      if (other) keys[other.id] = keys[listening]
+      keys[listening] = key
+      setListening(null)
+      setKeyError('')
+      save({ keys })
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [listening, binds, keyOptions])
+
+  const [radioVolume, setRadioVolume] = useState<number | null>(null) // enquanto arrasta; grava ao largar
+  const resetKeys = () => save({ keys: {} }) // o servidor repõe as teclas por defeito
 
   const wIndex = Math.max(0, weathers.findIndex(w => w.id === settings.weather))
   const weather = weathers[wIndex]
@@ -60,13 +77,46 @@ export function SettingsPage({ initial, killSounds, weathers, hours, languages, 
         <Option label={t('Pedidos de amizade')} hint={t('Desliga para ninguém te poder enviar pedidos de amizade (útil para streamers).')}>
           <Toggle value={settings.friendRequests} onChange={v => save({ friendRequests: v })} />
         </Option>
+        <Option label={t('Boost FPS')} hint={t('Menos sombras, luzes, detalhe ao longe e efeitos de ecrã. Mais FPS, imagem mais simples.')}>
+          <Toggle value={settings.boostFps} onChange={v => save({ boostFps: v })} />
+        </Option>
       </section>
 
       <section className="panel">
-        <div className="panel-head"><h3>{t('Gameplay')}</h3></div>
-        <Option label={t('Hitmarker')} hint={t('Marca no centro do ecrã quando acertas num jogador; fica vermelha quando o abate é confirmado.')}>
-          <Toggle value={settings.hitmarker} onChange={v => save({ hitmarker: v })} />
+        <div className="panel-head"><h3>{t('Rádio')}</h3></div>
+        <Option label={t('Volume do rádio')} hint={t('Volume das vozes dos colegas de equipa no rádio.')}>
+          <div className="range-row">
+            <input type="range" min={0} max={100} step={5} value={radioVolume ?? settings.radioVolume ?? 60}
+              onChange={e => setRadioVolume(Number(e.target.value))}
+              onPointerUp={() => { if (radioVolume !== null) { save({ radioVolume }); setRadioVolume(null) } }}
+              onKeyUp={() => { if (radioVolume !== null) { save({ radioVolume }); setRadioVolume(null) } }} />
+            <span className="mono">{radioVolume ?? settings.radioVolume ?? 60}%</span>
+          </div>
         </Option>
+        <Option label={t('Bips do rádio')} hint={t('Som curto quando alguém começa e acaba de falar no rádio.')}>
+          <Toggle value={settings.radioClicks ?? true} onChange={v => save({ radioClicks: v })} />
+        </Option>
+      </section>
+
+      {binds.length > 0 && (
+        <section className="panel">
+          <div className="panel-head">
+            <h3>{t('Teclas')}</h3>
+            <button className="btn small" onClick={resetKeys}>{t('Repor')}</button>
+          </div>
+          <p className="muted small binds-hint">{t('Clica numa ação e carrega na tecla nova. Esc cancela. Se a tecla já estiver usada, as duas trocam.')}</p>
+          {keyError && <p className="small bind-error">{keyError}</p>}
+          {binds.map(b => (
+            <button key={b.id} className={`bind-row ${listening === b.id ? 'listening' : ''}`} onClick={() => { setKeyError(''); setListening(listening === b.id ? null : b.id) }}>
+              <span>{t(b.label)}</span>
+              <kbd>{listening === b.id ? t('Carrega numa tecla…') : keyLabel(b.key)}</kbd>
+            </button>
+          ))}
+        </section>
+      )}
+
+      <section className="panel">
+        <div className="panel-head"><h3>{t('Gameplay')}</h3></div>
         {weathers.length > 0 && (
           <Option label={t('Clima')} hint={t('Clima das partidas. Só muda no teu ecrã.')}>
             <div className="picker">
@@ -89,17 +139,8 @@ export function SettingsPage({ initial, killSounds, weathers, hours, languages, 
 
       <section className="panel">
         <div className="panel-head"><h3>{t('Áudio')}</h3></div>
-        <Option label={t('Som de kill')} hint={t('Toca quando o servidor confirma um abate teu.')}>
+        <Option label={t('Som de kill')} hint={t('Toca quando o servidor confirma um abate teu. Escolhe o som no Inventário → Outros.')}>
           <Toggle value={settings.killSound} onChange={v => save({ killSound: v })} />
-        </Option>
-        <Option label={t('Tipo de som')} hint={t('{0} de {1} · as setas mudam e tocam o som', index + 1, killSounds.length)}>
-          <div className={`picker ${settings.killSound ? '' : 'disabled'}`}>
-            <button className="picker-arrow" disabled={!settings.killSound} onClick={() => step(-1)} aria-label={t('Som anterior')}>‹</button>
-            <button className="picker-value" onClick={() => fetchNui('settings:preview', { id: sound.id })} title={t('Ouvir')}>
-              {t(sound.label)}
-            </button>
-            <button className="picker-arrow" disabled={!settings.killSound} onClick={() => step(1)} aria-label={t('Som seguinte')}>›</button>
-          </div>
         </Option>
       </section>
     </div>

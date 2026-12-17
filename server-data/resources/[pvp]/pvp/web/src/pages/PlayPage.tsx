@@ -56,7 +56,7 @@ export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run
       </div>
 
       <div className="play-right">
-        <DailyChallenges />
+        <DailyChallenges run={run} />
         <div className="play-cta">
           {tooBig && !queue && (
             <div className="warn">{t('O teu grupo tem {0} jogadores; {1} permite {2}.', party.members.length, mode.label, mode.teamSize)}</div>

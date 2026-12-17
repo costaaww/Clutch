@@ -49,7 +49,7 @@ local function store(kind, reporter, target, reason, details, match)
         { kind, reporter, target.identifier, reason, Utils.Truncate(details, 600), Utils.Truncate(matchField(match).value, 120) })
     local text = T.AdminNewReport:format(Reports.Clean(target.name, 32))
     for src in pairs(PVP.Players) do
-        if Admin.Is(src) then PVP.Notify(src, 'info', text) end
+        if Admin.IsMod(src) then PVP.Notify(src, 'info', text) end
     end
 end
 

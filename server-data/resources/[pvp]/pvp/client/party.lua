@@ -9,14 +9,8 @@ end)
 
 RegisterNetEvent('pvp:party:invited', function(invite)
     PVP.SendUI('party:invited', invite)
-    if not Lobby.open then
-        lib.notify({
-            title = PVP.T('Convite de grupo'),
-            description = PVP.T(Config.Text.InviteReceived:format(invite.from.name)),
-            type = 'inform',
-            duration = 8000,
-        })
-    end
+    if not Lobby.open then PVP.SendUI('notify', { type = 'info', text = PVP.T(Config.Text.InviteReceived:format(invite.from.name)) }) end
+
 end)
 
 RegisterNetEvent('pvp:party:chat', function(message) PVP.SendUI('party:chat', message) end)
@@ -31,3 +25,4 @@ for _, action in ipairs({ 'get', 'add', 'respond', 'remove', 'block', 'unblock' 
 for _, action in ipairs({ 'get', 'claim', 'buy' }) do PVP.Forward('pass:' .. action, 'pvp:pass:' .. action) end
 PVP.Forward('report', 'pvp:report')
 PVP.Forward('challenges:get', 'pvp:challenges:get')
+PVP.Forward('challenges:claim', 'pvp:challenges:claim')
