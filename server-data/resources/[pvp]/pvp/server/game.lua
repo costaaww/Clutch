@@ -573,6 +573,51 @@ local function startRound(game)
         end
     end
     push(game)
+    if cfg.ResyncOnRound then -- depois de todos estarem nos spawns (o teleporte do client demora até ~1 s)
+        local round = game.round
+        SetTimeout(1500, function()
+            if game.round == round and game.phase == 'buy' then resyncAll(game) end
+        end)
+    end
+end
+
+-- O client viu um adversário morto que a partida diz estar vivo: refaz as cópias desse client (no máximo 1 vez a cada 5 s).
+RegisterNetEvent('pvp:game:resync', function()
+    local src = source
+    local game = playerGame[src]
+    local pl = game and game.players[src]
+    if not pl or pl.left then return end
+    local now = GetGameTimer()
+    if pl.lastResync and now - pl.lastResync < 5000 then return end
+    pl.lastResync = now
+    resyncPlayer(game, src)
+end)
+
+-- /pvpresync (staff, dentro de uma partida): refaz as cópias de todos os jogadores dessa partida.
+RegisterCommand('pvpresync', function(src)
+    if src == 0 or not IsPlayerAceAllowed(tostring(src), 'command.pvp_moderate') then return end
+    local game = playerGame[src]
+    if not game then return TriggerClientEvent('chat:addMessage', src, { args = { 'PVP', 'Não estás numa partida.' } }) end
+    resyncAll(game)
+    TriggerClientEvent('chat:addMessage', src, { args = { 'PVP', 'Cópias dos jogadores refeitas.' } })
+end, false)
+
+--- Refaz as cópias dos outros jogadores no jogo de src: sai do bucket da partida e volta 300 ms depois (o FiveM apaga
+--- e volta a criar as cópias). Tira corpos "fantasma" que ficaram mortos só nesse ecrã. Nunca dentro de um carro.
+local function resyncPlayer(game, src)
+    local ped = GetPlayerPed(src)
+    if ped == 0 or GetVehiclePedIsIn(ped, false) ~= 0 then return false end
+    SetPlayerRoutingBucket(src, Config.Lobby.BucketOffset + src)
+    SetTimeout(300, function()
+        if playerGame[src] == game and game.players[src] and not game.players[src].left then
+            SetPlayerRoutingBucket(src, game.bucket)
+        end
+    end)
+    return true
+end
+
+local function resyncAll(game)
+    for _, src in ipairs(active(game)) do resyncPlayer(game, src) end
 end
 
 local function goLive(game)
@@ -1177,7 +1222,12 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     if headshot or not cfg.DamageHeadshotOnly then
         amount, kill = Game.Damage(def, distance, headshot)
     else
-        amount, kill = Game.NativeDamage(def, distance, data.weaponDamage), false -- corpo: dano normal do GTA
+        amount, kill = Game.NativeDamage(def, distance, data.weaponDamage, cfg.LocalDamageModifier), false -- corpo: dano normal do GTA
+    end
+    if cfg.DamageDebug and (game.debugHits or 0) < 20 then
+        game.debugHits = (game.debugHits or 0) + 1
+        print(('[pvp] dano: %s → %s arma=%s componente=%s weaponDamage=%s cabeça=%s dano=%s morte=%s'):format(pl.name, tpl.name,
+            weapon.id, tostring(data.hitComponent), tostring(data.weaponDamage), tostring(headshot), tostring(amount), tostring(kill)))
     end
     if amount == 0 and not kill then return end
     tpl.lastHit = { by = sender, headshot = headshot, at = now } -- a kill usa este headshot, não o que o client diz
@@ -1257,15 +1307,18 @@ function Game.Damage(def, distance, headshot)
 end
 --- Tiro no corpo com DamageHeadshotOnly: o dano que o GTA de quem disparou calculou (data.weaponDamage), limitado a
 --- 1,5× o dano da tabela para a arma (um client alterado não manda valores absurdos) e 0 fora do alcance da arma.
-function Game.NativeDamage(def, distance, weaponDamage)
+--- scale = Config.Game.LocalDamageModifier: o GTA de quem disparou já calculou o dano com este modificador.
+function Game.NativeDamage(def, distance, weaponDamage, scale)
     if distance > def.range then return 0 end
-    local n = tonumber(weaponDamage) or 0
+    local n = (tonumber(weaponDamage) or 0) / ((scale and scale > 0) and scale or 1.0)
     if n ~= n or n <= 0 then return 0 end
     return math.min(math.floor(n + 0.5), math.floor(def.damage * 1.5 + 0.5))
 end
 assert(Game.NativeDamage({ range = 80, damage = 26 }, 10, 26) == 26 and Game.NativeDamage({ range = 80, damage = 26 }, 90, 26) == 0
     and Game.NativeDamage({ range = 80, damage = 26 }, 10, 500) == 39 and Game.NativeDamage({ range = 80, damage = 26 }, 10, nil) == 0
-    and Game.NativeDamage({ range = 80, damage = 26 }, 10, -5) == 0)
+    and Game.NativeDamage({ range = 80, damage = 26 }, 10, -5) == 0
+    and Game.NativeDamage({ range = 80, damage = 26 }, 10, 2.6, 0.1) == 26 and Game.NativeDamage({ range = 80, damage = 26 }, 10, 3, 0.1) == 30
+    and Game.NativeDamage({ range = 80, damage = 26 }, 10, 50, 0.1) == 39 and Game.NativeDamage({ range = 80, damage = 26 }, 10, 0, 0.1) == 0)
 
 do
     local D = cfg.Damage

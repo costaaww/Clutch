@@ -164,6 +164,11 @@ Config.Game = {
     -- true = a tabela Damage (abaixo) só decide os headshots; os tiros no corpo levam o dano normal do GTA para essa arma
     -- (o valor que o jogo calculou, aplicado pelo servidor). false = a tabela decide todos os tiros.
     DamageHeadshotOnly = true,
+    -- Dano que o GTA aplica já no ecrã de quem dispara (antes do servidor decidir), em fração do normal. Baixo para essa
+    -- previsão nunca deitar o adversário só nesse ecrã; o servidor divide o weaponDamage por isto e aplica o dano real.
+    LocalDamageModifier = 0.1,
+    DamageDebug = false,  -- true = a consola do servidor mostra os primeiros 20 tiros (arma, componente, weaponDamage, dano)
+    ResyncOnRound = true, -- no início de cada ronda refaz as cópias dos outros jogadores (tira corpos "fantasma")
     HeadComponent = 20, -- hitComponent do weaponDamageEvent que corresponde à cabeça (19 = pescoço)
     -- Antitank: regista melhor os headshots. Quem dispara confirma ao servidor o osso que acertou (GetPedLastDamageBone);
     -- se foi a cabeça e o tiro chegou como corpo, o servidor trata-o como headshot (dano/morte de headshot da config).

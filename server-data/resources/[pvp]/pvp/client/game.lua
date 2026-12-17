@@ -455,6 +455,34 @@ local function noLocalKills(ped)
     end
 end
 
+--- Corpo "fantasma": um adversário morto no meu ecrã mas vivo na partida há mais de 2 s. Pede ao servidor para refazer
+--- as cópias dos outros jogadores neste client (o servidor limita a 1 pedido a cada 5 s).
+local ghostSince, ghostAsked = {}, 0
+local function checkGhosts()
+    local s = Game.state
+    if not s or (s.phase ~= 'live' and s.phase ~= 'buy') then ghostSince = {} return end
+    local now = GetGameTimer()
+    for team, list in pairs(s.teams or {}) do
+        if team ~= s.myTeam then
+            for _, p in ipairs(list) do
+                local player = p.alive and not p.left and GetPlayerFromServerId(p.id) or -1
+                local ped = player ~= -1 and GetPlayerPed(player) or 0
+                if ped ~= 0 and DoesEntityExist(ped) and isDead(ped) then
+                    ghostSince[p.id] = ghostSince[p.id] or now
+                    if now - ghostSince[p.id] > 2000 and now - ghostAsked > 5000 then
+                        ghostAsked = now
+                        ghostSince = {}
+                        TriggerServerEvent('pvp:game:resync')
+                        return
+                    end
+                else
+                    ghostSince[p.id] = nil
+                end
+            end
+        end
+    end
+end
+
 local function unprotectMates()
     for other in pairs(protectedMates) do
         if DoesEntityExist(other) then
@@ -647,6 +675,7 @@ local function gameLoop()
             nextSafety = GetGameTimer() + 500
             noLocalKills(ped)
             updateOutlines() -- os peds dos colegas entram e saem de alcance: refaz a cada 0,5 s
+            checkGhosts()
         end
         NetworkOverrideClockTime(Game.hour or 12, 0, 0) -- hora das Definições (só neste ecrã)
         -- Com a faca na mão os ataques corpo a corpo ficam ativos; com armas de fogo não há coronhada.
@@ -867,7 +896,7 @@ RegisterNetEvent('pvp:game:start', function(data)
     -- o modificador fica a 1.0 (os colegas estão protegidos em noLocalKills e os críticos do GTA estão desligados).
     for id in pairs(Config.Game.Damage) do
         local w = Weapons.ById[id]
-        if w then SetWeaponDamageModifier(w.hashKey, Config.Game.DamageHeadshotOnly and 1.0 or 0.1) end
+        if w then SetWeaponDamageModifier(w.hashKey, Config.Game.LocalDamageModifier or 0.1) end
     end
     CreateThread(gameLoop)
     CreateThread(fixedVehiclesLoop)
