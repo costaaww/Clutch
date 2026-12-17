@@ -462,24 +462,41 @@ local function hideRadarBars()
     end
 end
 
+-- Posição normal do minimapa do GTA (reposta ao sair da partida).
+local MINIMAP_DEFAULT = {
+    align = { 'L', 'B' },
+    map  = { -0.0045, 0.002, 0.150, 0.188888 },
+    mask = { 0.020, 0.032, 0.111, 0.159 },
+    blur = { -0.03, 0.022, 0.266, 0.237 },
+}
+
+local function placeMinimap(m)
+    local h, v = m.align and m.align[1] or 'L', m.align and m.align[2] or 'B'
+    SetMinimapComponentPosition('minimap', h, v, m.map[1], m.map[2], m.map[3], m.map[4])
+    SetMinimapComponentPosition('minimap_mask', h, v, m.mask[1], m.mask[2], m.mask[3], m.mask[4])
+    SetMinimapComponentPosition('minimap_blur', h, v, m.blur[1], m.blur[2], m.blur[3], m.blur[4])
+    -- O GTA só aplica as posições novas depois de abrir e fechar o mapa grande.
+    CreateThread(function()
+        SetBigmapActive(true, false)
+        Wait(0)
+        SetBigmapActive(false, false)
+    end)
+end
+
 local function setMinimap(on)
     if on == minimapOn then return end
     minimapOn = on
     if not on then
         DisplayRadar(false)
+        placeMinimap(MINIMAP_DEFAULT)
         return
     end
-    local m = Config.Storm.Minimap
-    SetMinimapComponentPosition('minimap', 'R', 'T', m.map[1], m.map[2], m.map[3], m.map[4])
-    SetMinimapComponentPosition('minimap_mask', 'R', 'T', m.mask[1], m.mask[2], m.mask[3], m.mask[4])
-    SetMinimapComponentPosition('minimap_blur', 'R', 'T', m.blur[1], m.blur[2], m.blur[3], m.blur[4])
+    placeMinimap(Config.Storm.Minimap)
     SetMinimapClipType(0)
     CreateThread(function()
-        -- O GTA só aplica as posições novas depois de abrir e fechar o mapa grande.
-        SetBigmapActive(true, false)
-        Wait(0)
-        SetBigmapActive(false, false)
+        Wait(50)
         while minimapOn do
+            SetBigmapActive(false, false)
             DisplayRadar(true)
             hideRadarBars()
             Wait(1000)
@@ -518,6 +535,57 @@ local function updateZoneBlips(s)
     end
 end
 
+--- Fora da zona a vermelho no minimapa: faixas horizontais de blips de área à volta do círculo atual
+--- (dois retângulos por faixa, da borda até ao círculo, mais um em cima e outro em baixo). Refeito quando a zona muda ~5 m.
+local tintBlips, tintKey = {}, nil
+local TINT_EXTENT = 3000.0
+
+local function clearOutsideTint()
+    for _, b in ipairs(tintBlips) do if DoesBlipExist(b) then RemoveBlip(b) end end
+    tintBlips, tintKey = {}, nil
+end
+
+local function tintRect(x1, y1, x2, y2)
+    if x2 - x1 < 0.5 or y2 - y1 < 0.5 then return end
+    local b = AddBlipForArea((x1 + x2) / 2, (y1 + y2) / 2, 0.0, x2 - x1, y2 - y1)
+    SetBlipColour(b, 1)
+    SetBlipAlpha(b, 90)
+    SetBlipDisplay(b, 8)
+    SetBlipAsShortRange(b, false)
+    tintBlips[#tintBlips + 1] = b
+end
+
+local function updateOutsideTint(s)
+    local m = SC.Minimap
+    if not m.OutsideTint or not s then
+        if tintKey then clearOutsideTint() end
+        return
+    end
+    local key = ('%d:%d:%d'):format(math.floor(s.x / 5), math.floor(s.y / 5), math.floor(s.r / 5))
+    if key == tintKey then return end
+    clearOutsideTint()
+    tintKey = key
+    local cx, cy, r, E = s.x, s.y, math.max(0.0, s.r), TINT_EXTENT
+    tintRect(cx - E, cy + r, cx + E, cy + E) -- em cima
+    tintRect(cx - E, cy - E, cx + E, cy - r) -- em baixo
+    if r < 0.5 then
+        tintRect(cx - E, cy - r, cx + E, cy + r)
+        return
+    end
+    local n = math.max(4, m.TintBands or 34)
+    local h = 2 * r / n
+    for i = 0, n - 1 do
+        local y1 = cy - r + i * h
+        local y2 = y1 + h
+        -- Meia largura do círculo na ponta da faixa mais perto do centro (o vermelho nunca entra na zona).
+        local near = math.min(math.abs(y1 - cy), math.abs(y2 - cy))
+        if y1 < cy and y2 > cy then near = 0 end
+        local w = math.sqrt(math.max(0, r * r - near * near))
+        tintRect(cx - E, y1, cx - w, y2)
+        tintRect(cx + w, y1, cx + E, y2)
+    end
+end
+
 --- Filtro vermelho do ecrã fora da zona da tempestade.
 local tinted = false
 local function setStormTint(on)
@@ -535,7 +603,7 @@ local function gameLoop()
     local nextZoneCheck, outside, slot, lastVitals, nextVitals = 0, false, nil, nil, 0
     local lastPublished, lastSpecLoadout, specSlot -- pvpHud publicado; armas do observado enviadas à NUI; arma dele
     local lastMates, nextMates = nil, 0 -- painel dos colegas (só vai para a NUI quando muda)
-    local lastStorm, nextStorm = nil, 0 -- relógio da tempestade na NUI (só quando muda de fase)
+    local closingPhase, nextStorm = nil, 0 -- última fase em que avisei "Zona a fechar" (uma vez por fase)
     local nextSafety = 0
     NetworkSetFriendlyFireOption(true)
     while Game.active do
@@ -558,6 +626,11 @@ local function gameLoop()
         -- O HUD da NUI mostra a arma e a munição; esconde os do GTA.
         HideHudComponentThisFrame(2)  -- ícone da arma
         HideHudComponentThisFrame(20) -- estatísticas da roda de armas
+        -- Nomes de veículo/zona/rua do GTA (ficavam por baixo do HUD no canto inferior direito).
+        HideHudComponentThisFrame(6)
+        HideHudComponentThisFrame(7)
+        HideHudComponentThisFrame(8)
+        HideHudComponentThisFrame(9)
         DisplayAmmoThisFrame(false)
 
         if GetGameTimer() >= nextStorm then
@@ -565,13 +638,13 @@ local function gameLoop()
             local s = Game.StormNow()
             setMinimap(s ~= nil)
             updateZoneBlips(s)
-            local info = s and { phase = s.phase, phases = #SC.Phases, shrinking = s.shrinking, closed = s.closed or false,
-                damage = s.damage } or false
-            local key = json.encode(info)
-            if key ~= lastStorm then
-                lastStorm = key
-                if info then info.left = s.left or 0 end -- ms até à próxima mudança (a NUI conta sozinha)
-                PVP.SendUI('game:storm', info)
+            updateOutsideTint(s)
+            -- Aviso "Zona a fechar": quando uma fase passa a encolher (uma vez por fase; a ronda nova recomeça na fase 1).
+            if not s or (closingPhase and s.phase < closingPhase) then closingPhase = nil end
+            if s and s.shrinking and s.phase ~= closingPhase then
+                closingPhase = s.phase
+                PVP.SendUI('game:stormClosing', true)
+                PlaySoundFrontend(-1, 'TIMER_STOP', 'HUD_MINI_GAME_SOUNDSET', true)
             end
         end
 
@@ -724,6 +797,7 @@ local function stop()
     setStormTint(false)
     setMinimap(false)
     clearZoneBlips()
+    clearOutsideTint()
     LocalPlayer.state:set('pvpHud', nil, true) -- fora da partida ninguém precisa do meu HUD
     ClearOverrideWeather()
     NetworkClearClockTimeOverride()

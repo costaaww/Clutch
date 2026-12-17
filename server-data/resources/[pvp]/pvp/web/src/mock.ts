@@ -367,7 +367,7 @@ function startMockGame() {
     emitNui('game:kill', { victim: 'Kaze', victimSide: 'defenders' })
     emitNui('game:kill', { killer: 'Rafa', killerSide: 'attackers', victim: 'Vortex', victimSide: 'defenders', weapon: 'Combat PDW' })
     emitNui('game:zone', true)
-    emitNui('game:storm', { phase: 2, phases: 4, shrinking: false, closed: false, damage: 5, left: 18000 })
+    emitNui('game:stormClosing', true)
     emitNui('game:slot', mockGame.economy.primary ? 'primary' : 'pistol')
     emitNui('game:vitals', { hp: 74, armour: 50, clip: 23, reserve: 90 })
   }, 20000)

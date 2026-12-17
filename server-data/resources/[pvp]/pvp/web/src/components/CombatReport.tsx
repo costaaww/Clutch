@@ -4,6 +4,8 @@ import { Avatar } from './Avatar'
 import { weaponImage } from './BuyMenu'
 import { RankBadge } from './RankBadge'
 
+const MAX_ROWS = 5 // com mais adversários mostra "+N" (nunca desce até às armas no canto inferior direito)
+
 /** Relatório de combate da ronda (lado direito): quem me matou, totais e o dano trocado com cada adversário. Dados do servidor. */
 export function CombatReport({ report, top }: { report: Report; top: number }) {
   const max = Math.max(1, ...report.rows.map(r => Math.max(r.dealt, r.taken)))
@@ -36,7 +38,7 @@ export function CombatReport({ report, top }: { report: Report; top: number }) {
           <div className="taken"><b className="mono">{report.taken}</b><small>{t('Dano recebido')}</small></div>
           <div><b className="mono">{report.kills}</b><small>{t('Abates')}</small></div>
         </div>
-        {report.rows.map((r, i) => (
+        {report.rows.slice(0, MAX_ROWS).map((r, i) => (
           <div key={i} className="cr-row">
             <Avatar src={r.avatar} name={r.name} size={30} />
             <div className="cr-row-main">
@@ -57,6 +59,7 @@ export function CombatReport({ report, top }: { report: Report; top: number }) {
             {r.weapon && <img className="cr-weapon" src={weaponImage(r.weapon)} alt="" draggable={false} />}
           </div>
         ))}
+        {report.rows.length > MAX_ROWS && <p className="cr-more">+{report.rows.length - MAX_ROWS}</p>}
         {report.rows.length === 0 && <p className="cr-empty">{t('Sem trocas de tiros nesta ronda.')}</p>}
       </div>
     </div>

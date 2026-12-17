@@ -543,14 +543,26 @@ button.coins:hover { border-color: var(--accent); }
 
 
 
+/* Avisos ao centro em cima, por baixo do placar: "Zona a fechar" e "Fora da zona" empilham-se sem se taparem. */
+.hud-alerts { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.zone-closing {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; width: 460px; padding: 14px 0 12px;
+  background: rgba(22, 28, 48, .78); border-top: 2px solid #fff; border-radius: 2px; text-shadow: 0 1px 4px rgba(0,0,0,.6);
+  animation: zc-in .35s var(--ease), zc-out .4s ease-in 3.6s forwards;
+}
+.zone-closing b { font-size: 32px; line-height: 34px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: #fff; }
+.zone-closing small { font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: rgba(225, 230, 240, .75); }
+@keyframes zc-in { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+@keyframes zc-out { to { opacity: 0; transform: translateY(-8px); } }
 .zone-warning {
-  position: absolute; top: 120px; left: 50%; transform: translateX(-50%); padding: 10px 22px;
+  padding: 10px 22px;
   background: rgba(255,79,94,.85); color: #fff; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; border-radius: var(--radius);
   animation: pulse .8s infinite;
 }
 
-/* HUD em baixo, ao estilo do Valorant: vida/colete (esquerda), consumíveis (centro), armas e munição (direita). */
-.vitals { position: absolute; left: 34px; bottom: 28px; display: flex; align-items: flex-end; gap: 18px; }
+/* HUD em baixo: consumíveis ao centro; vida/colete no canto inferior direito com as armas e a munição por cima
+   (o canto inferior esquerdo fica para o minimapa do GTA). */
+.vitals { position: absolute; right: 34px; bottom: 28px; display: flex; align-items: flex-end; justify-content: flex-end; gap: 18px; }
 .vital-hp { display: flex; flex-direction: column; gap: 6px; min-width: 150px; }
 .vital-hp b { font-size: 46px; font-weight: 800; line-height: .9; }
 .vital-bar { height: 5px; background: rgba(255,255,255,.14); }
@@ -569,7 +581,7 @@ button.coins:hover { border-color: var(--accent); }
 .charges span { width: 6px; height: 6px; transform: rotate(45deg); border: 1px solid rgba(255,255,255,.6); }
 .charges span.on { background: var(--text); border-color: var(--text); }
 
-.arsenal { position: absolute; right: 34px; bottom: 28px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.arsenal { position: absolute; right: 34px; bottom: 112px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .ammo { display: flex; align-items: baseline; gap: 6px; min-height: 44px; }
 .ammo b { font-size: 42px; font-weight: 800; line-height: 1; }
 .ammo span { font-size: 18px; color: var(--muted); font-weight: 600; }
@@ -996,11 +1008,8 @@ body.weapon-view .lobby.covered .vignette::after { background: radial-gradient(e
 .lo-note { padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; color: var(--muted); }
 /* ---------- Kill feed ---------- */
 .killfeed { position: absolute; top: 18px; right: 22px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
-/* Modo tempestade: o minimapa do GTA ocupa o canto superior direito (~213×172 px a 1920×1080); o relógio da zona fica
-   por baixo dele e o killfeed desce. */
-.killfeed.below-map { top: 268px; }
 /* Relatório de combate (lado direito, por baixo do killfeed): teal = dano causado, vermelho = dano recebido. */
-.cr { position: absolute; right: 22px; width: 360px; display: flex; flex-direction: column; gap: 8px; text-shadow: none; animation: res-rise .35s var(--ease) both; }
+.cr { position: absolute; right: 22px; width: 360px; max-height: 470px; overflow: hidden; display: flex; flex-direction: column; gap: 8px; text-shadow: none; animation: res-rise .35s var(--ease) both; }
 .cr { --dealt: #3fc4d8; --taken: var(--accent); }
 .cr-eyebrow { display: block; font-size: 10px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
 .cr-killer { padding: 10px 12px; background: rgba(9, 11, 15, .88); border: 1px solid var(--line); border-left: 3px solid var(--taken); }
@@ -1036,22 +1045,8 @@ body.weapon-view .lobby.covered .vignette::after { background: radial-gradient(e
 .cr-vs-track i { display: block; height: 100%; }
 .cr-vs-track .dealt i { background: var(--dealt); }
 .cr-vs-track .taken i { background: var(--taken); }
+.cr-more { margin: 0; font-size: 12px; font-weight: 800; color: var(--muted); text-align: center; }
 .cr-empty { margin: 0; font-size: 12px; color: var(--muted); }
-.storm-timer {
-  position: absolute; top: 204px; right: 38px; width: 213px; padding: 7px 10px 8px;
-  background: rgba(10, 12, 16, .78); border-left: 2px solid #8c3cdc; pointer-events: none;
-}
-.storm-timer.shrinking { border-left-color: var(--accent); }
-.storm-pips { display: flex; gap: 3px; margin-bottom: 5px; }
-.storm-pip { flex: 1; height: 3px; background: rgba(255, 255, 255, .14); }
-.storm-pip.done { background: rgba(255, 255, 255, .55); }
-.storm-pip.now { background: #8c3cdc; }
-.storm-timer.shrinking .storm-pip.now { background: var(--accent); }
-.storm-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.storm-label { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
-.storm-clock { font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; }
-.storm-timer.shrinking .storm-clock { color: var(--accent); }
-.storm-dmg { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); letter-spacing: .04em; }
 .kill {
   display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 14px;
   background: linear-gradient(90deg, rgba(8,10,14,.35), rgba(8,10,14,.82) 18%); border: 1px solid transparent; border-radius: 3px;

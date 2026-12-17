@@ -40,7 +40,7 @@ function withLoadout(game: GameState, l: SpectateLoadout): GameState {
     items: game.items.map(i => ({ ...i, count: l.items?.[i.id] ?? 0 })),
   }
 }
-import type { CombatReport, ChatMessage, Counts, GameResult, GameState, MatchDrop, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot, StormInfo } from './types'
+import type { CombatReport, ChatMessage, Counts, GameResult, GameState, MatchDrop, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot } from './types'
 
 // Separadores onde a cena 3D fica visível (os outros cobrem o ecrã com um painel).
 const SCENE_TABS: Tab[] = ['play', 'wardrobe']
@@ -76,11 +76,14 @@ export default function App() {
 
   useNuiEvent<GameState>('game:state', data => {
     setGame({ ...data, deadline: Date.now() + data.timeLeft * 1000 })
-    if (data.phase === 'buy') setCombat(null) // nova ronda
+    // O relatório da ronda que acabou fica no fim da ronda e durante a compra seguinte; sai quando a ronda nova começa.
+    if (data.phase === 'live' && lastPhase.current !== 'live') setCombat(null)
+    lastPhase.current = data.phase
   })
   // Relatório de combate: ao morrer fica até à ronda seguinte; no fim da ronda (vivo) mostra-se uns segundos.
-  const [combat, setCombat] = useState<(CombatReport & { until?: number }) | null>(null)
-  useNuiEvent<CombatReport>('game:combat', data => setCombat(data ? { ...data, until: data.roundEnd ? Date.now() + 7000 : undefined } : null))
+  const [combat, setCombat] = useState<CombatReport | null>(null)
+  const lastPhase = useRef<string | null>(null)
+  useNuiEvent<CombatReport>('game:combat', data => setCombat(data || null))
   useNuiEvent<Omit<KillFeed, 'key'>>('game:kill', data => {
     const key = ++killKey.current
     setKills(list => [...list.slice(-4), { ...data, key }])
@@ -105,8 +108,9 @@ export default function App() {
   const [mates, setMates] = useState<Record<string, { hp: number; armour: number }>>({})
   useNuiEvent<Record<string, { hp: number; armour: number }>>('game:mates', data => setMates(data || {}))
   useNuiEvent<SpectateLoadout | false>('game:spectateHud', data => setSpecLoadout(data || null))
-  const [storm, setStorm] = useState<(StormInfo & { until: number }) | null>(null)
-  useNuiEvent<StormInfo | false>('game:storm', data => setStorm(data ? { ...data, until: Date.now() + data.left } : null))
+  // Aviso "Zona a fechar" (o client manda quando uma fase da tempestade começa a encolher); some ao fim de 4 s.
+  const [closing, setClosing] = useState(0)
+  useNuiEvent('game:stormClosing', () => setClosing(Date.now()))
   useNuiEvent('game:end', () => {
     setGame(null)
     setKills([])
@@ -117,7 +121,7 @@ export default function App() {
     setSpectating(null)
     setSpecLoadout(null)
     setMates({})
-    setStorm(null)
+    setClosing(0)
     setCombat(null)
     setBuyOpen(false)
   })
@@ -243,7 +247,7 @@ export default function App() {
     return (
       <>
         {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
-          : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} storm={storm} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
+          : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} closing={closing} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
         <Toasts toasts={toasts} />
       </>
     )

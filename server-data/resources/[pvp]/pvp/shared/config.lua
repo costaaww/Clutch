@@ -96,12 +96,15 @@ Config.Storm = {
     -- com Height metros de altura. Só se desenha o arco a menos de Range metros da câmara (para não pesar).
     -- Fill = opacidade (0-255) de um véu muito leve por trás das linhas; 0 desliga.
     Wall = { Color = { 205, 228, 255 }, Alpha = 90, Cell = 10.0, Height = 150.0, Range = 260.0, Fill = 12 },
-    -- Minimapa no canto superior direito (só nas partidas em modo tempestade). Valores do GTA (frações do ecrã):
-    -- { x, y, largura, altura } com alinhamento à direita e em cima. Se ficar torto no jogo, é só afinar aqui.
+    -- Minimapa (só nas partidas em modo tempestade): canto inferior esquerdo, na posição normal do GTA.
+    -- align = { horizontal 'L'/'R', vertical 'T'/'B' }; map/mask/blur = { x, y, largura, altura } em frações do ecrã.
     Minimap = {
-        map  = { -0.0045, 0.022, 0.150, 0.188888 },
-        mask = { 0.020, 0.022, 0.111, 0.159 },
-        blur = { -0.03, 0.002, 0.266, 0.237 },
+        align = { 'L', 'B' },
+        OutsideTint = true, -- área fora da zona a vermelho no minimapa (faixas de blips de área)
+        TintBands = 34,     -- nº de faixas que aproximam o círculo (mais = mais redondo, mais blips)
+        map  = { -0.0045, 0.002, 0.150, 0.188888 },
+        mask = { 0.020, 0.032, 0.111, 0.159 },
+        blur = { -0.03, 0.022, 0.266, 0.237 },
     },
     ZoneBlipColour = 0,               -- cor dos anéis da zona no minimapa (0 = branco)
     MateBlipColour = 2,               -- cor dos colegas no minimapa (2 = verde); os adversários nunca aparecem

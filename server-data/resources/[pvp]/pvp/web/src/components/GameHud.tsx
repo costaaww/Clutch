@@ -2,7 +2,7 @@ import { Avatar } from './Avatar'
 import { t } from '../i18n'
 import { formatClock, useNow } from '../hooks/useNow'
 import { CombatReport } from './CombatReport'
-import type { CombatReport as Report, GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot, StormInfo } from '../types'
+import type { CombatReport as Report, GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot } from '../types'
 import { BuyMenu, ItemIcon, weaponImage } from './BuyMenu'
 import { keyOf, useBinds } from '../binds'
 import { useEffect, useState } from 'react'
@@ -25,10 +25,10 @@ interface Props {
   vitals: Vitals
   /** Vida e colete dos colegas por server id. */
   mates: Record<string, { hp: number; armour: number }>
-  /** Tempestade: fase e fim da fase (Date.now()); null fora do modo tempestade. */
-  storm: (StormInfo & { until: number }) | null
+  /** Hora (Date.now()) do último aviso "Zona a fechar"; 0 = nenhum. */
+  closing: number
   /** Relatório de combate da ronda (ao morrer ou no fim da ronda). */
-  combat: (Report & { until?: number }) | null
+  combat: Report | null
   run: (event: string, data?: object) => Promise<Result>
 }
 
@@ -95,31 +95,7 @@ export function TeamTable({ side, players, mine, money = false, me, score }: { s
 }
 
 /** HUD da partida: marcador, relógio, vivos, killfeed, consumíveis, dinheiro, menu de compra e TAB. */
-/** Por baixo do minimapa: fase da tempestade e quanto falta para a zona fechar (ou acabar de fechar). */
-function StormTimer({ storm, now }: { storm: StormInfo & { until: number }; now: number }) {
-  const left = storm.until - now
-  let label: string
-  if (storm.phase === 0) label = t('Tempestade')
-  else if (storm.closed) label = t('Zona fechada')
-  else if (storm.shrinking) label = t('A zona está a fechar')
-  else label = t('A zona fecha em')
-  return (
-    <div className={`storm-timer ${storm.shrinking || storm.closed ? 'shrinking' : ''}`}>
-      <div className="storm-pips">
-        {Array.from({ length: storm.phases }, (_, i) => (
-          <span key={i} className={`storm-pip ${i + 1 < storm.phase || storm.closed ? 'done' : i + 1 === storm.phase ? 'now' : ''}`} />
-        ))}
-      </div>
-      <div className="storm-row">
-        <span className="storm-label">{label}</span>
-        {storm.phase > 0 && !storm.closed && <b className="storm-clock">{formatClock(left)}</b>}
-      </div>
-      {storm.phase > 0 && <small className="storm-dmg">{t('Fora da zona: {0} de vida/s', storm.damage)}</small>}
-    </div>
-  )
-}
-
-export function GameHud({ game, kills, scoreboard, outside, spectating, mates, storm, combat, buyOpen, slot, vitals, run }: Props) {
+export function GameHud({ game, kills, scoreboard, outside, spectating, mates, closing, combat, buyOpen, slot, vitals, run }: Props) {
   const now = useNow()
   const binds = useBinds()
   const left = game.deadline - now
@@ -186,12 +162,11 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, s
         {roster(enemy, true)}
       </div>
 
-      {storm && <StormTimer storm={storm} now={now} />}
-      {combat && (spectating || game.phase === 'end') && (!combat.until || now < combat.until) && (
-        <CombatReport report={combat} top={storm ? 430 : 200} />
+      {combat && !buyOpen && (spectating || game.phase === 'end' || game.phase === 'buy') && (
+        <CombatReport report={combat} top={220} />
       )}
 
-      <div className={`killfeed ${storm ? 'below-map' : ''}`}>
+      <div className="killfeed">
         {kills.map(k => {
           const w = k.weapon ? eco.catalog.find(c => c.label === k.weapon) : undefined
           return (
@@ -218,7 +193,17 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, s
         </div>
       )}
 
-      {outside && <div className="zone-warning">{t('Fora da zona — volta para dentro!')}</div>}
+      {(outside || now - closing < 4000) && (
+        <div className="hud-alerts">
+          {now - closing < 4000 && (
+            <div className="zone-closing" key={closing}>
+              <b>{t('Zona a fechar')}</b>
+              <small>{t('Vai para a área segura')}</small>
+            </div>
+          )}
+          {outside && <div className="zone-warning">{t('Fora da zona — volta para dentro!')}</div>}
+        </div>
+      )}
 
       {banner && !buyOpen && !(game.phase === 'buy' && left <= 3000) && ( // nos últimos 3 s fica só a contagem
         <div className={`hud-banner ${banner.cls}`} key={`${game.round}-${game.phase}`}>
