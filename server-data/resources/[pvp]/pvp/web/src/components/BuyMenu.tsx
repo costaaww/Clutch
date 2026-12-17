@@ -53,14 +53,6 @@ function useCountUp(value: number) {
   return shown
 }
 
-/** Abana o cartão (~200 ms) quando não há dinheiro para ele. */
-const shake = (el: HTMLElement) => {
-  el.classList.remove('shake')
-  void el.offsetWidth
-  el.classList.add('shake')
-  el.addEventListener('animationend', () => el.classList.remove('shake'), { once: true })
-}
-
 const close = () => (isBrowser ? mockBuyClosed() : fetchNui('game:buyClose'))
 
 /** Clique direito = vender (como no Valorant). O servidor só aceita o que foi comprado nesta ronda. */
@@ -101,7 +93,7 @@ export function BuyMenu({ economy, items, run, leaving }: Props) {
                     key={w.id}
                     // Sem "disabled": trocar uma arma comprada nesta ronda devolve o dinheiro dela (o servidor decide).
                     className={`buy-card ${owned ? 'selected' : ''} ${sellable ? 'sellable' : ''} ${!owned && w.price > economy.money ? 'expensive' : ''}`}
-                    onClick={e => { if (owned) return; if (w.price > economy.money) shake(e.currentTarget); run('game:buy', { weapon: w.id }) }}
+                    onClick={() => !owned && run('game:buy', { weapon: w.id })}
                     onContextMenu={onSell(() => sellable && run('game:sell', { weapon: w.id }))}
                     style={{ backgroundImage: `url(${weaponImage(w.id)})`, animationDelay: `${60 + n * 25}ms` }}
                   >
@@ -122,7 +114,7 @@ export function BuyMenu({ economy, items, run, leaving }: Props) {
                 <button
                   key={i.id}
                   className={`buy-card item ${full ? 'selected' : ''} ${i.sellable > 0 ? 'sellable' : ''} ${!full && i.price > economy.money ? 'expensive' : ''}`}
-                  onClick={e => { if (full) return; if (i.price > economy.money) shake(e.currentTarget); run('game:buy', { item: i.id }) }}
+                  onClick={() => !full && run('game:buy', { item: i.id })}
                   onContextMenu={onSell(() => i.sellable > 0 && run('game:sell', { item: i.id }))}
                   style={{ animationDelay: `${60 + n * 25}ms` }}
                 >

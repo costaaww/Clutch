@@ -2191,9 +2191,7 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .buy-money { display: inline-block; min-width: 96px; font-variant-numeric: tabular-nums; }
 .buy-card { position: relative; }
 .buy-card.selected::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: 0; pointer-events: none; animation: buy-flash .45s ease-out; }
-.buy-card.shake { animation: buy-shake .2s ease-in-out; }
 @keyframes buy-flash { from { opacity: .35; } to { opacity: 0; } }
-@keyframes buy-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 @keyframes buy-bg-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes buy-bg-out { to { opacity: 0; } }
 @keyframes buy-panel-in { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
