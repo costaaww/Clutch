@@ -104,6 +104,7 @@ end
 local buyOpen = false -- menu de compra (tecla B) aberto
 local alive = false
 local damagers = {}   -- server ids que me acertaram nesta vida (assistências)
+local headKill       -- antitank: { attacker, weapon, at } do headshot que me matou
 local using = false
 
 local function isDead(ped)
@@ -167,6 +168,11 @@ local function reportDeath(ped)
     end
     local hit, bone = GetPedLastDamageBone(ped)
     local weapon, headshot = GetPedCauseOfDeath(ped), hit and bone == 31086
+    -- Morte pelo antitank: o GTA pode não saber quem matou (foi o meu jogo a aplicar o dano).
+    if headKill and GetGameTimer() - headKill.at < 3000 then
+        killerId, weapon, headshot = killerId or headKill.attacker, headKill.weapon, true
+    end
+    headKill = nil
     local assists = {}
     for id in pairs(damagers) do
         if id ~= killerId then assists[#assists + 1] = id end
@@ -956,7 +962,7 @@ RegisterNetEvent('pvp:game:spawn', function(pos)
     SetEntityInvincible(ped, false)
     SetPedDropsWeaponsWhenDead(ped, false)
     SetRunSprintMultiplierForPlayer(PlayerId(), 1.0)
-    damagers, alive = {}, true
+    damagers, alive, headKill = {}, true, nil
 
     DoScreenFadeIn(300)
     if minimapOn then Game.RefreshRadar() end -- já no spawn, com a colisão carregada
@@ -1075,6 +1081,30 @@ end)
 -- Drop de teste (/pvpdrop): mostra só o ecrã do drop.
 RegisterNetEvent('pvp:drops', function(drops)
     PVP.SendUI('game:drops', drops)
+end)
+
+-- Antitank (Config.Game.AntiTank): headshot de um adversário até HeadshotDistance mata logo e tira o colete.
+-- Corre no jogo de quem leva o tiro; um colega de equipa nunca ativa isto.
+local ANTITANK = {}
+for name, dist in pairs((Config.Game.AntiTank or {}).HeadshotDistance or {}) do ANTITANK[GetHashKey(name) & 0xFFFFFFFF] = dist end
+
+AddEventHandler('entityDamaged', function(victim, attacker, weapon)
+    if not Game.active or not alive or not (Config.Game.AntiTank or {}).Enabled then return end
+    if not Game.state or Game.state.phase ~= 'live' then return end
+    local me = PlayerPedId()
+    if victim ~= me or not attacker or attacker == me or not DoesEntityExist(attacker) or not IsEntityAPed(attacker) or not IsPedAPlayer(attacker) then return end
+    local hash = (tonumber(weapon) or 0) & 0xFFFFFFFF
+    local maxDist = ANTITANK[hash]
+    if not maxDist then return end
+    local attackerId = GetPlayerServerId(NetworkGetPlayerIndexFromPed(attacker))
+    if teammateIds()[attackerId] then return end -- mesma equipa: não se aplica
+    local _, bone = GetPedLastDamageBone(victim)
+    ClearPedLastDamageBone(victim) -- o próximo tiro lê o seu próprio osso
+    if bone ~= 31086 then return end
+    if #(GetEntityCoords(me) - GetEntityCoords(attacker)) > maxDist then return end
+    headKill = { attacker = attackerId, weapon = hash, at = GetGameTimer() }
+    SetPedArmour(victim, 0)
+    ApplyDamageToPed(victim, 400, true)
 end)
 
 -- Quem me acerta conta para as assistências (só a vítima precisa de saber).

@@ -1053,7 +1053,7 @@ RegisterNetEvent('pvp:game:died', function(killerId, weaponHash, headshot, assis
 
     -- Headshot: o que o servidor viu no último acerto deste autor (hitComponent); sem acerto recente, o do client.
     local hit = victim.lastHit
-    if killer and hit and hit.by == killerId and GetGameTimer() - hit.at < 3000 then headshot = hit.headshot end
+    if killer and hit and hit.by == killerId and GetGameTimer() - hit.at < 3000 then headshot = hit.headshot or headshot == true end
     victim.lastHit = nil
 
     -- Relatório de combate: quem (ou o quê) me matou.

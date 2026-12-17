@@ -154,6 +154,32 @@ Config.Game = {
     },
 
     ResyncOnRound = true, -- no início de cada ronda refaz as cópias dos outros jogadores (tira corpos "fantasma")
+    -- Antitank: um tiro de um adversário na cabeça até esta distância (metros) mata logo e tira o colete.
+    -- Aplicado no jogo de quem leva o tiro; nunca entre colegas de equipa. Arma sem entrada = dano normal do GTA.
+    AntiTank = {
+        Enabled = true,
+        HeadshotDistance = {
+            WEAPON_SNSPISTOL_MK2 = 20.0,
+            WEAPON_PISTOL_MK2 = 20.0,
+            WEAPON_PISTOL50 = 75.0,
+            WEAPON_COMBATPDW = 35.0,
+            WEAPON_APPISTOL = 25.0,
+            WEAPON_MACHINEPISTOL = 30.0,
+            WEAPON_ASSAULTSMG = 35.0,
+            WEAPON_MICROSMG = 65.0,
+            WEAPON_HEAVYRIFLE = 40.0,
+            WEAPON_ADVANCEDRIFLE = 40.0,
+            WEAPON_SPECIALCARBINE_MK2 = 40.0,
+            WEAPON_BULLPUPRIFLE = 40.0,
+            WEAPON_BULLPUPRIFLE_MK2 = 40.0,
+            WEAPON_IAR = 40.0,
+            WEAPON_COMPACTRIFLE = 35.0,
+            WEAPON_SMG = 35.0,
+            -- Estas duas não vinham na lista original; pus valores parecidos aos das armas do mesmo tipo (podes mudar).
+            WEAPON_PISTOL = 20.0,
+            WEAPON_SPECIALCARBINE = 40.0,
+        },
+    },
 }
 
 -- Definições do jogador (guardadas em pvp_settings). Os sons de kill são sons nativos do GTA (PlaySoundFrontend).
