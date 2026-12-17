@@ -1153,6 +1153,8 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     local pl = game.players[sender]
     local hash = hashOf(data.weaponType)
     if hash == UNARMED then return CancelEvent() end -- sem corpo a corpo (a coronhada foi removida)
+    -- Sem tiros de dentro de veículos (sem flag: pode acontecer ao entrar ou sair do carro).
+    if GetVehiclePedIsIn(GetPlayerPed(sender), false) ~= 0 then return CancelEvent() end
 
     local rejected = Game.ShooterCheck(game.phase, pl, GetGameTimer())
     if rejected ~= nil then
