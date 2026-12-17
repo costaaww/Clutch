@@ -13,8 +13,27 @@ local SC = Config.Storm
 --- Zona da tempestade agora (ou nil fora do modo tempestade). Na compra é a zona inicial, já com a seguinte marcada.
 --- Parede da tempestade em quadriculado: linhas verticais a cada Cell metros ao longo do círculo e anéis horizontais
 --- a cada Cell metros de altura. Só o arco perto da câmara; as linhas desvanecem com a distância.
-local function drawStormWall(s, groundZ)
+-- Parede da tempestade: cópia da config que /pvpparede pode mudar em jogo (só no teu cliente).
+local wallOpts = {}
+local function resetWallOpts()
     local w = SC.Wall
+    wallOpts = {
+        color = { w.Color[1], w.Color[2], w.Color[3] }, alpha = w.Alpha or 200,
+        fillColor = { (w.FillColor or w.Color)[1], (w.FillColor or w.Color)[2], (w.FillColor or w.Color)[3] }, fill = w.Fill or 0,
+        glow = w.GlowColor and { w.GlowColor[1], w.GlowColor[2], w.GlowColor[3] } or nil,
+    }
+end
+resetWallOpts()
+
+--- Opacidade pela distância à câmara: total até 60 % do Range e depois cai até 0 no fim do Range.
+local function wallFade(d, range)
+    local k = d / range
+    if k <= 0.6 then return 1.0 end
+    return math.max(0.0, 1.0 - (k - 0.6) / 0.4)
+end
+
+local function drawStormWall(s, groundZ)
+    local w, o = SC.Wall, wallOpts
     local cell, range, height = w.Cell or 10.0, w.Range or 180.0, w.Height or 150.0
     local cam = GetFinalRenderedCamCoord()
     local dx, dy = cam.x - s.x, cam.y - s.y
@@ -23,37 +42,51 @@ local function drawStormWall(s, groundZ)
 
     local base = groundZ - 30.0
     local top = groundZ + height
-    local cr, cg, cb = w.Color[1], w.Color[2], w.Color[3]
+    local cr, cg, cb = o.color[1], o.color[2], o.color[3]
+    local fr, fg, fb = o.fillColor[1], o.fillColor[2], o.fillColor[3]
     local steps = math.max(12, math.ceil(2 * math.pi * s.r / cell))
     local step = 2 * math.pi / steps
     local levels = math.floor((top - base) / cell)
 
-    -- Pontos do círculo perto da câmara (com o desvanecimento de cada um).
+    -- Pontos do círculo perto da câmara (com o desvanecimento de cada um, 0-1).
     local pts = {}
     for i = 0, steps - 1 do
         local a = i * step
         local px, py = s.x + math.cos(a) * s.r, s.y + math.sin(a) * s.r
         local ex, ey = px - cam.x, py - cam.y
         local d = math.sqrt(ex * ex + ey * ey)
-        if d < range then pts[i] = { px, py, math.floor(w.Alpha * (1.0 - d / range)) } end
+        if d < range then pts[i] = { px, py, wallFade(d, range) } end
     end
 
     for i, p in pairs(pts) do
-        if p[3] > 0 then
-            DrawLine(p[1], p[2], base, p[1], p[2], top, cr, cg, cb, p[3])
-            local q = pts[(i + 1) % steps]
-            if q then
-                local alpha = math.min(p[3], q[3])
-                for l = 0, levels do
-                    local z = base + l * cell
-                    DrawLine(p[1], p[2], z, q[1], q[2], z, cr, cg, cb, alpha)
-                end
-                if (w.Fill or 0) > 0 then
-                    local fa = math.floor(w.Fill * alpha / w.Alpha)
-                    DrawPoly(p[1], p[2], base, q[1], q[2], base, q[1], q[2], top, cr, cg, cb, fa)
-                    DrawPoly(p[1], p[2], base, q[1], q[2], top, p[1], p[2], top, cr, cg, cb, fa)
-                    DrawPoly(q[1], q[2], top, q[1], q[2], base, p[1], p[2], base, cr, cg, cb, fa) -- verso (visto de fora)
-                    DrawPoly(p[1], p[2], top, q[1], q[2], top, p[1], p[2], base, cr, cg, cb, fa)
+        local q = pts[(i + 1) % steps]
+        if p[3] > 0 and q then
+            local f = math.min(p[3], q[3])
+            local la = math.floor(o.alpha * f)
+            DrawLine(p[1], p[2], base, p[1], p[2], top, cr, cg, cb, la)
+            for l = 0, levels do
+                local z = base + l * cell
+                DrawLine(p[1], p[2], z, q[1], q[2], z, cr, cg, cb, la)
+            end
+            if o.fill > 0 then
+                -- Véu: nunca abaixo de 40 % da opacidade dele enquanto estiver dentro do Range.
+                local fa = math.floor(o.fill * math.max(0.4, f))
+                DrawPoly(p[1], p[2], base, q[1], q[2], base, q[1], q[2], top, fr, fg, fb, fa)
+                DrawPoly(p[1], p[2], base, q[1], q[2], top, p[1], p[2], top, fr, fg, fb, fa)
+                DrawPoly(q[1], q[2], top, q[1], q[2], base, p[1], p[2], base, fr, fg, fb, fa) -- verso (visto de fora)
+                DrawPoly(p[1], p[2], top, q[1], q[2], top, p[1], p[2], base, fr, fg, fb, fa)
+            end
+            if o.glow then
+                -- Faixa brilhante junto ao chão (até 3 m) e três linhas claras: marca bem onde a zona acaba.
+                local gr, gg, gb = o.glow[1], o.glow[2], o.glow[3]
+                local g0, g1 = groundZ - 2.0, groundZ + 3.0
+                local ga = math.floor(170 * f)
+                DrawPoly(p[1], p[2], g0, q[1], q[2], g0, q[1], q[2], g1, gr, gg, gb, ga)
+                DrawPoly(p[1], p[2], g0, q[1], q[2], g1, p[1], p[2], g1, gr, gg, gb, ga)
+                DrawPoly(q[1], q[2], g1, q[1], q[2], g0, p[1], p[2], g0, gr, gg, gb, ga)
+                DrawPoly(p[1], p[2], g1, q[1], q[2], g1, p[1], p[2], g0, gr, gg, gb, ga)
+                for _, z in ipairs({ groundZ + 0.5, groundZ + 1.5, groundZ + 3.0 }) do
+                    DrawLine(p[1], p[2], z, q[1], q[2], z, 255, 255, 255, math.floor(230 * f))
                 end
             end
         end
@@ -1117,4 +1150,30 @@ RegisterCommand('pvpradar', function(_, args)
     else
         print('[pvp] uso: /pvpradar anel dots|edge|off | zoom <0-1400> | reset')
     end
+end, false)
+
+-- /pvpparede fill <0-255> | cor <r> <g> <b> | linhas <0-255> | reset: afina a parede da tempestade em jogo (só no teu
+-- cliente) e escreve na consola F8 a linha Wall pronta a copiar para Config.Storm.
+local function printWall()
+    local w, o = SC.Wall, wallOpts
+    local glow = o.glow and ('{ %d, %d, %d }'):format(o.glow[1], o.glow[2], o.glow[3]) or 'nil'
+    print(('[pvp] Wall = { Color = { %d, %d, %d }, Alpha = %d, FillColor = { %d, %d, %d }, Fill = %d, GlowColor = %s, Cell = %.1f, Height = %.1f, Range = %.1f },')
+        :format(o.color[1], o.color[2], o.color[3], o.alpha, o.fillColor[1], o.fillColor[2], o.fillColor[3], o.fill, glow, w.Cell, w.Height, w.Range))
+end
+
+RegisterCommand('pvpparede', function(_, args)
+    local n = function(i) local v = tonumber(args[i]); return v and math.max(0, math.min(255, math.floor(v))) end
+    local action = args[1]
+    if action == 'fill' and n(2) then
+        wallOpts.fill = n(2)
+    elseif action == 'cor' and n(2) and n(3) and n(4) then
+        wallOpts.fillColor = { n(2), n(3), n(4) }
+    elseif action == 'linhas' and n(2) then
+        wallOpts.alpha = n(2)
+    elseif action == 'reset' then
+        resetWallOpts()
+    else
+        return print('[pvp] uso: /pvpparede fill <0-255> | cor <r> <g> <b> | linhas <0-255> | reset')
+    end
+    printWall()
 end, false)

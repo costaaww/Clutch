@@ -100,8 +100,10 @@ Config.Storm = {
     Cars = { Model = 'sultan', PerPlayers = 1, Spacing = 6.0, SearchRadius = 40.0 },
     -- Parede da tempestade em quadriculado: linhas finas (cor r, g, b e opacidade 0-255) a formar quadrados de Cell metros,
     -- com Height metros de altura. Só se desenha o arco a menos de Range metros da câmara (para não pesar).
-    -- Fill = opacidade (0-255) de um véu muito leve por trás das linhas; 0 desliga.
-    Wall = { Color = { 64, 48, 150 }, Alpha = 190, Cell = 10.0, Height = 150.0, Range = 260.0, Fill = 55 },
+    -- Color/Alpha = linhas do quadriculado; FillColor/Fill = véu por trás (0-255); GlowColor = faixa clara junto ao chão
+    -- (nil desliga). Para afinar em jogo: /pvpparede fill <n> | cor <r> <g> <b> | linhas <n> | reset (imprime a linha na F8).
+    Wall = { Color = { 150, 110, 255 }, Alpha = 200, FillColor = { 95, 45, 180 }, Fill = 130, GlowColor = { 215, 190, 255 },
+        Cell = 10.0, Height = 150.0, Range = 260.0 },
     -- Minimapa (só nas partidas em modo tempestade): o radar normal do GTA, no sítio dele (canto inferior esquerdo).
     -- Para testar em jogo: /pvpradar anel dots|edge|off | zoom <n> | reset (só muda o teu radar).
     Minimap = {
