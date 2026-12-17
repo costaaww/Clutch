@@ -128,4 +128,19 @@ do
     assert(Storm.Outside({ x = 0, y = 0, r = 10 }, 11, 0) and not Storm.Outside({ x = 0, y = 0, r = 10 }, 3, 4))
     assert(math.abs(Storm.Heading(0, 0, 0, 10)) < 0.001 and math.abs(Storm.Heading(0, 0, -10, 0) - 90) < 0.001)
     assert(Storm.SideKey('attackers', 1) == 'a' and Storm.SideKey('attackers', 2) == 'b' and Storm.SideKey('defenders', 2) == 'a')
+    -- Todos os mapas têm tempestade: raio para os 3 modos e os lados das equipas dentro da zona inicial.
+    if Maps and Maps.List then
+        for _, map in ipairs(Maps.List) do
+            assert(type(map.storm) == 'table', ('Storm: o mapa %s não tem storm'):format(map.id))
+            local c = Storm.Center(map)
+            for _, mode in ipairs({ '1v1', '2v2', '5v5' }) do
+                local r = Storm.StartRadius(map, mode)
+                assert(type(map.storm.radius) == 'table' and map.storm.radius[mode], ('Storm: %s sem raio para %s'):format(map.id, mode))
+                for _, p in pairs(Storm.SidePoints(map, r)) do
+                    local dx, dy = p.x - c.x, p.y - c.y
+                    assert(math.sqrt(dx * dx + dy * dy) <= r, ('Storm: lado de %s fora da zona (%s)'):format(map.id, mode))
+                end
+            end
+        end
+    end
 end
