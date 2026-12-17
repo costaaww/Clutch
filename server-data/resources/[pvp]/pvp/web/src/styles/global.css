@@ -2257,3 +2257,6 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .danger-text { color: var(--accent) !important; }
 .mm-item-id { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mm-item .mm-chip { max-width: 130px; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 20px; }
+.mm-pools { display: flex; align-items: center; gap: 4px; }
+.mm-pools > span { margin-right: 6px; }
+.mm-pools .mm-seg { flex: 1; }

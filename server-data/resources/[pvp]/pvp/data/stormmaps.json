@@ -1,0 +1,9 @@
+{
+    "del_perro": {
+        "cars": {
+            "a": [],
+            "b": []
+        },
+        "defense": "cars"
+    }
+}

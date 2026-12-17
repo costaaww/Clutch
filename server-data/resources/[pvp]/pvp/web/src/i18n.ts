@@ -521,6 +521,9 @@ const en: Record<string, string> = {
   'Headshots': "Headshots",
   'Acertos': "Hits",
   // Gestor de mapas (/pvpmapas)
+  'Pool': "Pool",
+  'sem pool': "no pool",
+  'Pool de mapas (veto)': "Map pool (veto)",
   'Gestor de mapas': "Map manager",
   'As posições são as tuas quando clicas: fecha o menu, vai ao sítio e volta com /pvpmapas.': "Positions are yours when you click: close the menu, go to the spot and come back with /pvpmapas.",
   'Pré-visualização ligada': "Preview on",

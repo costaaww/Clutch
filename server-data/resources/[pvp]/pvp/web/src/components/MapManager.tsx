@@ -62,6 +62,7 @@ export function MapManager({ initial, onClose, notify }: Props) {
   const [busy, setBusy] = useState(false)
   const [newId, setNewId] = useState('')
   const [newLabel, setNewLabel] = useState('')
+  const [newModes, setNewModes] = useState<Record<string, boolean>>(() => Object.fromEntries(initial.modes.map(m => [m.id, true])))
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   useEffect(() => { setState(initial) }, [initial])
@@ -87,7 +88,7 @@ export function MapManager({ initial, onClose, notify }: Props) {
   }
 
   const create = async () => {
-    const res = await act({ action: 'create', newId: newId.trim(), label: newLabel.trim() })
+    const res = await act({ action: 'create', newId: newId.trim(), label: newLabel.trim(), modes: newModes })
     if (res?.ok) { setSel(newId.trim()); setNewId(''); setNewLabel(''); setTab('teams') }
   }
 
@@ -125,6 +126,12 @@ export function MapManager({ initial, onClose, notify }: Props) {
               <input className="mm-input" placeholder={t('id (a-z, 0-9, _)')} value={newId} maxLength={24}
                 onChange={e => setNewId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} />
               <input className="mm-input" placeholder={t('Nome')} value={newLabel} maxLength={40} onChange={e => setNewLabel(e.target.value)} />
+              <div className="mm-pools">
+                <span className="small muted">{t('Pool')}</span>
+                {state.modes.map(m => (
+                  <button key={m.id} className={`mm-seg ${newModes[m.id] ? 'active' : ''}`} onClick={() => setNewModes(v => ({ ...v, [m.id]: !v[m.id] }))}>{m.label}</button>
+                ))}
+              </div>
               <button className="btn small" disabled={busy || newId.length < 2} onClick={create}>{t('Criar aqui')}</button>
             </div>
             <div className="mm-list">
@@ -133,7 +140,7 @@ export function MapManager({ initial, onClose, notify }: Props) {
                 return (
                   <button key={m.id} className={`mm-item ${m.id === sel ? 'active' : ''} ${m.hidden ? 'hidden' : ''}`} onClick={() => setSel(m.id)}>
                     <span className="mm-item-name">{m.label}</span>
-                    <span className="mm-item-id mono">{m.id}{m.custom ? ` · ${t('criado em jogo')}` : ''}</span>
+                    <span className="mm-item-id mono">{state.modes.filter(x => m.modes[x.id]).map(x => x.label).join(' · ') || t('sem pool')}{m.custom ? ` · ${t('criado em jogo')}` : ''}</span>
                     <span className={`mm-chip ${inVeto ? 'on' : 'off'}`}>{inVeto ? t('No veto') : t(m.reason ?? 'Fora do veto')}</span>
                   </button>
                 )
@@ -192,7 +199,7 @@ function General({ map, modes, act, busy, confirm, setConfirm }: { map: ManagedM
         <button className="btn small" disabled={busy || !label.trim() || label === map.label} onClick={() => act({ action: 'label', label: label.trim() })}>{t('Gravar')}</button>
       </div>
 
-      <h4>{t('Veto')}</h4>
+      <h4>{t('Pool de mapas (veto)')}</h4>
       <label className="mm-check">
         <input type="checkbox" checked={map.enabled} disabled={busy || map.hidden} onChange={e => act({ action: 'enabled', value: e.target.checked })} />
         {t('Ativo no veto')}

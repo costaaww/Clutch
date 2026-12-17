@@ -762,6 +762,13 @@ local function managerAction(src, data)
         if not addCustomMap(mid, d) then return false, 'Não consegui criar o mapa.' end
         customData[mid] = d
         stormData[mid] = { center = d.center }
+        if type(data.modes) == 'table' then -- pools escolhidas no gestor (1v1, 2v2, 5v5...)
+            local list = {}
+            for _, mode in ipairs(Config.Modes) do
+                if data.modes[mode.id] == true then list[#list + 1] = mode.id end
+            end
+            stormData[mid].modes = list
+        end
         saveCustomMaps()
         saveStorm()
         return true, ('Mapa %s criado com o centro aqui.'):format(d.label)
