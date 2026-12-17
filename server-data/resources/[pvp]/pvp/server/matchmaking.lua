@@ -56,6 +56,34 @@ function Matchmaking.Cancel(partyId, text)
     end
 end
 
+--- Volta a pôr na fila grupos que aceitaram uma partida que não arrancou (alguém recusou ou não respondeu).
+--- Mantém a hora de entrada original, por isso o grupo fica no mesmo lugar da fila.
+function Matchmaking.Requeue(entries)
+    for _, entry in ipairs(entries) do
+        local party = Party.GetById(entry.partyId)
+        local valid = party and not partyEntry[entry.partyId] and modes[entry.mode] and #party.members == entry.size
+        if valid then
+            for _, src in ipairs(entry.members) do
+                local p = PVP.Players[src]
+                local current = Party.Get(src)
+                if not p or p.status ~= PVP.Status.Available or not current or current.id ~= entry.partyId then valid = false end
+            end
+        end
+        if valid then
+            local list = queues[entry.key] or {}
+            queues[entry.key] = list
+            local at = #list + 1
+            for i, other in ipairs(list) do
+                if other.joinedAt > entry.joinedAt then at = i break end
+            end
+            table.insert(list, at, entry)
+            partyEntry[entry.partyId] = entry
+            setStatus(entry.members, PVP.Status.Searching)
+            Party.Push(party)
+        end
+    end
+end
+
 function Matchmaking.OnPlayerDropped(src)
     local party = Party.Get(src)
     if party then Matchmaking.Cancel(party.id, T.QueueMemberLeft) end

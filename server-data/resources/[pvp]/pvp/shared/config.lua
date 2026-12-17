@@ -52,6 +52,7 @@ Config.Matchmaking = {
     MaxMmrRange = 1000,
     GoodBalance = 50,      -- diferença de MMR médio entre equipas considerada equilibrada (para a procura)
     MaxCandidates = 10,    -- grupos avaliados por tentativa (os mais antigos primeiro)
+    AcceptSeconds = 12,    -- segundos para todos aceitarem a partida encontrada; quem aceitou volta à fila se alguém falhar
 }
 
 Config.Veto = {
@@ -710,6 +711,9 @@ Config.Text = {
     NotYourTurn = 'Não é a vez da tua equipa.',
     InvalidMap = 'Mapa inválido.',
     MatchCancelledLeft = '%s saiu. Partida cancelada.',
+    MatchRequeued = 'Nem todos aceitaram a partida. Voltaste à fila.',
+    MatchNotAccepted = 'Não aceitaste a partida. Saíste da fila.',
+    MatchNotAccepting = 'Esta partida já não está à espera de aceitação.',
     NotInGame = 'Não estás numa ronda ativa.',
     InvalidWeapon = 'Arma não disponível.',
     BuyClosed = 'Só podes comprar na fase de compra.',

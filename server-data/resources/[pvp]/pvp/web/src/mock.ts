@@ -209,12 +209,24 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     emitNui('mm:counts', { [payload.mode as string]: 3 })
     setTimeout(() => {
       emitNui('party:update', data.party)
-      emitNui('match:update', mockMatch)
-      setTimeout(() => {
-        mockMatch = { ...mockMatch, phase: 'veto', timeLeft: 20 }
-        emitNui('match:update', mockMatch)
-      }, 4000)
+      const total = mockMatch.teams.attackers.length + mockMatch.teams.defenders.length
+      mockAccept = { ...mockMatch, phase: 'accept', accepted: 0, total, meAccepted: false, acceptTime: 12, timeLeft: 12 }
+      mockAcceptEnd = Date.now() + 12000
+      emitNui('match:update', mockAccept)
+      // Os outros jogadores vão aceitando; quando todos (incluindo eu) aceitam, começa o sorteio.
+      const others = setInterval(() => {
+        if (!mockAccept) return clearInterval(others)
+        const othersDone = mockAccept.accepted! - (mockAccept.meAccepted ? 1 : 0)
+        if (othersDone < total - 1) mockAccept = { ...mockAccept, accepted: mockAccept.accepted! + 1 }
+        mockAcceptPush()
+      }, 700)
     }, 3000)
+  } else if (event === 'match:accept') {
+    if (mockAccept && !mockAccept.meAccepted) { mockAccept = { ...mockAccept, meAccepted: true, accepted: mockAccept.accepted! + 1 }; mockAcceptPush() }
+  } else if (event === 'match:decline') {
+    mockAccept = null
+    emitNui('match:ended', null)
+    return { ok: true, message: 'Não aceitaste a partida. Saíste da fila.' }
   } else if (event === 'mm:cancel') {
     emitNui('party:update', data.party)
   } else if (event === 'match:ban') {
@@ -394,6 +406,23 @@ window.addEventListener('keydown', e => {
 })
 
 let mockMatch: Match
+let mockAccept: Match | null = null
+let mockAcceptEnd = 0
+/** Envia o estado da aceitação; com todos a aceitar passa ao sorteio e depois ao veto. */
+function mockAcceptPush() {
+  if (!mockAccept) return
+  const left = Math.max(0, (mockAcceptEnd - Date.now()) / 1000)
+  if (mockAccept.meAccepted && mockAccept.accepted === mockAccept.total) {
+    mockAccept = null
+    emitNui('match:update', mockMatch)
+    setTimeout(() => {
+      mockMatch = { ...mockMatch, phase: 'veto', timeLeft: 20 }
+      emitNui('match:update', mockMatch)
+    }, 4000)
+    return
+  }
+  emitNui('match:update', { ...mockAccept, timeLeft: left })
+}
 
 export function loadMock() {
   data = {

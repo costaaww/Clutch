@@ -1,5 +1,7 @@
 -- Partidas (client): fase de banimento de mapas. A gameplay entra na etapa 3.
 PVP.Forward('match:ban', 'pvp:match:ban')
+PVP.Forward('match:accept', 'pvp:match:accept')
+PVP.Forward('match:decline', 'pvp:match:decline')
 
 RegisterNetEvent('pvp:match:update', function(match)
     local found = not PVP.match or PVP.match.id ~= match.id

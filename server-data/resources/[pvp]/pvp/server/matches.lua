@@ -1,5 +1,5 @@
 -- Partidas: criação a partir do matchmaking e fase de banimento de mapas.
--- Fluxo: draw (sorteia quem bane primeiro) → veto (equipa sorteada bane, depois a outra)
+-- Fluxo: accept (todos aceitam a partida) → draw (sorteia quem bane primeiro) → veto (equipa sorteada bane, depois a outra)
 --        → ready (mostra o mapa) → Matches.Start (gameplay, etapa 3).
 Matches = {}
 
@@ -75,10 +75,20 @@ function Matches.Payload(match, src)
         maps[#maps + 1] = { id = id, label = def.label, description = def.description, color = def.color, bannedBy = match.bans[id] }
     end
 
+    local accepted, total = 0, 0
+    eachPlayer(match, function(id)
+        total = total + 1
+        if match.accepted[id] then accepted = accepted + 1 end
+    end)
+
     return {
         id = match.id,
         mode = match.mode,
         phase = match.phase,
+        accepted = accepted,
+        total = total,
+        meAccepted = match.accepted[src] == true,
+        acceptTime = Config.Matchmaking.AcceptSeconds,
         myTeam = match.side[src],
         turn = match.turn,
         firstBan = match.firstBan,
@@ -113,6 +123,27 @@ function Matches.Finish(match, text)
     pushParties(match)
 end
 
+--- A partida não arrancou: quem aceitou (com o grupo todo a aceitar) volta à fila no mesmo lugar; os outros saem.
+local function cancelAccept(match)
+    local requeue, back = {}, {}
+    for _, entry in ipairs(match.entries) do
+        local all = true
+        for _, src in ipairs(entry.members) do
+            if not match.accepted[src] then all = false end
+        end
+        if all then
+            requeue[#requeue + 1] = entry
+            for _, src in ipairs(entry.members) do back[src] = true end
+        end
+    end
+
+    Matches.Finish(match)
+    eachPlayer(match, function(src)
+        PVP.Notify(src, back[src] and 'info' or 'error', back[src] and T.MatchRequeued or T.MatchNotAccepted)
+    end)
+    Matchmaking.Requeue(requeue)
+end
+
 local function ban(match, mapId, side)
     match.bans[mapId] = side
     local remaining = remainingMaps(match)
@@ -138,15 +169,21 @@ function Matches.Create(mode, entriesA, entriesB)
     local teamA, teamB = flatten(entriesA), flatten(entriesB)
     if math.random(2) == 1 then teamA, teamB = teamB, teamA end
 
+    local entries = {}
+    for _, entry in ipairs(entriesA) do entries[#entries + 1] = entry end
+    for _, entry in ipairs(entriesB) do entries[#entries + 1] = entry end
+
     local match = {
         id = nextId,
         mode = mode.id,
         teams = { attackers = teamA, defenders = teamB },
         side = {},
-        phase = 'draw',
+        phase = 'accept',
+        accepted = {},
+        entries = entries, -- entradas da fila, para devolver à fila quem aceitou se a partida não arrancar
         maps = pickMaps(mode, Config.Veto.MapsOffered),
         bans = {},
-        deadline = os.time() + Config.Veto.DrawTime,
+        deadline = os.time() + Config.Matchmaking.AcceptSeconds,
     }
     match.firstBan = SIDES[math.random(2)]
     match.turn = match.firstBan
@@ -165,8 +202,40 @@ end
 
 function Matches.OnPlayerDropped(src)
     local match = matches[playerMatch[src]]
-    if match then Matches.Finish(match, T.MatchCancelledLeft:format(PVP.Players[src].name)) end
+    if not match then return end
+    if match.phase == 'accept' then
+        match.accepted[src] = nil
+        cancelAccept(match)
+    else
+        Matches.Finish(match, T.MatchCancelledLeft:format(PVP.Players[src].name))
+    end
 end
+
+-- Aceitar a partida encontrada: cada jogador só aceita por si. Com todos a aceitar, começa o sorteio do veto.
+lib.callback.register('pvp:match:accept', function(src)
+    local match = matches[playerMatch[src]]
+    if not match or match.phase ~= 'accept' then return fail(T.MatchNotAccepting) end
+    match.accepted[src] = true
+
+    local all = true
+    eachPlayer(match, function(id)
+        if not match.accepted[id] then all = false end
+    end)
+    if all then
+        match.phase = 'draw'
+        match.deadline = os.time() + Config.Veto.DrawTime
+    end
+    push(match)
+    return { ok = true }
+end)
+
+lib.callback.register('pvp:match:decline', function(src)
+    local match = matches[playerMatch[src]]
+    if not match or match.phase ~= 'accept' then return fail(T.MatchNotAccepting) end
+    match.accepted[src] = nil
+    cancelAccept(match)
+    return { ok = true }
+end)
 
 lib.callback.register('pvp:match:ban', function(src, data)
     local match = matches[playerMatch[src]]
@@ -191,7 +260,9 @@ CreateThread(function()
         local now = os.time()
         for _, match in pairs(matches) do
             if now >= match.deadline then
-                if match.phase == 'draw' then
+                if match.phase == 'accept' then
+                    cancelAccept(match)
+                elseif match.phase == 'draw' then
                     match.phase = 'veto'
                     match.deadline = now + Config.Veto.BanTime
                     push(match)

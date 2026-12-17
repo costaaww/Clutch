@@ -129,7 +129,12 @@ export interface MatchMap {
 export interface Match {
   id: number
   mode: string
-  phase: 'draw' | 'veto' | 'ready'
+  phase: 'accept' | 'draw' | 'veto' | 'ready'
+  /** Fase accept: jogadores que já aceitaram, total, se eu aceitei e os segundos para aceitar. */
+  accepted?: number
+  total?: number
+  meAccepted?: boolean
+  acceptTime?: number
   myTeam: Side
   turn?: Side
   firstBan: Side

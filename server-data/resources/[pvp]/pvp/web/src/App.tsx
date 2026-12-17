@@ -10,6 +10,7 @@ import { DropScreen } from './components/DropScreen'
 import { Toasts } from './components/Toasts'
 import { TopBar } from './components/TopBar'
 import { VetoScreen } from './components/VetoScreen'
+import { MatchFound } from './components/MatchFound'
 import { fetchNui, isBrowser, useNuiEvent } from './hooks/useNui'
 import { useToasts } from './hooks/useToasts'
 import { setBinds } from './binds'
@@ -316,7 +317,9 @@ export default function App() {
       {friendsOpen && <FriendsPanel run={run} onClose={() => setFriendsOpen(false)} />}
       {result && <ResultScreen result={result} selfId={lobby.selfId} reasons={Array.isArray(lobby.reportReasons) ? lobby.reportReasons : []} run={run} onClose={() => { if (result.drops?.length) setDrops(result.drops); setResult(null) }} />}
       {!result && drops && <DropScreen drops={drops} onClose={() => setDrops(null)} />}
-      {match && <VetoScreen match={match} modes={lobby.modes} selfId={lobby.selfId} run={run} />}
+      {match && (match.phase === 'accept'
+        ? <MatchFound match={match} modes={lobby.modes} run={run} />
+        : <VetoScreen match={match} modes={lobby.modes} selfId={lobby.selfId} run={run} />)}
       <InviteStack invites={invites} onRespond={respond} />
       {lobby.profile.needsName && (
         <NamePrompt profileId={lobby.profile.id} onDone={profile => setLobby(l => (l ? { ...l, profile: { ...l.profile, ...profile, needsName: false } } : l))} />
