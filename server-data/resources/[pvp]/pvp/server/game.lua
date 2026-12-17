@@ -462,12 +462,148 @@ local function applyStormData()
     end
 end
 
+-- ---------------------------------------------------------------- mapas criados em jogo (/pvpmapa novo)
+-- Guardados em data/custommaps.json: { [id] = { label, center = { x, y, z } } }. Entram no veto de todos os modos
+-- só quando têm os dois spawns gravados (/pvpstorm lado <id> a|b). Os clientes recebem a lista (pvp:maps:custom).
+local CUSTOM_FILE = 'data/custommaps.json'
+local customData = {}
+local baseMaps = {} -- ids de shared/maps.lua (nunca se apagam)
+for _, m in ipairs(Maps.List) do baseMaps[m.id] = true end
+
+--- Id válido para um mapa novo: [a-z0-9_], 2 a 24 caracteres.
+function Game.ValidMapId(id)
+    return type(id) == 'string' and #id >= 2 and #id <= 24 and id:match('^[a-z0-9_]+$') ~= nil
+end
+assert(Game.ValidMapId('praia_2') and not Game.ValidMapId('a') and not Game.ValidMapId('Praia') and not Game.ValidMapId('x y')
+    and not Game.ValidMapId(('a'):rep(25)) and not Game.ValidMapId(nil))
+
+--- Junta (ou atualiza) um mapa criado em jogo a Maps.List / Maps.ById.
+local function addCustomMap(id, d)
+    local c = type(d) == 'table' and type(d.center) == 'table' and tonumber(d.center.x) and tonumber(d.center.y) and tonumber(d.center.z) and d.center
+    if not Game.ValidMapId(id) or baseMaps[id] or not c then return nil end
+    local center = vec3(c.x + 0.0, c.y + 0.0, c.z + 0.0)
+    local map = Maps.ById[id]
+    if not map then
+        map = { id = id, vehicles = {}, custom = true }
+        Maps.List[#Maps.List + 1] = map
+        Maps.ById[id] = map
+    end
+    map.label = type(d.label) == 'string' and d.label:sub(1, 40) or id
+    map.color = '#4b5d73'
+    map.center, map.radius = center, 120.0
+    map.spawns = { attackers = center, defenders = center }
+    map.storm = map.storm or {}
+    map.storm.angle = map.storm.angle or 0
+    return map
+end
+
+local function removeCustomMap(id)
+    if baseMaps[id] then return end
+    for i, m in ipairs(Maps.List) do
+        if m.id == id then table.remove(Maps.List, i) break end
+    end
+    Maps.ById[id] = nil
+end
+
+do -- auto-teste: um mapa criado em jogo entra e sai das listas; os de shared/maps.lua nunca são substituídos
+    local first = Maps.List[1].id
+    assert(addCustomMap(first, { center = { x = 0, y = 0, z = 0 } }) == nil)
+    local m = addCustomMap('zz_teste', { label = 'Teste', center = { x = 1, y = 2, z = 3 } })
+    assert(m and Maps.ById.zz_teste == m and m.center.x == 1.0 and m.custom)
+    removeCustomMap('zz_teste')
+    assert(Maps.ById.zz_teste == nil and Maps.ById[first])
+    local ok, d = pcall(json.decode, '{"praia":{"label":"Praia","center":{"x":1,"y":2,"z":3}}}')
+    assert(ok and d.praia.center.y == 2)
+end
+
+local function customReady(id)
+    local d = stormData[id]
+    return d ~= nil and d.spawns ~= nil and d.spawns.a ~= nil and d.spawns.b ~= nil
+end
+
+local function customList()
+    local list = {}
+    for id, d in pairs(customData) do
+        list[#list + 1] = { id = id, label = d.label, center = d.center, ready = customReady(id) }
+    end
+    return list
+end
+
+--- Veto: os mapas criados em jogo entram em todos os modos quando estão prontos (os dois spawns gravados).
+local function syncCustomMaps(target)
+    for _, mode in ipairs(Config.Modes) do
+        local keep = {}
+        for _, id in ipairs(mode.maps) do
+            if baseMaps[id] then keep[#keep + 1] = id end
+        end
+        for id in pairs(customData) do
+            if Maps.ById[id] and customReady(id) then keep[#keep + 1] = id end
+        end
+        mode.maps = keep
+    end
+    TriggerClientEvent('pvp:maps:custom', target or -1, customList())
+end
+
+local function saveCustomMaps()
+    return SaveResourceFile(GetCurrentResourceName(), CUSTOM_FILE, json.encode(customData, { indent = true }), -1)
+end
+
+do
+    local raw = LoadResourceFile(GetCurrentResourceName(), CUSTOM_FILE)
+    local ok, data = pcall(json.decode, raw or '{}')
+    customData = ok and type(data) == 'table' and data or {}
+    for id, d in pairs(customData) do
+        if not addCustomMap(id, d) then
+            print(('^3[pvp] %s: mapa %s ignorado (id inválido, repetido ou sem centro)^7'):format(CUSTOM_FILE, tostring(id)))
+            customData[id] = nil
+        end
+    end
+end
+
+RegisterNetEvent('pvp:maps:customRequest', function()
+    TriggerClientEvent('pvp:maps:custom', source, customList())
+end)
+
 do
     local raw = LoadResourceFile(GetCurrentResourceName(), STORM_FILE)
     local ok, data = pcall(json.decode, raw or '{}')
     stormData = ok and type(data) == 'table' and data or {}
     applyStormData()
+    syncCustomMaps()
 end
+
+--- /pvpmapa novo <id> <nome> | apagar <id> (só admins; o comando é do client, em client/clothing.lua).
+RegisterNetEvent('pvp:maps:admin', function(action, id, label)
+    local src = source
+    local function reply(text) PVP.Notify(src, 'info', text) end
+    if not Admin.Is(src) then return reply(T.NoPermission) end
+    if action == 'novo' then
+        if not Game.ValidMapId(id) then return reply('Id inválido: usa só a-z, 0-9 e _ (2 a 24 caracteres).') end
+        if Maps.ById[id] then return reply('Já existe um mapa com o id ' .. id .. '.') end
+        local c = GetEntityCoords(GetPlayerPed(src))
+        local d = { label = (type(label) == 'string' and label ~= '' and label or id):sub(1, 40), center = { x = c.x, y = c.y, z = c.z } }
+        if not addCustomMap(id, d) then return reply('Não consegui criar o mapa.') end
+        customData[id] = d
+        stormData[id] = stormData[id] or {}
+        stormData[id].center = { x = c.x, y = c.y, z = c.z }
+        SaveResourceFile(GetCurrentResourceName(), STORM_FILE, json.encode(stormData, { indent = true }), -1)
+        if not saveCustomMaps() then return reply('Não consegui gravar ' .. CUSTOM_FILE) end
+        applyStormData()
+        syncCustomMaps()
+        print(('[pvp] pvpmapa: %s [%d] criou o mapa %s'):format(GetPlayerName(src), src, id))
+        reply(('Mapa %s criado com o centro aqui. Falta: /pvpstorm lado %s a e /pvpstorm lado %s b; depois aparece no veto.'):format(d.label, id, id))
+    elseif action == 'apagar' then
+        if baseMaps[id] then return reply('Só se apagam mapas criados com /pvpmapa novo.') end
+        if not customData[id] then return reply('Mapa desconhecido: ' .. tostring(id)) end
+        customData[id], stormData[id] = nil, nil
+        removeCustomMap(id)
+        saveCustomMaps()
+        SaveResourceFile(GetCurrentResourceName(), STORM_FILE, json.encode(stormData, { indent = true }), -1)
+        syncCustomMaps()
+        print(('[pvp] pvpmapa: %s [%d] apagou o mapa %s'):format(GetPlayerName(src), src, id))
+        reply(('Mapa %s apagado.'):format(id))
+    end
+end)
 
 -- /pvpstorm (só admins, dentro do jogo): grava o mapa de tempestade onde estás.
 --   centro <mapa> [raio]     centro da zona (e raio inicial, se indicado)
@@ -539,7 +675,8 @@ RegisterCommand('pvpstorm', function(src, args)
         local function n(list) return list and #list or 0 end
         return reply(('%s: centro %s, raio %s, spawns a=%s b=%s, carros a=%d b=%d, defesa %s, fixos a=%d b=%d'):format(id, d.center and 'sim' or 'não',
             tostring(d.radius or '-'), d.spawns and d.spawns.a and 'sim' or 'não', d.spawns and d.spawns.b and 'sim' or 'não',
-            n(d.cars and d.cars.a), n(d.cars and d.cars.b), d.defense or 'cars', n(d.fixed and d.fixed.a), n(d.fixed and d.fixed.b)))
+            n(d.cars and d.cars.a), n(d.cars and d.cars.b), d.defense or 'cars', n(d.fixed and d.fixed.a), n(d.fixed and d.fixed.b))
+            .. (customData[id] and (customReady(id) and ' · no veto' or ' · falta gravar os spawns a e b para entrar no veto') or ''))
     else
         return reply('Uso: /pvpstorm centro|lado|carro|limpar|defesa|fixo|limparfixos|ver <mapa> [a|b|raio|carros|sem|fixos]')
     end
@@ -548,6 +685,7 @@ RegisterCommand('pvpstorm', function(src, args)
         return reply('Não consegui gravar ' .. STORM_FILE)
     end
     applyStormData()
+    syncCustomMaps() -- um mapa criado em jogo entra no veto quando tem os dois spawns
     resolvedSides = {} -- as posições corrigidas na estrada eram das antigas
     print(('[pvp] pvpstorm: %s [%d] %s %s'):format(GetPlayerName(src), src, action, id))
 end, false)

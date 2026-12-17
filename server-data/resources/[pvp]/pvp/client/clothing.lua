@@ -444,12 +444,44 @@ local function mapPhoto(map)
     DestroyCam(cam, false)
 end
 
+-- Mapas criados em jogo (/pvpmapa novo): o servidor manda a lista ao entrar e quando muda.
+RegisterNetEvent('pvp:maps:custom', function(list)
+    if type(list) ~= 'table' then return end
+    local keep = {}
+    for _, d in ipairs(list) do
+        if type(d.id) == 'string' and type(d.center) == 'table' and tonumber(d.center.x) then
+            keep[d.id] = true
+            local map = Maps.ById[d.id]
+            if not map then
+                map = { id = d.id, custom = true, vehicles = {} }
+                Maps.List[#Maps.List + 1] = map
+                Maps.ById[d.id] = map
+            end
+            if map.custom then
+                map.label, map.color, map.radius = d.label or d.id, '#4b5d73', 120.0
+                map.center = vec3(d.center.x + 0.0, d.center.y + 0.0, d.center.z + 0.0)
+                map.spawns = { attackers = map.center, defenders = map.center }
+                map.storm = map.storm or { angle = 0 }
+            end
+        end
+    end
+    for i = #Maps.List, 1, -1 do
+        local m = Maps.List[i]
+        if m.custom and not keep[m.id] then table.remove(Maps.List, i); Maps.ById[m.id] = nil end
+    end
+end)
+CreateThread(function() TriggerServerEvent('pvp:maps:customRequest') end)
+
 RegisterCommand('pvpmapa', function(_, args)
+    -- /pvpmapa novo <id> <nome> | apagar <id>: o servidor valida (só admins).
+    if args[1] == 'novo' or args[1] == 'apagar' then
+        return TriggerServerEvent('pvp:maps:admin', args[1], args[2], table.concat(args, ' ', 3))
+    end
     local map = Maps.ById[args[1] or '']
     if not map then
         local ids = {}
         for _, m in ipairs(Maps.List) do ids[#ids + 1] = m.id end
-        return notify('Usa /pvpmapa <id>. Mapas: ' .. table.concat(ids, ', '))
+        return notify('Usa /pvpmapa <id> (foto), /pvpmapa novo <id> <nome> ou /pvpmapa apagar <id>. Mapas: ' .. table.concat(ids, ', '))
     end
     if mapping or session then return notify('Já está a correr.') end
     if Game.active then return notify('Não podes usar isto durante uma partida.') end
