@@ -890,18 +890,102 @@ local function managerAction(src, data)
     return true, msg
 end
 
+-- Testar carros (/pvpmapas): o servidor cria os carros do mapa como numa ronda a sério (mesmas funções:
+-- resolveSides, spawnRoundVehicles, spawnRoundFixedVehicles), no routing bucket do admin. Um teste por admin;
+-- apagado ao desligar, mudar de mapa, trocar de lado, sair do servidor ou parar o resource.
+local carTests = {} -- [src] = { id, round, mode, vehicles }
+
+local function clearCarTest(src)
+    local t = carTests[src]
+    if not t then return end
+    for _, veh in ipairs(t.vehicles or {}) do
+        if DoesEntityExist(veh) then DeleteEntity(veh) end
+    end
+    carTests[src] = nil
+end
+
+local function runCarTest(src, id, round, modeId)
+    clearCarTest(src)
+    local map = Maps.ById[id]
+    local mode
+    for _, m in ipairs(Config.Modes) do if m.id == modeId then mode = m end end
+    if not map or not mode then return false, 'Mapa ou modo desconhecido.' end
+    local teams = { attackers = {}, defenders = {} }
+    for i = 1, mode.teamSize or 1 do teams.attackers[i], teams.defenders[i] = i, i end
+    local game = {
+        map = map, stormRadius = Storm.StartRadius(map, mode.id), round = round,
+        match = { id = 0, teams = teams }, players = { [src] = {} },
+        bucket = GetPlayerRoutingBucket(src), roundVehicles = {},
+    }
+    local test = { id = id, round = round, mode = mode.id, vehicles = game.roundVehicles }
+    carTests[src] = test
+    local sides = resolveSides(game)
+    if carTests[src] ~= test then return false, 'Teste cancelado.' end -- desligado enquanto procurava as estradas
+    local ms = map.storm or {}
+    for _, side in ipairs(SIDES) do
+        local key = Storm.SideKey(side, round)
+        if side == 'defenders' and ms.defense == 'fixed' then
+            spawnRoundFixedVehicles(game, ms.fixed and ms.fixed[key])
+        elseif not (side == 'defenders' and ms.defense == 'none') and not (side == 'attackers' and ms.attack == 'none') then
+            spawnRoundVehicles(game, sides[key].cars)
+        end
+    end
+    test.vehicles = game.roundVehicles
+    return true, ('Ronda %d: %d carros criados.'):format(round, #game.roundVehicles)
+end
+
+AddEventHandler('playerDropped', function() clearCarTest(source) end)
+AddEventHandler('onResourceStop', function(name)
+    if name ~= GetCurrentResourceName() then return end
+    for src in pairs(carTests) do clearCarTest(src) end
+end)
+
+local function carTestState(src)
+    local t = carTests[src]
+    return t and { id = t.id, round = t.round, mode = t.mode } or nil
+end
+
 lib.callback.register('pvp:mapadmin', function(src, data)
     if not Admin.Is(src) then return { ok = false, error = T.NoPermission } end
     if type(data) ~= 'table' then return { ok = false, error = 'Pedido inválido.' } end
     if data.action ~= 'list' and data.action ~= 'goto' and not Utils.Throttle(src, 'mapadmin', 150) then
         return { ok = false, error = T.TooFast }
     end
+    local function reply(done, msg)
+        local st = managerState()
+        st.test = carTestState(src)
+        return { ok = done == true, error = done ~= true and msg or nil, message = done == true and msg or nil, state = st }
+    end
+    if data.action == 'testcars' then
+        if data.value ~= true then
+            clearCarTest(src)
+            return reply(true, 'Teste de carros desligado.')
+        end
+        if Game.MatchOf(src) then return reply(false, 'Não podes testar carros durante uma partida.') end
+        local round = data.round == 2 and 2 or 1
+        local ok, done, msg = pcall(runCarTest, src, tostring(data.id or ''), round, tostring(data.mode or ''))
+        if not ok then
+            print(('^1[pvp] pvpmapas: erro no teste de carros: %s^7'):format(tostring(done)))
+            clearCarTest(src)
+            return reply(false, 'Erro no servidor.')
+        end
+        return reply(done, msg)
+    end
     local ok, done, msg = pcall(managerAction, src, data)
     if not ok then
         print(('^1[pvp] pvpmapas: erro em %s: %s^7'):format(tostring(data.action), tostring(done)))
-        return { ok = false, error = 'Erro no servidor.', state = managerState() }
+        return reply(false, 'Erro no servidor.')
     end
-    return { ok = done == true, error = done ~= true and msg or nil, message = done == true and msg or nil, state = managerState() }
+    -- Teste ligado neste mapa e o mapa mudou: volta a criar os carros com os dados novos.
+    local t = carTests[src]
+    if done == true and t and data.action ~= 'list' and data.action ~= 'goto' then
+        if t.id == data.id and Maps.ById[t.id] then
+            pcall(runCarTest, src, t.id, t.round, t.mode)
+        elseif t.id == data.id then
+            clearCarTest(src)
+        end
+    end
+    return reply(done, msg)
 end)
 
 -- /pvpstorm (só admins, dentro do jogo): grava o mapa de tempestade onde estás.

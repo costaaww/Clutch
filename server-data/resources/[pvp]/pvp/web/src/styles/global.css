@@ -2260,3 +2260,5 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .mm-pools { display: flex; align-items: center; gap: 4px; }
 .mm-pools > span { margin-right: 6px; }
 .mm-pools .mm-seg { flex: 1; }
+.mm-test { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--accent-dim); border: 1px solid rgba(255,79,94,.35); border-radius: var(--radius); }
+.mm-test-head { display: flex; flex-direction: column; gap: 4px; }

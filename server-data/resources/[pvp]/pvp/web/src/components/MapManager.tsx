@@ -28,7 +28,8 @@ export interface ManagedMap {
   photo: boolean
   photoUrl?: string
 }
-export interface MapManagerState { maps: ManagedMap[]; modes: { id: string; label: string }[]; offered: number }
+export interface CarTest { id: string; round: 1 | 2; mode: string }
+export interface MapManagerState { maps: ManagedMap[]; modes: { id: string; label: string }[]; offered: number; test?: CarTest | null }
 interface Res { ok: boolean; error?: string; message?: string; state?: MapManagerState }
 
 type MTab = 'general' | 'zone' | 'teams' | 'cars' | 'water' | 'photo'
@@ -66,7 +67,12 @@ export function MapManager({ initial, onClose, notify }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   useEffect(() => { setState(initial) }, [initial])
-  useEffect(() => { lastSel = sel; setConfirmDelete(false) }, [sel])
+  useEffect(() => {
+    lastSel = sel
+    setConfirmDelete(false)
+    if (state.test && state.test.id !== sel) act({ action: 'testcars', value: false }) // mudar de mapa desliga o teste
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel])
   useEffect(() => { lastTab = tab }, [tab])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -112,7 +118,12 @@ export function MapManager({ initial, onClose, notify }: Props) {
           <div className="mm-head-actions">
             {map && (
               <button className={`btn small ${preview === sel ? '' : 'ghost'}`} onClick={togglePreview}>
-                {preview === sel ? t('A testar · desligar') : t('Testar no mundo')}
+                {preview === sel ? t('Pré-visualização ligada') : t('Ver no mundo')}
+              </button>
+            )}
+            {state.test && (
+              <button className="btn small" disabled={busy} onClick={() => act({ action: 'testcars', id: state.test?.id, value: false })}>
+                {t('Carros de teste: {0} · desligar', state.maps.find(m => m.id === state.test?.id)?.label ?? state.test.id)}
               </button>
             )}
             <button className="btn small ghost" onClick={onClose}>{t('Fechar')} · Esc</button>
@@ -163,7 +174,7 @@ export function MapManager({ initial, onClose, notify }: Props) {
                 {tab === 'general' && <General map={map} modes={state.modes} act={act} busy={busy} confirm={confirmDelete} setConfirm={setConfirmDelete} />}
                 {tab === 'zone' && <Zone map={map} modes={state.modes} act={act} busy={busy} go={go} />}
                 {tab === 'teams' && <Teams map={map} act={act} busy={busy} go={go} />}
-                {tab === 'cars' && <Cars map={map} act={act} busy={busy} go={go} />}
+                {tab === 'cars' && <Cars map={map} act={act} busy={busy} go={go} test={state.test ?? null} modes={state.modes} />}
                 {tab === 'water' && <Water map={map} act={act} busy={busy} go={go} />}
                 {tab === 'photo' && <Photo map={map} act={act} busy={busy} />}
               </div>
@@ -292,12 +303,52 @@ function CarList({ map, kind, side, act, busy, go }: { map: ManagedMap; kind: 'c
   )
 }
 
-function Cars({ map, act, busy, go }: { map: ManagedMap; act: Act; busy: boolean; go: (p?: Pos) => void }) {
+function CarTestBox({ map, act, busy, test, modes }: { map: ManagedMap; act: Act; busy: boolean; test: CarTest | null; modes: MapManagerState['modes'] }) {
+  const on = test?.id === map.id
+  const pool = modes.filter(m => map.modes[m.id])
+  const [mode, setMode] = useState(() => (on ? test!.mode : pool[pool.length - 1]?.id ?? modes[modes.length - 1]?.id ?? ''))
+  const round = on ? test!.round : 1
+  const start = (r: 1 | 2, m = mode) => act({ action: 'testcars', value: true, round: r, mode: m })
+  // Ronda ímpar: ataque no lado A e defesa no B; ronda par: trocam (Storm.SideKey).
+  const atk = round === 1 ? 'A' : 'B'
+  const def = round === 1 ? 'B' : 'A'
+  return (
+    <div className="mm-test">
+      <div className="mm-test-head">
+        <h4>{t('Testar carros')}</h4>
+        <span className="muted small">{t('Cria os carros como numa ronda a sério, no sítio onde estás (só tu e quem estiver contigo os vê).')}</span>
+      </div>
+      <div className="mm-choices">
+        <div className="mm-choice">
+          <span>{t('Modo')}</span>
+          {modes.map(m => (
+            <button key={m.id} className={`mm-seg ${mode === m.id ? 'active' : ''}`} disabled={busy}
+              onClick={() => { setMode(m.id); if (on) start(round, m.id) }}>{m.label}</button>
+          ))}
+        </div>
+        {on ? (
+          <>
+            <button className="btn small" disabled={busy} onClick={() => start(round === 1 ? 2 : 1)}>{t('Trocar lado')}</button>
+            <button className="btn small ghost" disabled={busy} onClick={() => act({ action: 'testcars', value: false })}>{t('Desligar teste')}</button>
+          </>
+        ) : (
+          <button className="btn small" disabled={busy || !mode} onClick={() => start(1)}>{t('Testar carros')}</button>
+        )}
+      </div>
+      {on && (
+        <p className="small">{t('Ronda {0}: ataque no lado {1}, defesa no lado {2}.', round, atk, def)}</p>
+      )}
+    </div>
+  )
+}
+
+function Cars({ map, act, busy, go, test, modes }: { map: ManagedMap; act: Act; busy: boolean; go: (p?: Pos) => void; test: CarTest | null; modes: MapManagerState['modes'] }) {
   const opt = (cur: string, value: string, label: string, action: string) => (
     <button className={`mm-seg ${cur === value ? 'active' : ''}`} disabled={busy} onClick={() => cur !== value && act({ action, value })}>{t(label)}</button>
   )
   return (
     <>
+      <CarTestBox map={map} act={act} busy={busy} test={test} modes={modes} />
       <h4>{t('Carros da ronda')}</h4>
       <div className="mm-choices">
         <div className="mm-choice"><span>{t('Ataque')}</span>{opt(map.attack, 'cars', 'Carros', 'attack')}{opt(map.attack, 'none', 'Sem', 'attack')}</div>
