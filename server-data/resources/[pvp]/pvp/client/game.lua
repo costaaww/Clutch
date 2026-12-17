@@ -104,7 +104,6 @@ end
 local buyOpen = false -- menu de compra (tecla B) aberto
 local alive = false
 local damagers = {}   -- server ids que me acertaram nesta vida (assistências)
-local lastHit         -- último tiro com dano da config: { attacker, weapon, headshot, at }
 local using = false
 
 local function isDead(ped)
@@ -161,19 +160,13 @@ local function reportDeath(ped)
     SetTimeout(2000, function()
         if Game.active and not alive and not spectating then cycleSpectate(1) end
     end)
-    local killerId, weapon, headshot
-    if lastHit and GetGameTimer() - lastHit.at < 3000 then
-        -- Morte pelo dano da config (pvp:game:damage): o GTA não sabe quem matou.
-        killerId, weapon, headshot = lastHit.attacker, lastHit.weapon, lastHit.headshot
-    else
-        local source = GetPedSourceOfDeath(ped)
-        if source ~= 0 and source ~= ped and IsEntityAPed(source) and IsPedAPlayer(source) then
-            killerId = GetPlayerServerId(NetworkGetPlayerIndexFromPed(source))
-        end
-        local hit, bone = GetPedLastDamageBone(ped)
-        weapon, headshot = GetPedCauseOfDeath(ped), hit and bone == 31086
+    local killerId
+    local source = GetPedSourceOfDeath(ped)
+    if source ~= 0 and source ~= ped and IsEntityAPed(source) and IsPedAPlayer(source) then
+        killerId = GetPlayerServerId(NetworkGetPlayerIndexFromPed(source))
     end
-    lastHit = nil
+    local hit, bone = GetPedLastDamageBone(ped)
+    local weapon, headshot = GetPedCauseOfDeath(ped), hit and bone == 31086
     local assists = {}
     for id in pairs(damagers) do
         if id ~= killerId then assists[#assists + 1] = id end
@@ -317,14 +310,10 @@ local function drawTeammateNames()
     end
 end
 
---- Sem mortes "só no meu ecrã": o GTA prevê o tiro no ecrã de quem dispara antes do servidor decidir. Um headshot do
---- GTA mata sempre (crítico, ignora o SetWeaponDamageModifier) e o colega/adversário ficava caído só nesse ecrã.
---- Sem críticos do GTA (o headshot é do servidor, Config.Game.Damage): com o dano local a 10% (SetWeaponDamageModifier)
---- nenhum tiro faz cair ninguém só no ecrã de quem dispara. NÃO usar NetworkSetFriendlyFireOption(false) / equipas do
---- GTA: em FiveM isso corta o dano entre TODOS os jogadores (o servidor nem recebe o weaponDamageEvent).
---- O fogo amigo é rejeitado no servidor (weaponDamageEvent em server/game.lua).
---- Colegas de equipa: neste client a cópia deles não leva dano nenhum (nem a previsão do GTA), por isso um tiro num
---- colega nunca o deita só no ecrã de quem dispara. É local (não muda nada para os adversários nem no servidor).
+--- Dano normal do GTA. NÃO usar NetworkSetFriendlyFireOption(false) / equipas do GTA: em FiveM isso corta o dano entre
+--- TODOS os jogadores (o servidor nem recebe o weaponDamageEvent). O fogo amigo é rejeitado no servidor.
+--- Colegas de equipa: neste client a cópia deles não leva dano nenhum, por isso um tiro num colega nunca o deita só no
+--- ecrã de quem dispara. É local (não muda nada para os adversários nem no servidor).
 local protectedMates = {} -- [ped] = true, para repor no fim da partida
 
 local function teammateIds()
@@ -440,12 +429,10 @@ local function updateOutlines()
 end
 
 local function noLocalKills(ped)
-    SetPedSuffersCriticalHits(ped, false)
     local mates = teammateIds()
     for _, player in ipairs(GetActivePlayers()) do
         local other = GetPlayerPed(player)
         if other ~= 0 and other ~= ped then
-            SetPedSuffersCriticalHits(other, false) -- também a cópia local dos outros
             if mates[GetPlayerServerId(player)] then
                 SetEntityCanBeDamaged(other, false)
                 SetEntityInvincible(other, true)
@@ -884,9 +871,8 @@ local function stop()
     SetEntityHealth(ped, GetEntityMaxHealth(ped))
     FreezeEntityPosition(ped, false)
     SetRunSprintMultiplierForPlayer(PlayerId(), 1.0)
-    -- Repõe o que noLocalKills mudou (críticos e colegas protegidos) para o lobby.
-    SetPedSuffersCriticalHits(ped, true)
-    unprotectMates()
+    unprotectMates() -- repõe os colegas protegidos em noLocalKills
+    SetPedSuffersCriticalHits(ped, true) -- versões antigas desligavam os críticos: fica o normal do GTA
     clearOutlines()
     clearFarBlips()
 end
@@ -903,15 +889,11 @@ RegisterNetEvent('pvp:game:start', function(data)
     SetWeatherTypeNowPersist(weather)
     SetOverrideWeather(weather)
     Game.hour = PVP.Setting('hour') or Config.Settings.Defaults.hour
-    -- O GTA aplica já o dano do tiro ao PED do adversário no ecrã de quem dispara, antes do servidor decidir. O servidor
-    -- cancela esse dano e usa o da config, mas se a previsão do GTA matar, o adversário fica caído só neste ecrã
-    -- (citizenfx/fivem#2395). Com o dano do GTA reduzido a 10%, a previsão quase nunca mata; o dano real não muda.
-    -- Com DamageHeadshotOnly o corpo leva o dano normal do GTA: a previsão local é igual ao que o servidor aplica, por isso
-    -- o modificador fica a 1.0 (os colegas estão protegidos em noLocalKills e os críticos do GTA estão desligados).
-    for id in pairs(Config.Game.Damage) do
-        local w = Weapons.ById[id]
-        if w then SetWeaponDamageModifier(w.hashKey, Config.Game.LocalDamageModifier or 0.1) end
+    -- Dano normal do GTA: limpa o modificador de dano que versões antigas deixavam nas armas (e os críticos).
+    for _, w in ipairs(Weapons.List) do
+        if w.category ~= 'melee' then SetWeaponDamageModifier(w.hashKey, 1.0) end
     end
+    SetPedSuffersCriticalHits(PlayerPedId(), true)
     CreateThread(gameLoop)
     CreateThread(fixedVehiclesLoop)
 end)
@@ -961,7 +943,7 @@ RegisterNetEvent('pvp:game:spawn', function(pos)
     SetEntityInvincible(ped, false)
     SetPedDropsWeaponsWhenDead(ped, false)
     SetRunSprintMultiplierForPlayer(PlayerId(), 1.0)
-    damagers, alive, lastHit = {}, true, nil
+    damagers, alive = {}, true
 
     DoScreenFadeIn(300)
     if minimapOn then Game.RefreshRadar() end -- já no spawn, com a colisão carregada
@@ -1083,51 +1065,14 @@ RegisterNetEvent('pvp:drops', function(drops)
 end)
 
 -- Quem me acerta conta para as assistências (só a vítima precisa de saber).
--- Antitank (Config.Game.AntiTank): ossos da cabeça lidos com GetPedLastDamageBone no jogo de quem dispara.
-local HEAD_BONES = { [31086] = true, [12844] = true } -- SKEL_Head, IK_Head
-local NECK_BONES = { [39317] = true }                -- SKEL_Neck_1 (só com NeckCountsAsHead)
-
 AddEventHandler('gameEventTriggered', function(name, args)
     if not Game.active or name ~= 'CEventNetworkEntityDamage' then return end
     local victim, attacker = args[1], args[2]
     local me = PlayerPedId()
-    -- Fui eu a acertar noutro jogador: se o osso foi a cabeça, confirma-o ao servidor (só promove tiros a headshot).
-    local at = Config.Game.AntiTank
-    if attacker == me and victim ~= me and at and at.Enabled and DoesEntityExist(victim) and IsEntityAPed(victim) and IsPedAPlayer(victim) then
-        local hit, bone = GetPedLastDamageBone(victim)
-        ClearPedLastDamageBone(victim) -- o próximo acerto lê o seu próprio osso
-        if hit and (HEAD_BONES[bone] or (at.NeckCountsAsHead and NECK_BONES[bone])) then
-            local player = NetworkGetPlayerIndexFromPed(victim)
-            if player ~= -1 then TriggerServerEvent('pvp:game:headHint', GetPlayerServerId(player)) end
-        end
-        return
-    end
     if victim ~= me or not attacker or attacker == victim then return end
     if DoesEntityExist(attacker) and IsEntityAPed(attacker) and IsPedAPlayer(attacker) then
         damagers[GetPlayerServerId(NetworkGetPlayerIndexFromPed(attacker))] = true
     end
-end)
-
--- Dano calculado pelo servidor (Config.Game.Damage; o do GTA foi cancelado). Só o servidor dispara este evento.
--- amount = vida de 0 a 100: o colete absorve primeiro, exceto na cabeça. kill = headshot dentro da headshotDistance.
-RegisterNetEvent('pvp:game:damage', function(attackerId, weaponHash, amount, kill, headshot)
-    if not Game.active or not alive then return end
-    local ped = PlayerPedId()
-    damagers[attackerId] = true
-    lastHit = { attacker = attackerId, weapon = weaponHash, headshot = headshot == true, at = GetGameTimer() }
-    if kill then return SetEntityHealth(ped, 0) end
-
-    local left = amount
-    if not headshot then
-        local armour = GetPedArmour(ped)
-        local absorbed = math.min(armour, left)
-        SetPedArmour(ped, armour - absorbed)
-        left = left - absorbed
-    end
-    if left <= 0 then return end
-    local scale = (GetEntityMaxHealth(ped) - 100) / 100 -- vida do HUD (0–100) → vida do GTA (o ped morre aos 100)
-    local health = GetEntityHealth(ped) - math.ceil(left * scale)
-    SetEntityHealth(ped, health <= 100 and 0 or health)
 end)
 
 PVP.Forward('game:buy', 'pvp:game:buy')

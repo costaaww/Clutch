@@ -153,46 +153,7 @@ Config.Game = {
           anim = { dict = 'missheistdockssetup1clipboard@idle_a', clip = 'idle_a' } },
     },
 
-    -- Dano das armas de fogo, calculado pelo servidor (server/game.lua, Game.Damage) em vez do dano do GTA.
-    -- O servidor sabe a distância e se o tiro foi na cabeça, cancela o dano do jogo e manda a vítima aplicar este.
-    -- Chave = id da arma (shared/weapons.lua). Arma sem entrada aqui (a faca) usa o dano do GTA.
-    --   damage                   vida tirada por tiro no corpo (vida de 0 a 100; o colete absorve primeiro)
-    --   range                    metros; mais longe que isto o tiro não faz dano
-    --   headshotDistance         metros; um tiro na cabeça até esta distância...
-    --   headshotInRangeInstaKill ...mata logo (true) ou só multiplica o dano (false)
-    --   headshotDamageMultiplier dano na cabeça = damage × isto (fora da headshotDistance ou sem instakill); a cabeça ignora o colete
-    --   damageFalloff            o dano cai a direito de 100% em minDistance até falloffFactor × dano em maxDistance (e fica assim)
-    -- true = a tabela Damage (abaixo) só decide os headshots; os tiros no corpo levam o dano normal do GTA para essa arma
-    -- (o valor que o jogo calculou, aplicado pelo servidor). false = a tabela decide todos os tiros.
-    DamageHeadshotOnly = true,
-    -- Dano que o GTA aplica já no ecrã de quem dispara (antes do servidor decidir), em fração do normal. Baixo para essa
-    -- previsão nunca deitar o adversário só nesse ecrã; o servidor divide o weaponDamage por isto e aplica o dano real.
-    LocalDamageModifier = 0.1,
-    DamageDebug = false,  -- true = a consola do servidor mostra os primeiros 20 tiros (arma, componente, weaponDamage, dano)
     ResyncOnRound = true, -- no início de cada ronda refaz as cópias dos outros jogadores (tira corpos "fantasma")
-    HeadComponent = 20, -- hitComponent do weaponDamageEvent que corresponde à cabeça (19 = pescoço)
-    -- Antitank: regista melhor os headshots. Quem dispara confirma ao servidor o osso que acertou (GetPedLastDamageBone);
-    -- se foi a cabeça e o tiro chegou como corpo, o servidor trata-o como headshot (dano/morte de headshot da config).
-    -- Só promove tiros a headshot: nunca mexe nos tiros no corpo, nunca dá dano sem um acerto real e nunca entre colegas.
-    AntiTank = {
-        Enabled = true,
-        HeadshotOnly = true,      -- só atua em headshots (fixo: é o objetivo do sistema)
-        WindowMs = 300,           -- tempo máximo entre o acerto e a confirmação do osso
-        NeckCountsAsHead = false, -- true = tiros no pescoço também contam como headshot
-        Debug = false,            -- true = escreve na consola do servidor cada tiro promovido a headshot
-    },
-    Damage = {
-        pistol             = { range = 80,  headshotDistance = 40.0,  headshotInRangeInstaKill = true, damage = 26, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
-        pistol50           = { range = 110, headshotDistance = 110.0, headshotInRangeInstaKill = true, damage = 51, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 0.0,  maxDistance = 0.0,  falloffFactor = 1.0 } },
-        microsmg           = { range = 70,  headshotDistance = 35.0,  headshotInRangeInstaKill = true, damage = 24, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
-        combatpdw          = { range = 85,  headshotDistance = 40.0,  headshotInRangeInstaKill = true, damage = 26, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
-        assaultsmg         = { range = 85,  headshotDistance = 43.0,  headshotInRangeInstaKill = true, damage = 29, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.69 } },
-        bullpuprifle       = { range = 100, headshotDistance = 50.0,  headshotInRangeInstaKill = true, damage = 32, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.6 } },
-        specialcarbine     = { range = 100, headshotDistance = 50.0,  headshotInRangeInstaKill = true, damage = 32, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
-        bullpuprifle_mk2   = { range = 100, headshotDistance = 60.0,  headshotInRangeInstaKill = true, damage = 36, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 50.0, maxDistance = 90.0, falloffFactor = 0.8 } },
-        advancedrifle      = { range = 100, headshotDistance = 60.0,  headshotInRangeInstaKill = true, damage = 42, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
-        specialcarbine_mk2 = { range = 100, headshotDistance = 60.0,  headshotInRangeInstaKill = true, damage = 36, headshotDamageMultiplier = 1.5, damageFalloff = { minDistance = 60.0, maxDistance = 90.0, falloffFactor = 0.65 } },
-    },
 }
 
 -- Definições do jogador (guardadas em pvp_settings). Os sons de kill são sons nativos do GTA (PlaySoundFrontend).

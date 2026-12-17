@@ -1051,11 +1051,9 @@ RegisterNetEvent('pvp:game:died', function(killerId, weaponHash, headshot, assis
         end
     end
 
-    -- Armas com dano da config: o headshot é o que o servidor viu no último acerto deste autor (não o do client).
-    if killer and cfg.Damage[weapon.id] then
-        local hit = victim.lastHit
-        headshot = hit and hit.by == killerId and GetGameTimer() - hit.at < 3000 and hit.headshot or false
-    end
+    -- Headshot: o que o servidor viu no último acerto deste autor (hitComponent); sem acerto recente, o do client.
+    local hit = victim.lastHit
+    if killer and hit and hit.by == killerId and GetGameTimer() - hit.at < 3000 then headshot = hit.headshot end
     victim.lastHit = nil
 
     -- Relatório de combate: quem (ou o quê) me matou.
@@ -1199,90 +1197,24 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     local s = wstat(pl, weapon.id)
     s.hits = s.hits + 1
 
-    -- Dano da config (Config.Game.Damage): o do GTA é cancelado e a vítima aplica o calculado aqui.
-    local def = cfg.Damage[weapon.id]
-    if not def then return end -- faca: dano do GTA
-    CancelEvent()
+    -- Dano normal do GTA (não é cancelado). Aqui só as estatísticas: dano (no máximo 100 por tiro) e o último acerto.
     if not distance or not IsPedAPlayer(victim) then return end
     local target = NetworkGetEntityOwner(victim)
     local tpl = game.players[target]
-    if target == sender or playerGame[target] ~= game or not tpl or not tpl.alive or tpl.left or GetPlayerPed(target) ~= victim then
-        return
-    end
-
-    local at = cfg.AntiTank or {}
-    local headshot = Game.IsHeadshot(data.hitComponent, at.NeckCountsAsHead)
-    -- Antitank: o tiro chegou como corpo mas quem disparou já confirmou que acertou na cabeça deste alvo.
-    if not headshot and at.Enabled and Game.HintMatches(pl.headHint, target, now, at.WindowMs) then
-        headshot = true
-        if at.Debug then print(('[pvp] antitank: %s → %s promovido a headshot (componente %s)'):format(pl.name, tpl.name, tostring(data.hitComponent))) end
-    end
-    pl.headHint = nil
-    local amount, kill
-    if headshot or not cfg.DamageHeadshotOnly then
-        amount, kill = Game.Damage(def, distance, headshot)
-    else
-        amount, kill = Game.NativeDamage(def, distance, data.weaponDamage, cfg.LocalDamageModifier), false -- corpo: dano normal do GTA
-    end
-    if cfg.DamageDebug and (game.debugHits or 0) < 20 then
-        game.debugHits = (game.debugHits or 0) + 1
-        print(('[pvp] dano: %s → %s arma=%s componente=%s weaponDamage=%s cabeça=%s dano=%s morte=%s'):format(pl.name, tpl.name,
-            weapon.id, tostring(data.hitComponent), tostring(data.weaponDamage), tostring(headshot), tostring(amount), tostring(kill)))
-    end
-    if amount == 0 and not kill then return end
-    tpl.lastHit = { by = sender, headshot = headshot, at = now } -- a kill usa este headshot, não o que o client diz
-    pl.damage = (pl.damage or 0) + math.min(amount, 100) -- estatística do ecrã final (no máximo a vida de um jogador por tiro)
-    combatHit(game, sender, target, math.min(amount, 100), weapon.id)
-    -- Tiro no corpo: fica guardado para a confirmação de cabeça que ainda pode chegar (promoção depois).
-    pl.lastBodyHit = not headshot and { target = target, at = now, def = def, distance = distance, amount = amount, weapon = weapon } or nil
-    TriggerClientEvent('pvp:game:damage', target, sender, weapon.hashKey, amount, kill, headshot)
+    if target == sender or playerGame[target] ~= game or not tpl or not tpl.alive or tpl.left then return end
+    tpl.lastHit = { by = sender, headshot = Game.IsHeadshot(data.hitComponent), at = now } -- só para o killfeed e as estatísticas
+    local amount = math.min(100, math.max(0, math.floor((tonumber(data.weaponDamage) or 0) + 0.5)))
+    if amount == 0 then return end
+    pl.damage = (pl.damage or 0) + amount -- estatística do ecrã final
+    combatHit(game, sender, target, amount, weapon.id)
 end)
 
---- O tiro foi na cabeça? (hitComponent 20; o pescoço, 19, só com AntiTank.NeckCountsAsHead)
-function Game.IsHeadshot(component, neck)
-    component = math.tointeger(tonumber(component))
-    return component == cfg.HeadComponent or (neck == true and component == 19)
+--- O tiro foi na cabeça? (hitComponent 20 do weaponDamageEvent). Só para mostrar (killfeed, estatísticas); não mexe no dano.
+local HEAD_COMPONENT = 20
+function Game.IsHeadshot(component)
+    return math.tointeger(tonumber(component)) == HEAD_COMPONENT
 end
-assert(Game.IsHeadshot(20) and Game.IsHeadshot('20') and not Game.IsHeadshot(19) and Game.IsHeadshot(19, true)
-    and not Game.IsHeadshot(10, true) and not Game.IsHeadshot(nil) and not Game.IsHeadshot('x'))
-
---- Antitank: a confirmação de cabeça (hint) serve para este acerto? Mesmo alvo e dentro da janela.
-function Game.HintMatches(hint, target, now, windowMs)
-    return hint ~= nil and hint.target == target and now - hint.at >= -windowMs and now - hint.at <= windowMs
-end
-assert(Game.HintMatches({ target = 3, at = 1000 }, 3, 1200, 300) and not Game.HintMatches({ target = 3, at = 1000 }, 4, 1200, 300)
-    and not Game.HintMatches({ target = 3, at = 1000 }, 3, 1400, 300) and not Game.HintMatches(nil, 3, 1000, 300))
-
---- Antitank: quem disparou diz que o último acerto neste alvo foi na cabeça (osso lido no seu jogo).
---- Se o tiro no corpo já foi aplicado, aplica a diferença para o dano de headshot (ou a morte); se ainda não chegou,
---- fica guardado e o weaponDamageEvent trata-o logo como headshot. Sem um acerto real dentro da janela, não faz nada.
-RegisterNetEvent('pvp:game:headHint', function(target)
-    local sender = source
-    local at = cfg.AntiTank
-    if not at or not at.Enabled then return end
-    local game = playerGame[sender]
-    target = math.tointeger(tonumber(target))
-    if not game or not target then return end
-    local pl, tpl = game and game.players[sender], game and target and game.players[target]
-    if not pl or not tpl or pl.left or tpl.left or playerGame[target] ~= game or Game.IsTeammate(pl, tpl) then return end
-    if not Utils.Throttle(sender, 'game:headHint', 40) then return end
-    local now = GetGameTimer()
-    local body = pl.lastBodyHit
-    if body and Game.HintMatches(body, target, now, at.WindowMs) then
-        pl.lastBodyHit = nil -- cada tiro só pode ser promovido uma vez
-        if not tpl.alive then return end
-        local amount, kill = Game.Damage(body.def, body.distance, true)
-        local extra = math.max(0, amount - body.amount)
-        if extra == 0 and not kill then return end
-        tpl.lastHit = { by = sender, headshot = true, at = now }
-        pl.damage = (pl.damage or 0) + math.min(extra, 100)
-        combatHit(game, sender, target, math.min(extra, 100), body.weapon.id)
-        if at.Debug then print(('[pvp] antitank: %s → %s promovido a headshot depois do acerto (+%d%s)'):format(pl.name, tpl.name, extra, kill and ', morte' or '')) end
-        TriggerClientEvent('pvp:game:damage', target, sender, body.weapon.hashKey, extra, kill, true)
-    else
-        pl.headHint = { target = target, at = now }
-    end
-end)
+assert(Game.IsHeadshot(20) and Game.IsHeadshot('20') and not Game.IsHeadshot(19) and not Game.IsHeadshot(nil) and not Game.IsHeadshot('x'))
 
 --- Colega de equipa (outro jogador do mesmo lado na mesma partida)?
 assert(Game.RadioChannel(7, 1) ~= Game.RadioChannel(7, 2) and Game.RadioChannel(7, 2) ~= Game.RadioChannel(8, 1))
@@ -1292,49 +1224,6 @@ function Game.IsTeammate(a, b)
 end
 assert(Game.IsTeammate({ side = 'attackers' }, { side = 'attackers' }) and not Game.IsTeammate({ side = 'attackers' }, { side = 'defenders' }))
 do local me = { side = 'defenders' }; assert(not Game.IsTeammate(me, me) and not Game.IsTeammate(me, nil)) end
-
---- Dano de um tiro (vida de 0 a 100) com a distância e o headshot. Devolve o dano e se é morte imediata.
-function Game.Damage(def, distance, headshot)
-    if distance > def.range then return 0, false end
-    if headshot and def.headshotInRangeInstaKill and distance <= def.headshotDistance then return 0, true end
-    local f, factor = def.damageFalloff, 1.0
-    if f and distance > f.minDistance then
-        factor = distance >= f.maxDistance and f.falloffFactor
-            or 1.0 - (1.0 - f.falloffFactor) * (distance - f.minDistance) / (f.maxDistance - f.minDistance)
-    end
-    local damage = def.damage * factor * (headshot and def.headshotDamageMultiplier or 1.0)
-    return math.max(1, math.floor(damage + 0.5)), false
-end
---- Tiro no corpo com DamageHeadshotOnly: o dano que o GTA de quem disparou calculou (data.weaponDamage), limitado a
---- 1,5× o dano da tabela para a arma (um client alterado não manda valores absurdos) e 0 fora do alcance da arma.
---- scale = Config.Game.LocalDamageModifier: o GTA de quem disparou já calculou o dano com este modificador.
-function Game.NativeDamage(def, distance, weaponDamage, scale)
-    if distance > def.range then return 0 end
-    local n = (tonumber(weaponDamage) or 0) / ((scale and scale > 0) and scale or 1.0)
-    if n ~= n or n <= 0 then return 0 end
-    return math.min(math.floor(n + 0.5), math.floor(def.damage * 1.5 + 0.5))
-end
-assert(Game.NativeDamage({ range = 80, damage = 26 }, 10, 26) == 26 and Game.NativeDamage({ range = 80, damage = 26 }, 90, 26) == 0
-    and Game.NativeDamage({ range = 80, damage = 26 }, 10, 500) == 39 and Game.NativeDamage({ range = 80, damage = 26 }, 10, nil) == 0
-    and Game.NativeDamage({ range = 80, damage = 26 }, 10, -5) == 0
-    and Game.NativeDamage({ range = 80, damage = 26 }, 10, 2.6, 0.1) == 26 and Game.NativeDamage({ range = 80, damage = 26 }, 10, 3, 0.1) == 30
-    and Game.NativeDamage({ range = 80, damage = 26 }, 10, 50, 0.1) == 39 and Game.NativeDamage({ range = 80, damage = 26 }, 10, 0, 0.1) == 0)
-
-do
-    local D = cfg.Damage
-    for id, def in pairs(D) do
-        assert(Weapons.ById[id] and Weapons.ById[id].category ~= 'melee', ('Config.Game.Damage: arma desconhecida %s'):format(id))
-        assert(def.damage > 0 and def.range > 0 and def.headshotDistance >= 0, ('Config.Game.Damage: valores inválidos em %s'):format(id))
-    end
-    local function is(n, k, ...) local a, b = Game.Damage(...) return a == n and b == k end
-    assert(is(26, false, D.pistol, 10, false))
-    assert(is(0, true, D.pistol, 10, true))                -- headshot perto: morte imediata
-    assert(is(39, false, D.pistol, 50, true))              -- headshot fora da headshotDistance: 26 × 1.5
-    assert(is(21, false, D.pistol, 75, false))             -- a meio da queda: 26 × 0.825
-    assert(is(0, false, D.pistol, 81, false))              -- além do alcance
-    assert(is(51, false, D.pistol50, 100, false))          -- sem queda
-    assert(is(27, false, D.advancedrifle, 95, false))      -- queda máxima: 42 × 0.65
-end
 
 -- Fase de compra: o servidor confirma fase, vida, arma e dinheiro. Os colegas veem logo o novo saldo.
 lib.callback.register('pvp:game:buy', function(src, data)
