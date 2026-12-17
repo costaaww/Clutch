@@ -1051,7 +1051,7 @@ body.weapon-view .lobby.covered .vignette::after { background: radial-gradient(e
   display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 14px;
   background: linear-gradient(90deg, rgba(8,10,14,.35), rgba(8,10,14,.82) 18%); border: 1px solid transparent; border-radius: 3px;
   font-size: 13px; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,.6);
-  animation: kill-in .25s var(--ease), kill-out .4s ease-in 5.6s forwards;
+  animation: kill-in .45s cubic-bezier(.22, 1, .36, 1) both, kill-out .5s cubic-bezier(.4, 0, 1, 1) 5.5s forwards;
 }
 .kill.mine { border-color: rgba(255,255,255,.75); background: linear-gradient(90deg, rgba(255,255,255,.04), rgba(255,255,255,.12) 18%), rgba(8,10,14,.82); }
 .kill-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2159,3 +2159,22 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .vital-num.armour .i-icon { width: 14px; height: 14px; fill: #3fc4d8; }
 .vital-num.armour b { font-size: 16px; color: #3fc4d8; }
 .vital-num.armour.none { opacity: .4; }
+
+/* Relatório de combate: entrada suave e por partes (cartão do assassino, painel, linhas uma a uma, barras a crescer). */
+.cr { animation: none; }
+.cr-killer, .cr-panel { animation: cr-in .6s cubic-bezier(.22, 1, .36, 1) both; }
+.cr-panel { animation-delay: .08s; }
+.cr-row { animation: cr-row-in .5s cubic-bezier(.22, 1, .36, 1) both; }
+.cr-row:nth-of-type(1) { animation-delay: .18s; }
+.cr-row:nth-of-type(2) { animation-delay: .24s; }
+.cr-row:nth-of-type(3) { animation-delay: .30s; }
+.cr-row:nth-of-type(4) { animation-delay: .36s; }
+.cr-row:nth-of-type(5) { animation-delay: .42s; }
+.cr-vs-track i { transform-origin: left center; animation: cr-bar .7s cubic-bezier(.22, 1, .36, 1) .3s both; }
+.cr-vs-track .dealt i { transform-origin: right center; }
+@keyframes cr-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes cr-row-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@keyframes cr-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.cr-leaving .cr { animation: cr-out .3s cubic-bezier(.4, 0, 1, 1) forwards; }
+.cr-leaving .cr-killer, .cr-leaving .cr-panel, .cr-leaving .cr-row { animation: none; }
+@keyframes cr-out { to { opacity: 0; transform: translateX(28px); } }

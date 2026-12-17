@@ -118,6 +118,18 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
   const enemy = otherSide(mine)
   const eco = game.economy
 
+  // Relatório de combate: ao sair fica mais 300 ms com a animação de saída (fade + desliza para a direita).
+  const crWanted = combat && !buyOpen && (spectating || game.phase === 'end' || game.phase === 'buy') ? combat : null
+  const [crShown, setCrShown] = useState<Report | null>(crWanted)
+  const [crLeaving, setCrLeaving] = useState(false)
+  useEffect(() => {
+    if (crWanted) { setCrShown(crWanted); setCrLeaving(false); return }
+    if (!crShown) return
+    setCrLeaving(true)
+    const id = setTimeout(() => { setCrShown(null); setCrLeaving(false) }, 300)
+    return () => clearTimeout(id)
+  }, [crWanted]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Fotos quadradas lado a lado; quem morreu ou saiu fica a preto e branco.
   const roster = (side: Side, right = false) => (
     <div className={`hud-team ${side} ${right ? 'right' : ''}`}>
@@ -162,8 +174,8 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
         {roster(enemy, true)}
       </div>
 
-      {combat && !buyOpen && (spectating || game.phase === 'end' || game.phase === 'buy') && (
-        <CombatReport report={combat} top={220} />
+      {crShown && (
+        <div className={crLeaving ? 'cr-leaving' : ''}><CombatReport report={crShown} top={220} /></div>
       )}
 
       <div className="killfeed">
