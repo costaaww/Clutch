@@ -557,6 +557,19 @@ end
 -- radarOpts começa com a config e /pvpradar muda-a em jogo para testar.
 local radarOpts = { zoom = Config.Storm.Minimap.Zoom or 0, ring = Config.Storm.Minimap.Ring or 'dots' }
 
+--- O radar ficava cinzento (preso no estado do lobby) até se abrir e fechar o mapa grande. Tira o estado de interior
+--- do lobby e abre/fecha o mapa grande uma vez para o GTA refazer o radar (Config.Storm.Minimap.Refresh; /pvpradar refresh).
+function Game.RefreshRadar(force)
+    if not force and Config.Storm.Minimap.Refresh == false then return end
+    CreateThread(function()
+        ClearRoomForEntity(PlayerPedId())
+        DisplayRadar(true)
+        SetBigmapActive(true, false)
+        Wait(0); Wait(0)
+        SetBigmapActive(false, false)
+    end)
+end
+
 local function setMinimap(on)
     if on == minimapOn then return end
     minimapOn = on
@@ -567,6 +580,7 @@ local function setMinimap(on)
     end
     CreateThread(function()
         hideRadarBars()
+        Game.RefreshRadar()
         while minimapOn do
             DisplayRadar(true)
             if radarOpts.zoom > 0 then SetRadarZoom(radarOpts.zoom) end
@@ -950,6 +964,7 @@ RegisterNetEvent('pvp:game:spawn', function(pos)
     damagers, alive, lastHit = {}, true, nil
 
     DoScreenFadeIn(300)
+    if minimapOn then Game.RefreshRadar() end -- já no spawn, com a colisão carregada
 end)
 
 RegisterNetEvent('pvp:game:state', function(state)
@@ -1171,13 +1186,16 @@ RegisterCommand('pvpradar', function(_, args)
         radarOpts.zoom = math.max(0, math.min(1400, math.floor(tonumber(args[2]))))
         SetRadarZoom(radarOpts.zoom)
         print(('[pvp] radar: zoom %d'):format(radarOpts.zoom))
+    elseif action == 'refresh' then
+        Game.RefreshRadar(true)
+        print('[pvp] radar: refeito')
     elseif action == 'reset' then
         radarOpts.zoom, radarOpts.ring = Config.Storm.Minimap.Zoom or 0, Config.Storm.Minimap.Ring or 'dots'
         clearZoneBlips()
         SetRadarZoom(radarOpts.zoom)
         print('[pvp] radar: valores da config')
     else
-        print('[pvp] uso: /pvpradar anel dots|edge|off | zoom <0-1400> | reset')
+        print('[pvp] uso: /pvpradar anel dots|edge|off | zoom <0-1400> | refresh | reset')
     end
 end, false)
 

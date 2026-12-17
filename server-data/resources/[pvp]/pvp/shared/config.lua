@@ -110,6 +110,7 @@ Config.Storm = {
         Zoom = 0,        -- zoom do radar (0-1400; maior = vê-se mais longe); 0 = o do GTA
         Ring = 'edge',   -- anel da zona: 'edge' (contorno do GTA), 'dots' (pontos) ou 'off'
         RingDots = 56,   -- nº de pontos de cada anel
+        Refresh = true,  -- no início da partida e em cada ronda refaz o radar (senão podia ficar cinzento até abrir o mapa)
     },
     ZoneBlipColour = 0,               -- cor dos anéis da zona no minimapa (0 = branco)
     -- Opacidade (0-255) da zona atual e da seguinte no mapa. O GTA pinta o círculo por dentro: com valores altos o mapa
