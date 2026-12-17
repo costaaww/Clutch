@@ -2089,22 +2089,35 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .hud-center { min-width: 96px; height: 36px; display: grid; place-items: center; padding: 0 12px; border: 0; background: rgba(10,12,16,.82); }
 .hud-clock { font-size: 20px; font-weight: 900; letter-spacing: .06em; }
 
+/* Vida e colete (desenho próprio): quadrado com o número da vida e duas barras inclinadas. */
 .vitals {
-  position: absolute; left: 50%; right: auto; bottom: 26px; transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 340px;
+  position: absolute; left: 50%; right: auto; bottom: 28px; transform: translateX(-50%);
+  display: flex; flex-direction: row; align-items: center; gap: 12px; width: 360px; padding: 8px 12px 8px 8px;
+  background: rgba(10,12,16,.6); border: 1px solid var(--line);
 }
-.vital-armour { display: flex; gap: 4px; padding: 0; }
-.vital-armour span { flex: 1; height: 7px; background: rgba(10,12,16,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
-.vital-armour i { display: block; height: 100%; background: #3fb6e8; box-shadow: 0 0 6px rgba(63,182,232,.6); transition: width .2s var(--ease); }
-.vital-armour.none { opacity: .5; }
-.vital-hp { position: relative; height: 20px; min-width: 0; display: block; background: rgba(10,12,16,.6); border: 2px solid rgba(255,255,255,.9); }
-.vital-hp i { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255,255,255,.88); transition: width .2s var(--ease); }
-.vital-hp.low { border-color: var(--accent); }
-.vital-hp.low i { background: rgba(255,79,94,.45); }
-/* O número e o batimento invertem a cor sobre o enchimento (escuro no branco, branco no fundo). */
-.vital-hp-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; color: #fff; mix-blend-mode: difference; text-shadow: none; }
-.vital-hp-label b { font-size: 13px; font-weight: 800; line-height: 1; }
-.vital-beat { color: #fff; }
+.vital-num { flex: none; width: 46px; height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(255,255,255,.06); }
+.vital-num b { font-size: 22px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.vital-num small { margin-top: 3px; font-size: 7px; text-transform: uppercase; font-weight: 800; letter-spacing: .2em; color: var(--muted); }
+.vital-bars { flex: 1; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.vital-armour { display: flex; align-items: center; gap: 8px; }
+.vital-armour.none { opacity: .4; }
+.vital-track, .vital-hp { position: relative; flex: 1; transform: skewX(-14deg); background: rgba(255,255,255,.1); overflow: hidden; }
+.vital-track { height: 7px; }
+.vital-track i { position: absolute; left: 0; top: 0; bottom: 0; background: #3fc4d8; transition: width .2s var(--ease); }
+/* Marcas a cada 25 %. */
+.vital-track::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), rgba(10,12,16,.85) calc(25% - 1px) 25%); }
+.vital-armour-val { flex: none; display: flex; align-items: center; gap: 3px; min-width: 40px; }
+.vital-armour-val .i-icon { width: 13px; height: 13px; fill: #3fc4d8; }
+.vital-armour-val b { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.vital-hp { flex: none; height: 14px; margin-right: 48px; }
+.vital-hp i { position: absolute; left: 0; top: 0; bottom: 0; }
+/* Rasto do dano: fica um instante a mostrar o que se perdeu e depois encolhe até ao valor novo. */
+.vital-hp .trail { background: rgba(255,120,130,.75); transition: width .4s ease-out .35s; }
+.vital-hp .fill { background: #f2f4f7; transition: width .15s var(--ease); }
+.vitals.low .vital-hp .fill { background: #ff4f5e; animation: vital-low 1.4s ease-in-out infinite; }
+.vitals.low .vital-num b { color: #ff4f5e; }
+@keyframes vital-low { 50% { opacity: .55; } }
+
 
 .arsenal { right: 28px; bottom: 26px; flex-direction: row; align-items: stretch; gap: 6px; }
 .arm-card {

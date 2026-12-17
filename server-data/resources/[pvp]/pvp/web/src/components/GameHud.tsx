@@ -226,21 +226,29 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
 
       {buyOpen && eco.canBuy && <BuyMenu economy={eco} items={game.items} run={run} />}
 
-      {/* Em baixo ao centro: colete em 5 segmentos (20 cada) por cima da barra de vida. */}
-      <div className="vitals">
-        <div className={`vital-armour ${vitals.armour > 0 ? '' : 'none'}`} title={t('Colete')}>
-          {Array.from({ length: 5 }, (_, n) => (
-            <span key={n}><i style={{ width: `${Math.max(0, Math.min(1, (vitals.armour - n * 20) / 20)) * 100}%` }} /></span>
-          ))}
-        </div>
-        <div className={`vital-hp ${vitals.hp <= 25 ? 'low' : ''}`} title={t('Vida')}>
-          <i style={{ width: `${Math.max(0, Math.min(100, vitals.hp))}%` }} />
-          <span className="vital-hp-label">
-            <HeartbeatIcon />
-            <b className="mono">{vitals.hp}</b>
-          </span>
-        </div>
-      </div>
+      {/* Em baixo ao centro: número da vida num quadrado e, ao lado, o colete (fino) e a vida (com rasto do dano). */}
+      {(() => {
+        const hp = Math.max(0, Math.min(100, vitals.hp))
+        const armour = Math.max(0, Math.min(100, vitals.armour))
+        return (
+          <div className={`vitals ${hp <= 25 ? 'low' : ''}`}>
+            <div className="vital-num">
+              <b className="mono">{hp}</b>
+              <small>{t('Vida')}</small>
+            </div>
+            <div className="vital-bars">
+              <div className={`vital-armour ${armour > 0 ? '' : 'none'}`} title={t('Colete')}>
+                <div className="vital-track"><i style={{ width: `${armour}%` }} /></div>
+                <span className="vital-armour-val"><ItemIcon id="vest" /><b className="mono">{armour}</b></span>
+              </div>
+              <div className="vital-hp" title={t('Vida')}>
+                <i className="trail" style={{ width: `${hp}%` }} />
+                <i className="fill" style={{ width: `${hp}%` }} />
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Em baixo à direita: arma principal e pistola em cartões (munição na que está na mão);
           ao lado, a faca e os consumíveis em quadrados pequenos com a tecla. */}
@@ -291,13 +299,6 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
 const HeadshotIcon = () => (
   <svg className="kill-hs" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-label="Headshot">
     <circle cx="12" cy="12" r="7" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" />
-  </svg>
-)
-
-/** Linha de batimento cardíaco na barra de vida. */
-const HeartbeatIcon = () => (
-  <svg className="vital-beat" viewBox="0 0 32 16" width="26" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-    <path d="M1 8h8l2-5 4 10 3-7 2 2h11" />
   </svg>
 )
 
