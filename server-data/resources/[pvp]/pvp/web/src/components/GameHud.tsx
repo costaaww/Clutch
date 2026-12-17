@@ -239,12 +239,15 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
             <div className="vital-bars">
               <div className={`vital-armour ${armour > 0 ? '' : 'none'}`} title={t('Colete')}>
                 <div className="vital-track"><i style={{ width: `${armour}%` }} /></div>
-                <span className="vital-armour-val"><ItemIcon id="vest" /><b className="mono">{armour}</b></span>
               </div>
               <div className="vital-hp" title={t('Vida')}>
                 <i className="trail" style={{ width: `${hp}%` }} />
                 <i className="fill" style={{ width: `${hp}%` }} />
               </div>
+            </div>
+            <div className={`vital-num armour ${armour > 0 ? '' : 'none'}`} title={t('Colete')}>
+              <ItemIcon id="vest" />
+              <b className="mono">{armour}</b>
             </div>
           </div>
         )

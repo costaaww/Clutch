@@ -2092,13 +2092,13 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 /* Vida e colete (desenho próprio): quadrado com o número da vida e duas barras inclinadas. */
 .vitals {
   position: absolute; left: 50%; right: auto; bottom: 28px; transform: translateX(-50%);
-  display: flex; flex-direction: row; align-items: center; gap: 12px; width: 360px; padding: 8px 12px 8px 8px;
+  display: flex; flex-direction: row; align-items: center; gap: 12px; width: 380px; padding: 8px;
   background: rgba(10,12,16,.6); border: 1px solid var(--line);
 }
 .vital-num { flex: none; width: 46px; height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(255,255,255,.06); }
 .vital-num b { font-size: 22px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 .vital-num small { margin-top: 3px; font-size: 7px; text-transform: uppercase; font-weight: 800; letter-spacing: .2em; color: var(--muted); }
-.vital-bars { flex: 1; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.vital-bars { flex: 1; display: flex; flex-direction: column; gap: 7px; padding: 0 2px; }
 .vital-armour { display: flex; align-items: center; gap: 8px; }
 .vital-armour.none { opacity: .4; }
 .vital-track, .vital-hp { position: relative; flex: 1; transform: skewX(-14deg); background: rgba(255,255,255,.1); overflow: hidden; }
@@ -2109,13 +2109,13 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .vital-armour-val { flex: none; display: flex; align-items: center; gap: 3px; min-width: 40px; }
 .vital-armour-val .i-icon { width: 13px; height: 13px; fill: #3fc4d8; }
 .vital-armour-val b { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.vital-hp { flex: none; height: 14px; margin-right: 48px; }
+.vital-hp { flex: none; height: 14px; }
 .vital-hp i { position: absolute; left: 0; top: 0; bottom: 0; }
 /* Rasto do dano: fica um instante a mostrar o que se perdeu e depois encolhe até ao valor novo. */
 .vital-hp .trail { background: rgba(255,120,130,.75); transition: width .4s ease-out .35s; }
 .vital-hp .fill { background: #f2f4f7; transition: width .15s var(--ease); }
 .vitals.low .vital-hp .fill { background: #ff4f5e; animation: vital-low 1.4s ease-in-out infinite; }
-.vitals.low .vital-num b { color: #ff4f5e; }
+.vitals.low .vital-num:not(.armour) b { color: #ff4f5e; }
 @keyframes vital-low { 50% { opacity: .55; } }
 
 
@@ -2153,3 +2153,9 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
   content: ''; position: absolute; inset: 0;
   background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), rgba(8,10,14,.9) calc(20% - 2px) 20%);
 }
+
+/* Quadrado do colete à direita (espelha o da vida): escudo e valor. */
+.vital-num.armour { gap: 2px; }
+.vital-num.armour .i-icon { width: 14px; height: 14px; fill: #3fc4d8; }
+.vital-num.armour b { font-size: 16px; color: #3fc4d8; }
+.vital-num.armour.none { opacity: .4; }
