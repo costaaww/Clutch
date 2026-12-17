@@ -130,6 +130,18 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
     return () => clearTimeout(id)
   }, [crWanted]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Menu de compra: ao fechar fica mais 200 ms com a animação de saída.
+  const buyWanted = buyOpen && eco.canBuy
+  const [buyShown, setBuyShown] = useState(buyWanted)
+  const [buyLeaving, setBuyLeaving] = useState(false)
+  useEffect(() => {
+    if (buyWanted) { setBuyShown(true); setBuyLeaving(false); return }
+    if (!buyShown) return
+    setBuyLeaving(true)
+    const id = setTimeout(() => { setBuyShown(false); setBuyLeaving(false) }, 200)
+    return () => clearTimeout(id)
+  }, [buyWanted]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Fotos quadradas lado a lado; quem morreu ou saiu fica a preto e branco.
   const roster = (side: Side, right = false) => (
     <div className={`hud-team ${side} ${right ? 'right' : ''}`}>
@@ -236,7 +248,7 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
 
       {go > 0 && <div className="round-go" key={go}><b>{t('LUTA!')}</b></div>}
 
-      {buyOpen && eco.canBuy && <BuyMenu economy={eco} items={game.items} run={run} />}
+      {buyShown && <BuyMenu economy={eco} items={game.items} run={run} leaving={buyLeaving} />}
 
       {/* Em baixo ao centro: colete (fino) por cima da vida (com rasto do dano), sem números. */}
       {(() => {

@@ -2178,3 +2178,24 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .cr-leaving .cr { animation: cr-out .3s cubic-bezier(.4, 0, 1, 1) forwards; }
 .cr-leaving .cr-killer, .cr-leaving .cr-panel, .cr-leaving .cr-row { animation: none; }
 @keyframes cr-out { to { opacity: 0; transform: translateX(28px); } }
+
+/* Menu de compra mais suave: fundo e painel entram/saem, cartões em cascata, hover e escolha com transições longas.
+   Sem backdrop-filter (o blur no CEF do FiveM pesa muito e dá saltos). Só transform e opacity nas animações. */
+.buy-menu { animation: buy-bg-in .22s ease-out both; }
+.buy-menu.leaving { animation: buy-bg-out .2s ease-in forwards; pointer-events: none; }
+.buy-panel { backdrop-filter: none; background: rgba(12, 14, 19, .94); animation: buy-panel-in .32s cubic-bezier(.22, 1, .36, 1) both; will-change: transform, opacity; }
+.buy-menu.leaving .buy-panel { animation: buy-panel-out .2s cubic-bezier(.4, 0, 1, 1) forwards; }
+.buy-card { animation: buy-card-in .34s cubic-bezier(.22, 1, .36, 1) both; transition: transform .15s cubic-bezier(.22, 1, .36, 1), border-color .15s ease, background-color .15s ease, opacity .15s ease; }
+.buy-card:active { transform: translateY(0) scale(.97); transition-duration: .08s; }
+.buy-card .buy-price { transition: color .22s ease; }
+.buy-money { display: inline-block; min-width: 96px; font-variant-numeric: tabular-nums; }
+.buy-card { position: relative; }
+.buy-card.selected::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: 0; pointer-events: none; animation: buy-flash .45s ease-out; }
+.buy-card.shake { animation: buy-shake .2s ease-in-out; }
+@keyframes buy-flash { from { opacity: .35; } to { opacity: 0; } }
+@keyframes buy-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@keyframes buy-bg-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes buy-bg-out { to { opacity: 0; } }
+@keyframes buy-panel-in { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes buy-panel-out { to { opacity: 0; transform: translateY(8px) scale(.99); } }
+@keyframes buy-card-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

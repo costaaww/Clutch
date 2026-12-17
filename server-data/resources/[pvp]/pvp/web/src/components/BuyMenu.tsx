@@ -1,5 +1,5 @@
 import { t } from '../i18n'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { fetchNui, isBrowser } from '../hooks/useNui'
 import { mockBuyClosed } from '../mock'
 import { keyFromCode, keyLabel, useBinds } from '../binds'
@@ -9,6 +9,7 @@ interface Props {
   economy: Economy
   items: GameItem[]
   run: (event: string, data?: object) => Promise<Result>
+  leaving?: boolean
 }
 
 const GROUPS: { category: WeaponCategory; label: string }[] = [
@@ -32,13 +33,41 @@ const ITEM_GLYPH: Record<string, ReactNode> = {
 export const ItemIcon = ({ id }: { id: string }) => (
   <svg viewBox="0 0 24 24" className="i-icon" aria-hidden>{ITEM_GLYPH[id] ?? <circle cx="12" cy="12" r="8" />}</svg>
 )
+/** Dinheiro a contar até ao valor novo em ~300 ms (só visual; o valor real vem do servidor). */
+function useCountUp(value: number) {
+  const [shown, setShown] = useState(value)
+  const from = useRef(value)
+  useEffect(() => {
+    const start = performance.now(), a = from.current
+    let raf = 0
+    const step = (now: number) => {
+      const k = Math.min(1, (now - start) / 300), e = 1 - Math.pow(1 - k, 3)
+      const v = Math.round(a + (value - a) * e)
+      from.current = v
+      setShown(v)
+      if (k < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [value])
+  return shown
+}
+
+/** Abana o cartão (~200 ms) quando não há dinheiro para ele. */
+const shake = (el: HTMLElement) => {
+  el.classList.remove('shake')
+  void el.offsetWidth
+  el.classList.add('shake')
+  el.addEventListener('animationend', () => el.classList.remove('shake'), { once: true })
+}
+
 const close = () => (isBrowser ? mockBuyClosed() : fetchNui('game:buyClose'))
 
 /** Clique direito = vender (como no Valorant). O servidor só aceita o que foi comprado nesta ronda. */
 const onSell = (sell: () => void) => (e: React.MouseEvent) => { e.preventDefault(); sell() }
 
 /** Menu de compra (tecla B na fase de compra). Uma arma principal e uma pistola; clique direito vende. O servidor valida tudo. */
-export function BuyMenu({ economy, items, run }: Props) {
+export function BuyMenu({ economy, items, run, leaving }: Props) {
   const buyKey = useBinds().find(b => b.id === 'buy')?.key ?? 'B' // a tecla do menu também o fecha
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,14 +76,15 @@ export function BuyMenu({ economy, items, run }: Props) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [buyKey])
+  const money = useCountUp(economy.money)
 
   return (
-    <div className="buy-menu" onMouseDown={e => { if (e.target === e.currentTarget) close() }}>
+    <div className={`buy-menu ${leaving ? 'leaving' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) close() }}>
       <div className="buy-panel">
         <div className="buy-head">
           <h2>{t('Comprar')}</h2>
           <div className="buy-wallet">
-            <b className="buy-money mono">${economy.money}</b>
+            <b className="buy-money mono">${money}</b>
             <span className="buy-min mono">{t('Mín. próxima ronda: {0}', `$${economy.nextMin}`)}</span>
           </div>
           <span className="muted small">{t('Clique direito para vender o que compraste nesta ronda')} · {t('{0} ou Esc para fechar', keyLabel(buyKey))}</span>
@@ -63,7 +93,7 @@ export function BuyMenu({ economy, items, run }: Props) {
           <section key={group.category}>
             <h4>{t(group.label)}</h4>
             <div className="buy-grid">
-              {economy.catalog.filter(w => w.category === group.category).map(w => {
+              {economy.catalog.filter(w => w.category === group.category).map((w, n) => {
                 const owned = economy[w.category] === w.id
                 const sellable = owned && economy.sellable?.[w.category]
                 return (
@@ -71,9 +101,9 @@ export function BuyMenu({ economy, items, run }: Props) {
                     key={w.id}
                     // Sem "disabled": trocar uma arma comprada nesta ronda devolve o dinheiro dela (o servidor decide).
                     className={`buy-card ${owned ? 'selected' : ''} ${sellable ? 'sellable' : ''} ${!owned && w.price > economy.money ? 'expensive' : ''}`}
-                    onClick={() => !owned && run('game:buy', { weapon: w.id })}
+                    onClick={e => { if (owned) return; if (w.price > economy.money) shake(e.currentTarget); run('game:buy', { weapon: w.id }) }}
                     onContextMenu={onSell(() => sellable && run('game:sell', { weapon: w.id }))}
-                    style={{ backgroundImage: `url(${weaponImage(w.id)})` }}
+                    style={{ backgroundImage: `url(${weaponImage(w.id)})`, animationDelay: `${60 + n * 25}ms` }}
                   >
                     <div className="buy-label">{t(w.label)}</div>
                     <div className="buy-price mono">{sellable ? t('Vender · {0}', `$${w.price}`) : owned ? t('Equipada') : w.price === 0 ? t('Grátis') : `$${w.price}`}</div>
@@ -86,14 +116,15 @@ export function BuyMenu({ economy, items, run }: Props) {
         <section>
           <h4>{t('Equipamento')}</h4>
           <div className="buy-grid">
-            {items.map(i => {
+            {items.map((i, n) => {
               const full = i.count >= i.max
               return (
                 <button
                   key={i.id}
                   className={`buy-card item ${full ? 'selected' : ''} ${i.sellable > 0 ? 'sellable' : ''} ${!full && i.price > economy.money ? 'expensive' : ''}`}
-                  onClick={() => !full && run('game:buy', { item: i.id })}
+                  onClick={e => { if (full) return; if (i.price > economy.money) shake(e.currentTarget); run('game:buy', { item: i.id }) }}
                   onContextMenu={onSell(() => i.sellable > 0 && run('game:sell', { item: i.id }))}
+                  style={{ animationDelay: `${60 + n * 25}ms` }}
                 >
                   <ItemIcon id={i.id} />
                   <div className="buy-label">{t(i.label)} <span className="muted mono">{i.count}/{i.max}</span></div>
