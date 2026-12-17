@@ -324,7 +324,8 @@ RegisterNetEvent('pvp:maps:photo', function(id, base64)
     if not bytes or bytes:sub(1, 4) ~= 'RIFF' or bytes:sub(9, 12) ~= 'WEBP' then return end -- só webp
     SaveResourceFile(GetCurrentResourceName(), ('maps/%s.webp'):format(id), bytes, #bytes)
     print(('[pvp] Imagem do mapa %s gravada por %s.'):format(id, GetPlayerName(src)))
-    PVP.Notify(src, 'success', ('Imagem de %s gravada. Faz "restart pvp" para aparecer.'):format(Maps.ById[id].label))
+    TriggerEvent('pvp:maps:photoSaved', id, base64) -- o gestor de mapas (/pvpmapas) mostra-a já
+    PVP.Notify(src, 'success', ('Imagem de %s gravada. No veto aparece depois de "restart pvp".'):format(Maps.ById[id].label))
 end)
 
 -- Autoverificação da loja diária de roupa: estável no dia, sem peças exclusivas, sem compradas antes de hoje.

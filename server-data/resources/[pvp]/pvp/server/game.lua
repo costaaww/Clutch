@@ -426,15 +426,44 @@ local function toVec(t)
     return t.w and vec4(t.x + 0.0, t.y + 0.0, t.z + 0.0, t.w + 0.0) or vec3(t.x + 0.0, t.y + 0.0, t.z + 0.0)
 end
 
+-- Valores originais de cada mapa (shared/maps.lua ou /pvpmapa novo): cada aplicação do ficheiro parte deles,
+-- para que apagar uma coisa no gestor (/pvpmapas) volte ao valor original.
+local baseStorm, baseLabel = {}, {}
+local function copyTable(t)
+    if type(t) ~= 'table' then return t end
+    local out = {}
+    for k, v in pairs(t) do out[k] = copyTable(v) end
+    return out
+end
+for _, m in ipairs(Maps.List) do baseStorm[m.id], baseLabel[m.id] = copyTable(m.storm or {}), m.label end
+
 --- Junta o ficheiro aos mapas (map.storm), por cima do que está em shared/maps.lua.
 local function applyStormData()
+    for _, m in ipairs(Maps.List) do
+        if baseStorm[m.id] then m.storm, m.label = copyTable(baseStorm[m.id]), baseLabel[m.id] or m.label end
+    end
     for id, d in pairs(stormData) do
         local map = Maps.ById[id]
         if map then
-            local s = map.storm or {}
+            local s = copyTable(baseStorm[id] or {})
             map.storm = s
+            map.label = baseLabel[id] or map.label
+            if type(d.label) == 'string' and d.label ~= '' then map.label = d.label:sub(1, 40) end
             s.center = toVec(d.center) or s.center
             if tonumber(d.radius) then s.radius = d.radius + 0.0 end
+            if type(d.radius) == 'table' then
+                local r = {}
+                for k, v in pairs(d.radius) do if tonumber(v) then r[k] = v + 0.0 end end
+                s.radius = next(r) and r or s.radius
+            end
+            if d.attack == 'none' or d.attack == 'cars' then s.attack = d.attack end
+            if type(d.avoid) == 'table' then
+                local list = {}
+                for _, a in ipairs(d.avoid) do
+                    if tonumber(a.x) and tonumber(a.y) and tonumber(a.r) then list[#list + 1] = { x = a.x + 0.0, y = a.y + 0.0, r = a.r + 0.0 } end
+                end
+                s.avoid = list
+            end
             if d.spawns and toVec(d.spawns.a) and toVec(d.spawns.b) then
                 s.spawns = { a = toVec(d.spawns.a), b = toVec(d.spawns.b) }
             end
@@ -457,6 +486,8 @@ local function applyStormData()
                     for _, c in ipairs(d.cars[key] or {}) do list[#list + 1] = toVec(c) end
                     s.cars[key] = list
                 end
+                -- Sem nenhum gravado: as posições voltam a ser escolhidas na estrada.
+                if #s.cars.a == 0 and #s.cars.b == 0 then s.cars = nil end
             end
         end
     end
@@ -494,6 +525,7 @@ local function addCustomMap(id, d)
     map.spawns = { attackers = center, defenders = center }
     map.storm = map.storm or {}
     map.storm.angle = map.storm.angle or 0
+    baseStorm[id], baseLabel[id] = { angle = 0 }, map.label
     return map
 end
 
@@ -529,19 +561,50 @@ local function customList()
     return list
 end
 
---- Veto: os mapas criados em jogo entram em todos os modos quando estão prontos (os dois spawns gravados).
+-- Modos de cada mapa como estão em shared/config.lua (Config.Modes[].maps), antes de o gestor mexer.
+local origModes = {}
+for _, mode in ipairs(Config.Modes) do origModes[mode.id] = { table.unpack(mode.maps) } end
+local function listHas(list, value)
+    for _, v in ipairs(list or {}) do if v == value then return true end end
+    return false
+end
+
+--- O mapa entra no veto deste modo? Devolve true ou false e o motivo (para o gestor /pvpmapas).
+local function mapInMode(id, modeId)
+    local map = Maps.ById[id]
+    if not map then return false, 'não existe' end
+    local d = stormData[id] or {}
+    if d.hidden then return false, 'apagado' end
+    if d.enabled == false then return false, 'desligado no veto' end
+    if map.custom and not customReady(id) then return false, 'faltam os spawns a e b' end
+    if type(d.modes) == 'table' then
+        if not listHas(d.modes, modeId) then return false, 'fora deste modo' end
+    elseif not map.custom and not listHas(origModes[modeId], id) then
+        return false, 'fora deste modo'
+    end
+    return true
+end
+
+--- Veto: refaz a lista de mapas de cada modo (mapas apagados/desligados saem; os criados em jogo entram quando têm
+--- os dois spawns). Cada modo fica sempre com pelo menos Config.Veto.MapsOffered mapas.
 local function syncCustomMaps(target)
     for _, mode in ipairs(Config.Modes) do
         local keep = {}
-        for _, id in ipairs(mode.maps) do
-            if baseMaps[id] then keep[#keep + 1] = id end
+        for _, map in ipairs(Maps.List) do
+            if mapInMode(map.id, mode.id) then keep[#keep + 1] = map.id end
         end
-        for id in pairs(customData) do
-            if Maps.ById[id] and customReady(id) then keep[#keep + 1] = id end
+        for _, id in ipairs(origModes[mode.id] or {}) do
+            if #keep >= Config.Veto.MapsOffered then break end
+            if not listHas(keep, id) then
+                keep[#keep + 1] = id
+                print(('^3[pvp] modo %s com poucos mapas: %s fica no veto mesmo apagado/desligado^7'):format(mode.id, id))
+            end
         end
         mode.maps = keep
     end
-    TriggerClientEvent('pvp:maps:custom', target or -1, customList())
+    local labels = {} -- nomes mudados no gestor (/pvpmapas), também dos mapas de shared/maps.lua
+    for _, map in ipairs(Maps.List) do labels[map.id] = map.label end
+    TriggerClientEvent('pvp:maps:custom', target or -1, customList(), labels)
 end
 
 local function saveCustomMaps()
@@ -605,12 +668,242 @@ RegisterNetEvent('pvp:maps:admin', function(action, id, label)
     end
 end)
 
+-- ---------------------------------------------------------------- gestor de mapas (/pvpmapas, só admins)
+-- A NUI só pede ações; o servidor confirma o admin em cada uma e lê as posições do próprio jogador (nunca do client).
+local photoCache = {}   -- [id] = data URL webp das fotos tiradas desde o arranque (aparecem no gestor logo)
+local photoKnown = {}   -- [id] = true/false: há maps/<id>.webp
+local function hasPhoto(id)
+    if photoCache[id] then return true end
+    if photoKnown[id] == nil then photoKnown[id] = LoadResourceFile(GetCurrentResourceName(), ('maps/%s.webp'):format(id)) ~= nil end
+    return photoKnown[id]
+end
+AddEventHandler('pvp:maps:photoSaved', function(id, base64)
+    if type(id) == 'string' and type(base64) == 'string' then
+        photoCache[id], photoKnown[id] = 'data:image/webp;base64,' .. base64, true
+    end
+end)
+
+local function v3(v) return v and { x = v.x + 0.0, y = v.y + 0.0, z = v.z + 0.0 } or nil end
+local function v4(v) return v and { x = v.x + 0.0, y = v.y + 0.0, z = v.z + 0.0, w = (v.w or 0.0) + 0.0 } or nil end
+
+local function mapState(map)
+    local d, s = stormData[map.id] or {}, map.storm or {}
+    local veto, reason, radius = {}, nil, {}
+    for _, mode in ipairs(Config.Modes) do
+        local on, why = mapInMode(map.id, mode.id)
+        veto[mode.id] = on
+        reason = reason or why
+        local own = type(d.radius) == 'table' and tonumber(d.radius[mode.id]) ~= nil
+        radius[mode.id] = { value = math.floor(Storm.StartRadius(map, mode.id) + 0.5), own = own }
+    end
+    local function cars(list)
+        local out = {}
+        for i, c in ipairs(list or {}) do out[i] = { x = c.x + 0.0, y = c.y + 0.0, z = c.z + 0.0, w = (c.w or 0.0) + 0.0, name = c.name } end
+        return out
+    end
+    local modes = {}
+    for _, mode in ipairs(Config.Modes) do
+        if type(d.modes) == 'table' then modes[mode.id] = listHas(d.modes, mode.id)
+        else modes[mode.id] = map.custom or listHas(origModes[mode.id], map.id) end
+    end
+    return {
+        id = map.id, label = map.label, custom = map.custom == true, hidden = d.hidden == true, enabled = d.enabled ~= false,
+        modes = modes, veto = veto, reason = reason, radius = radius,
+        center = v3(s.center or map.center),
+        spawns = { a = v4(s.spawns and s.spawns.a), b = v4(s.spawns and s.spawns.b) },
+        cars = { a = cars(s.cars and s.cars.a), b = cars(s.cars and s.cars.b) },
+        fixed = { a = cars(s.fixed and s.fixed.a), b = cars(s.fixed and s.fixed.b) },
+        defense = s.defense or 'cars', attack = s.attack or 'cars',
+        avoid = (function()
+            local out = {}
+            for i, a in ipairs(s.avoid or {}) do out[i] = { x = a.x + 0.0, y = a.y + 0.0, r = a.r + 0.0 } end
+            return out
+        end)(),
+        photo = hasPhoto(map.id), photoUrl = photoCache[map.id],
+    }
+end
+
+local function managerState()
+    local maps, modes = {}, {}
+    for _, map in ipairs(Maps.List) do maps[#maps + 1] = mapState(map) end
+    for _, mode in ipairs(Config.Modes) do modes[#modes + 1] = { id = mode.id, label = mode.label } end
+    return { maps = maps, modes = modes, offered = Config.Veto.MapsOffered }
+end
+
+local function saveStorm()
+    if not SaveResourceFile(GetCurrentResourceName(), STORM_FILE, json.encode(stormData, { indent = true }), -1) then return false end
+    applyStormData()
+    syncCustomMaps()
+    resolvedSides = {}
+    return true
+end
+
+--- Onde o admin está (no carro: a posição e o modelo dele).
+local function adminHere(src)
+    local ped = GetPlayerPed(src)
+    local veh = GetVehiclePedIsIn(ped, false)
+    local ent = veh ~= 0 and veh or ped
+    local c = GetEntityCoords(ent)
+    return { x = c.x, y = c.y, z = c.z, w = GetEntityHeading(ent) }, veh ~= 0 and GetEntityModel(veh) or nil
+end
+
+local SIDE_KEYS = { a = true, b = true }
+
+--- Uma ação do gestor. Devolve ok e a mensagem (ou o erro).
+local function managerAction(src, data)
+    local action, id = data.action, data.id
+    if action == 'list' or action == 'goto' then return true end
+    if action == 'create' then
+        local mid, label = tostring(data.newId or ''), tostring(data.label or '')
+        if not Game.ValidMapId(mid) then return false, 'Id inválido: usa só a-z, 0-9 e _ (2 a 24 caracteres).' end
+        if Maps.ById[mid] then return false, 'Já existe um mapa com o id ' .. mid .. '.' end
+        local here = adminHere(src)
+        local d = { label = (label ~= '' and label or mid):sub(1, 40), center = { x = here.x, y = here.y, z = here.z } }
+        if not addCustomMap(mid, d) then return false, 'Não consegui criar o mapa.' end
+        customData[mid] = d
+        stormData[mid] = { center = d.center }
+        saveCustomMaps()
+        saveStorm()
+        return true, ('Mapa %s criado com o centro aqui.'):format(d.label)
+    end
+
+    local map = type(id) == 'string' and Maps.ById[id]
+    if not map then return false, 'Mapa desconhecido.' end
+    local d = stormData[id] or {}
+    stormData[id] = d
+    local side = SIDE_KEYS[data.side] and data.side or nil
+    local msg
+
+    if action == 'delete' then
+        if map.custom then
+            customData[id], stormData[id] = nil, nil
+            removeCustomMap(id)
+            saveCustomMaps()
+            msg = 'Mapa apagado.'
+        else
+            d.hidden = true
+            msg = 'Mapa escondido (fica fora do veto; podes restaurá-lo).'
+        end
+    elseif action == 'restore' then
+        d.hidden = nil
+        msg = 'Mapa restaurado.'
+    elseif action == 'label' then
+        local label = tostring(data.label or ''):sub(1, 40)
+        if label == '' then return false, 'O nome não pode ficar vazio.' end
+        d.label = label
+        if map.custom and customData[id] then customData[id].label = label; saveCustomMaps() end
+        msg = 'Nome gravado.'
+    elseif action == 'enabled' then
+        d.enabled = data.value == false and false or nil
+        msg = data.value == false and 'Mapa fora do veto.' or 'Mapa no veto.'
+    elseif action == 'modes' then
+        local list = {}
+        for _, mode in ipairs(Config.Modes) do
+            if type(data.modes) == 'table' and data.modes[mode.id] == true then list[#list + 1] = mode.id end
+        end
+        d.modes = list
+        msg = 'Modos gravados.'
+    elseif action == 'center' then
+        local here = adminHere(src)
+        d.center = { x = here.x, y = here.y, z = here.z }
+        msg = 'Centro gravado aqui.'
+    elseif action == 'radius' then
+        local mode, value = tostring(data.mode or ''), tonumber(data.value)
+        local known = false
+        for _, m in ipairs(Config.Modes) do if m.id == mode then known = true end end
+        if not known then return false, 'Modo desconhecido.' end
+        d.radius = type(d.radius) == 'table' and d.radius or {}
+        if value then
+            if value < 50 or value > 1500 then return false, 'O raio tem de estar entre 50 e 1500 m.' end
+            d.radius[mode] = math.floor(value)
+        else
+            d.radius[mode] = nil
+        end
+        if not next(d.radius) then d.radius = nil end
+        msg = value and ('Raio de %s: %d m.'):format(mode, math.floor(value)) or ('Raio de %s: o da config.'):format(mode)
+    elseif action == 'spawn' and side then
+        d.spawns = d.spawns or {}
+        d.spawns[side] = adminHere(src)
+        msg = ('Spawn %s gravado aqui.'):format(side)
+    elseif (action == 'car_add' or action == 'car_remove') and side and (data.kind == 'cars' or data.kind == 'fixed') then
+        local kind, cur = data.kind, (map.storm or {})[data.kind]
+        if not d[kind] then -- primeira edição: parte do que o mapa já tem
+            d[kind] = { a = {}, b = {} }
+            for _, k in ipairs({ 'a', 'b' }) do
+                for i, c in ipairs(cur and cur[k] or {}) do d[kind][k][i] = { x = c.x, y = c.y, z = c.z, w = c.w, model = c.model, name = c.name } end
+            end
+        end
+        d[kind][side] = d[kind][side] or {}
+        if action == 'car_add' then
+            local here, model = adminHere(src)
+            if kind == 'fixed' then
+                here.model = model or SC.Cars.Model
+                here.name = model and tostring(data.name or ''):sub(1, 24) or SC.Cars.Model
+            end
+            table.insert(d[kind][side], here)
+            msg = ('Carro %d do lado %s gravado.'):format(#d[kind][side], side)
+        else
+            local i = math.tointeger(tonumber(data.index))
+            if not i or not d[kind][side][i] then return false, 'Carro desconhecido.' end
+            table.remove(d[kind][side], i)
+            msg = 'Carro removido.'
+        end
+    elseif action == 'defense' and (data.value == 'cars' or data.value == 'none' or data.value == 'fixed') then
+        d.defense = data.value
+        msg = 'Defesa gravada.'
+    elseif action == 'attack' and (data.value == 'cars' or data.value == 'none') then
+        d.attack = data.value
+        msg = 'Ataque gravado.'
+    elseif action == 'nocars' then
+        d.attack, d.defense = 'none', 'none'
+        msg = 'Sem carros nenhuns neste mapa.'
+    elseif action == 'avoid_add' or action == 'avoid_remove' then
+        if not d.avoid then
+            d.avoid = {}
+            for i, a in ipairs((map.storm or {}).avoid or {}) do d.avoid[i] = { x = a.x, y = a.y, r = a.r } end
+        end
+        if action == 'avoid_add' then
+            local r = tonumber(data.r)
+            if not r or r < 10 or r > 2000 then return false, 'O raio tem de estar entre 10 e 2000 m.' end
+            local here = adminHere(src)
+            table.insert(d.avoid, { x = here.x, y = here.y, r = math.floor(r) })
+            msg = 'Zona a evitar gravada aqui.'
+        else
+            local i = math.tointeger(tonumber(data.index))
+            if not i or not d.avoid[i] then return false, 'Zona desconhecida.' end
+            table.remove(d.avoid, i)
+            msg = 'Zona removida.'
+        end
+    else
+        return false, 'Ação desconhecida.'
+    end
+    if not next(d) then stormData[id] = nil end
+    if not saveStorm() then return false, 'Não consegui gravar ' .. STORM_FILE end
+    print(('[pvp] pvpmapas: %s [%d] %s %s'):format(GetPlayerName(src), src, tostring(action), tostring(id)))
+    return true, msg
+end
+
+lib.callback.register('pvp:mapadmin', function(src, data)
+    if not Admin.Is(src) then return { ok = false, error = T.NoPermission } end
+    if type(data) ~= 'table' then return { ok = false, error = 'Pedido inválido.' } end
+    if data.action ~= 'list' and data.action ~= 'goto' and not Utils.Throttle(src, 'mapadmin', 150) then
+        return { ok = false, error = T.TooFast }
+    end
+    local ok, done, msg = pcall(managerAction, src, data)
+    if not ok then
+        print(('^1[pvp] pvpmapas: erro em %s: %s^7'):format(tostring(data.action), tostring(done)))
+        return { ok = false, error = 'Erro no servidor.', state = managerState() }
+    end
+    return { ok = done == true, error = done ~= true and msg or nil, message = done == true and msg or nil, state = managerState() }
+end)
+
 -- /pvpstorm (só admins, dentro do jogo): grava o mapa de tempestade onde estás.
 --   centro <mapa> [raio]     centro da zona (e raio inicial, se indicado)
 --   lado <mapa> a|b          spawn da equipa a/b (posição e direção atuais)
 --   carro <mapa> a|b         acrescenta um carro do lado a/b (no carro: a posição dele; a pé: a tua)
 --   limpar <mapa> [a|b]      apaga os carros gravados (dos dois lados ou de um)
 --   defesa <mapa> carros|sem|fixos   carros da equipa que defende: normais, nenhuns, ou só os fixos gravados
+--   ataque <mapa> carros|sem          carros da equipa que ataca: normais ou nenhuns
 --   fixo <mapa> a|b          acrescenta um carro fixo da defesa do lado a/b (no carro: esse modelo e posição)
 --   limparfixos <mapa> [a|b] apaga os carros fixos gravados
 --   ver <mapa>               mostra o que está gravado
@@ -657,6 +950,9 @@ RegisterCommand('pvpstorm', function(src, args)
         Maps.ById[id].storm = Maps.ById[id].storm or {}
         Maps.ById[id].storm.defense = d.defense
         reply(('Defesa de %s: %s.'):format(id, arg))
+    elseif action == 'ataque' and (arg == 'carros' or arg == 'sem') then
+        d.attack = arg == 'sem' and 'none' or 'cars'
+        reply(('Ataque de %s: %s.'):format(id, arg))
     elseif action == 'fixo' and side then
         d.fixed = d.fixed or { a = {}, b = {} }
         d.fixed[arg] = d.fixed[arg] or {}
@@ -744,13 +1040,13 @@ local function startRound(game)
         game.stormZones = Storm.BuildZones(Storm.Center(game.map), game.stormRadius, SC.Phases, math.random, game.map.storm and game.map.storm.avoid)
         game.stormLiveAt, game.nextStormHit = nil, nil
         -- Defesa do mapa (map.storm.defense): 'cars' = carros normais; 'none' = sem carros; 'fixed' = só os carros
-        -- fixos gravados para esse lado (trancados e indestrutíveis). O ataque tem sempre os carros normais.
+        -- fixos gravados para esse lado (trancados e indestrutíveis). Ataque (map.storm.attack): 'cars' ou 'none'.
         local ms = game.map.storm or {}
         for _, side in ipairs(SIDES) do
             local key = Storm.SideKey(side, game.round)
             if side == 'defenders' and ms.defense == 'fixed' then
                 spawnRoundFixedVehicles(game, ms.fixed and ms.fixed[key])
-            elseif not (side == 'defenders' and ms.defense == 'none') then
+            elseif not (side == 'defenders' and ms.defense == 'none') and not (side == 'attackers' and ms.attack == 'none') then
                 spawnRoundVehicles(game, game.stormSides[key].cars)
             end
         end

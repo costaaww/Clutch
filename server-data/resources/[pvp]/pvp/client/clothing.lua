@@ -445,8 +445,13 @@ local function mapPhoto(map)
 end
 
 -- Mapas criados em jogo (/pvpmapa novo): o servidor manda a lista ao entrar e quando muda.
-RegisterNetEvent('pvp:maps:custom', function(list)
+RegisterNetEvent('pvp:maps:custom', function(list, labels)
     if type(list) ~= 'table' then return end
+    if type(labels) == 'table' then
+        for id, label in pairs(labels) do
+            if Maps.ById[id] and type(label) == 'string' then Maps.ById[id].label = label end
+        end
+    end
     local keep = {}
     for _, d in ipairs(list) do
         if type(d.id) == 'string' and type(d.center) == 'table' and tonumber(d.center.x) then
@@ -488,6 +493,7 @@ RegisterCommand('pvpmapa', function(_, args)
     if not lib.callback.await('pvp:clothing:photoStart', false) then return notify(Config.Text.NoPermission) end
     if GetResourceState('screenshot-basic') ~= 'started' then return notify('O resource screenshot-basic não está a correr.') end
     mapping = true
+    if MapAdmin then MapAdmin.photoStarted = true end
     CreateThread(function()
         local ok, err = pcall(mapPhoto, map)
         if not ok then
@@ -501,6 +507,6 @@ RegisterCommand('pvpmapa', function(_, args)
         FreezeEntityPosition(me, false)
         SetEntityVisible(me, true, false)
         mapping = false
-        PVP.OpenLobby()
+        if MapAdmin and MapAdmin.photoPending then MapAdmin.AfterPhoto() else PVP.OpenLobby() end
     end)
 end, false)

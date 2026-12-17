@@ -14,7 +14,8 @@ import { MatchFound } from './components/MatchFound'
 import { fetchNui, isBrowser, useNuiEvent } from './hooks/useNui'
 import { useToasts } from './hooks/useToasts'
 import { setBinds } from './binds'
-import { loadMock, mockRun } from './mock'
+import { loadMock, mockRun, MOCK_MAPS } from './mock'
+import { MapManager, type MapManagerState } from './components/MapManager'
 import { processClothingPhoto } from './clothingPhoto'
 import { PlayPage } from './pages/PlayPage'
 import { LoadoutPage } from './pages/LoadoutPage'
@@ -128,6 +129,10 @@ export default function App() {
   useNuiEvent<GameResult>('game:result', setResult)
   useNuiEvent<MatchDrop[]>('game:drops', d => { if (Array.isArray(d) && d.length) setDrops(d) }) // /pvpdrop (admin)
   useNuiEvent('clothing:photo', processClothingPhoto) // /pvpfotos (admin)
+  const [mapsState, setMapsState] = useState<MapManagerState | null>(null) // gestor de mapas (/pvpmapas)
+  useNuiEvent<MapManagerState | null>('maps:open', data => setMapsState(data && Array.isArray(data.maps) ? data : (isBrowser ? (MOCK_MAPS as MapManagerState) : null)))
+  useNuiEvent('maps:close', () => setMapsState(null))
+  const closeMaps = useCallback(() => { setMapsState(null); fetchNui('maps:close') }, [])
   const [adminView, setAdminView] = useState<SpectateView | null>(null)
   useNuiEvent<SpectateView | false>('admin:spectate', data => setAdminView(data || null))
   const [adminHud, setAdminHud] = useState<AdminSpectateHud | null>(null)
@@ -248,6 +253,7 @@ export default function App() {
       <>
         {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
           : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} closing={closing} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
+        {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
         <Toasts toasts={toasts} />
       </>
     )
@@ -338,6 +344,7 @@ export default function App() {
       {tab !== 'play' && !editorView && (
         <button className="esc-hint" onClick={() => { if (!goBack()) setTab('play') }}><kbd>ESC</kbd> {t('Voltar')}</button>
       )}
+      {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
       <Toasts toasts={toasts} />
     </div>
   )

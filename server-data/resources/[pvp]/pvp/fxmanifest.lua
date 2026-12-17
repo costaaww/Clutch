@@ -58,6 +58,7 @@ client_scripts {
     'client/shop.lua',
     'client/wardrobe.lua',
     'client/clothing.lua',
+    'client/mapadmin.lua',
     'client/weaponskins.lua',
     'client/admin.lua',
 }
