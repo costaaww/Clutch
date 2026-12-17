@@ -112,7 +112,7 @@ export function MapManager({ initial, onClose, notify }: Props) {
           <div className="mm-head-actions">
             {map && (
               <button className={`btn small ${preview === sel ? '' : 'ghost'}`} onClick={togglePreview}>
-                {preview === sel ? t('Pré-visualização ligada') : t('Ver no mundo')}
+                {preview === sel ? t('A testar · desligar') : t('Testar no mundo')}
               </button>
             )}
             <button className="btn small ghost" onClick={onClose}>{t('Fechar')} · Esc</button>

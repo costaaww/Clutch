@@ -116,6 +116,56 @@ local function label3d(x, y, z, text)
     EndTextCommandDisplayText(sx, sy)
 end
 
+-- Ao testar (pré-visualização ligada) os carros gravados aparecem a sério, só para o admin (locais, parados e
+-- indestrutíveis): os normais com o modelo da partida, os fixos com o modelo gravado. Saem ao desligar.
+local testCars, testKey = {}, nil
+
+local function clearTestCars()
+    for _, veh in ipairs(testCars) do
+        if DoesEntityExist(veh) then DeleteEntity(veh) end
+    end
+    testCars = {}
+end
+
+local function spawnTestCars(m)
+    clearTestCars()
+    for _, kind in ipairs({ 'cars', 'fixed' }) do
+        for _, side in ipairs({ 'a', 'b' }) do
+            for _, c in ipairs(m[kind] and m[kind][side] or {}) do
+                local model = tonumber(c.model) or GetHashKey(c.model or Config.Storm.Cars.Model)
+                if IsModelInCdimage(model) and pcall(lib.requestModel, model, 5000) then
+                    local veh = CreateVehicle(model, c.x, c.y, c.z, c.w or 0.0, false, false)
+                    if veh ~= 0 then
+                        SetEntityInvincible(veh, true)
+                        SetVehicleDoorsLocked(veh, kind == 'fixed' and 2 or 1)
+                        SetVehicleOnGroundProperly(veh)
+                        FreezeEntityPosition(veh, true)
+                        testCars[#testCars + 1] = veh
+                    end
+                    SetModelAsNoLongerNeeded(model)
+                end
+            end
+        end
+    end
+end
+
+-- Volta a criar os carros quando a pré-visualização muda de mapa ou o servidor manda um estado novo.
+CreateThread(function()
+    while true do
+        local m = preview and findMap(preview)
+        local key = m and (tostring(state) .. m.id) or nil
+        if key ~= testKey then
+            testKey = key
+            if m then spawnTestCars(m) else clearTestCars() end
+        end
+        Wait(250)
+    end
+end)
+
+AddEventHandler('onResourceStop', function(name)
+    if name == GetCurrentResourceName() then clearTestCars() end
+end)
+
 CreateThread(function()
     while true do
         local m = preview and findMap(preview)

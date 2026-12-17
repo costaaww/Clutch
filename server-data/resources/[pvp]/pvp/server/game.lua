@@ -698,7 +698,7 @@ local function mapState(map)
     end
     local function cars(list)
         local out = {}
-        for i, c in ipairs(list or {}) do out[i] = { x = c.x + 0.0, y = c.y + 0.0, z = c.z + 0.0, w = (c.w or 0.0) + 0.0, name = c.name } end
+        for i, c in ipairs(list or {}) do out[i] = { x = c.x + 0.0, y = c.y + 0.0, z = c.z + 0.0, w = (c.w or 0.0) + 0.0, name = c.name, model = c.model } end
         return out
     end
     local modes = {}
