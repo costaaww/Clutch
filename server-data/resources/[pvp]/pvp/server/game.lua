@@ -543,7 +543,7 @@ local function startRound(game)
     -- Tempestade: carros novos à frente de cada equipa e zonas novas (o minimapa mostra já a primeira zona seguinte).
     if STORM and game.stormSides then
         removeRoundVehicles(game)
-        game.stormZones = Storm.BuildZones(Storm.Center(game.map), game.stormRadius, SC.Phases, math.random)
+        game.stormZones = Storm.BuildZones(Storm.Center(game.map), game.stormRadius, SC.Phases, math.random, game.map.storm and game.map.storm.avoid)
         game.stormLiveAt, game.nextStormHit = nil, nil
         for _, side in ipairs(SIDES) do
             spawnRoundVehicles(game, game.stormSides[Storm.SideKey(side, game.round)].cars)

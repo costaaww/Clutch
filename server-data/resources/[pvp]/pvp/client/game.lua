@@ -488,6 +488,7 @@ local function setMinimap(on)
     minimapOn = on
     if not on then
         DisplayRadar(false)
+        if (Config.Storm.Minimap.Zoom or 0) > 0 then SetRadarZoom(0) end
         placeMinimap(MINIMAP_DEFAULT)
         return
     end
@@ -498,6 +499,7 @@ local function setMinimap(on)
         while minimapOn do
             SetBigmapActive(false, false)
             DisplayRadar(true)
+            if (Config.Storm.Minimap.Zoom or 0) > 0 then SetRadarZoom(Config.Storm.Minimap.Zoom) end
             hideRadarBars()
             Wait(1000)
         end

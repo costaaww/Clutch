@@ -25,21 +25,21 @@ Config.Modes = {
         label = '1v1',
         teamSize = 1,
         description = 'Duelo direto. Sem equipa, sem desculpas — só a tua mira.',
-        maps = { 'sandy', 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
+        maps = { 'centro', 'vinewood', 'del_perro', 'mirror_park', 'sul_ls', 'sandy' },
     },
     {
         id = '2v2',
         label = '2v2',
         teamSize = 2,
         description = 'Dupla contra dupla. Comunicação e trocas rápidas decidem cada ronda.',
-        maps = { 'sandy', 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
+        maps = { 'centro', 'vinewood', 'del_perro', 'mirror_park', 'sul_ls', 'sandy' },
     },
     {
         id = '5v5',
         label = '5v5',
         teamSize = 5,
         description = 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 4 rondas vence.',
-        maps = { 'sandy', 'stab', 'monte_stab', 'cacadores', 'pescadores', 'mirror_park', 'fuente_blanca' },
+        maps = { 'centro', 'vinewood', 'del_perro', 'mirror_park', 'sul_ls', 'sandy' },
     },
 }
 
@@ -78,16 +78,19 @@ Config.Economy = {
 --   'arena' = modo antigo: mapas pequenos e zona fixa (Config.Game.ZoneDamage), ronda com tempo (RoundTime).
 Config.Storm = {
     -- Raio inicial da zona (metros) por modo; um mapa pode ter o seu (Maps: storm = { radius = ... }).
-    Radius = { ['1v1'] = 250.0, ['2v2'] = 250.0, ['5v5'] = 400.0, default = 300.0 },
+    Radius = { ['1v1'] = 500.0, ['2v2'] = 600.0, ['5v5'] = 750.0, default = 600.0 },
     SpawnDistance = 0.85, -- cada equipa nasce a 85% do raio inicial, em lados opostos
     -- Fases (segundos): a zona fica parada 'wait' s (o minimapa já mostra a próxima) e depois fecha durante 'shrink' s
     -- até ao tamanho 'size' (fração do raio inicial). damage = vida por segundo fora da zona nessa fase (ignora o colete).
-    -- A última fase fecha a zona por completo, por isso a ronda acaba sempre (~3 min com estes valores).
+    -- A última fase fecha a zona por completo, por isso a ronda acaba sempre (~4 min com estes valores; a maioria
+    -- acaba antes por eliminação). Com 750 m a zona fecha a ~5-9 m/s: de carro vai-se bem, a pé é preciso antecipar.
     Phases = {
-        { wait = 30, shrink = 25, size = 0.60, damage = 2 },
-        { wait = 25, shrink = 20, size = 0.35, damage = 5 },
-        { wait = 20, shrink = 20, size = 0.15, damage = 10 },
-        { wait = 15, shrink = 20, size = 0.0,  damage = 25 },
+        { wait = 35, shrink = 30, size = 0.65, damage = 1 },
+        { wait = 25, shrink = 25, size = 0.42, damage = 3 },
+        { wait = 20, shrink = 20, size = 0.25, damage = 6 },
+        { wait = 15, shrink = 20, size = 0.13, damage = 10 },
+        { wait = 15, shrink = 15, size = 0.05, damage = 15 },
+        { wait = 10, shrink = 15, size = 0.0,  damage = 25 },
     },
     -- Carros de cada equipa, à frente do spawn e virados para o centro. PerPlayers = 1 → 1 carro por jogador
     -- (2 → 1 carro por cada 2). Qualquer jogador os pode usar ou destruir; são apagados no fim da ronda.
@@ -100,6 +103,7 @@ Config.Storm = {
     -- align = { horizontal 'L'/'R', vertical 'T'/'B' }; map/mask/blur = { x, y, largura, altura } em frações do ecrã.
     Minimap = {
         align = { 'L', 'B' },
+        Zoom = 1100,        -- zoom do radar nas partidas tempestade (0-1400; maior = vê-se mais longe); 0 = o do GTA
         OutsideTint = true, -- área fora da zona a vermelho no minimapa (faixas de blips de área)
         TintBands = 34,     -- nº de faixas que aproximam o círculo (mais = mais redondo, mais blips)
         map  = { -0.0045, 0.002, 0.150, 0.188888 },

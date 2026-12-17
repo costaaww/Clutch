@@ -31,14 +31,32 @@ end
 
 --- Zonas de uma ronda. A primeira zona seguinte fica centrada no mapa (justo para as duas equipas); as outras ficam num
 --- ponto ao acaso dentro da anterior, sempre inteiras dentro dela. rand() devolve um número entre 0 e 1.
-function Storm.BuildZones(center, radius, phases, rand)
+--- avoid (opcional) = { { x, y, r }, ... }: se o centro cair numa destas áreas (água), tira outro ponto (até 12 vezes;
+--- fica o mais afastado delas). As zonas são feitas no servidor e enviadas aos clientes, por isso são iguais para todos.
+local function avoidDepth(avoid, x, y)
+    local worst = -math.huge
+    for _, a in ipairs(avoid or {}) do
+        local dx, dy = x - a.x, y - a.y
+        worst = math.max(worst, a.r - math.sqrt(dx * dx + dy * dy))
+    end
+    return worst -- > 0 = dentro de uma área a evitar
+end
+Storm.AvoidDepth = avoidDepth
+
+function Storm.BuildZones(center, radius, phases, rand, avoid)
     local zones = { { x = center.x, y = center.y, r = radius } }
     for i, ph in ipairs(phases) do
         local prev, r = zones[i], radius * ph.size
         local x, y = prev.x, prev.y
         if i > 1 then
-            local angle, dist = rand() * 2 * math.pi, math.sqrt(rand()) * math.max(0, prev.r - r)
-            x, y = prev.x + math.cos(angle) * dist, prev.y + math.sin(angle) * dist
+            local best
+            for _ = 1, (avoid and #avoid > 0) and 12 or 1 do
+                local angle, dist = rand() * 2 * math.pi, math.sqrt(rand()) * math.max(0, prev.r - r)
+                local cx, cy = prev.x + math.cos(angle) * dist, prev.y + math.sin(angle) * dist
+                local depth = avoidDepth(avoid, cx, cy)
+                if not best or depth < best then best, x, y = depth, cx, cy end
+                if depth <= 0 then break end
+            end
         end
         zones[i + 1] = { x = x, y = y, r = r }
     end
@@ -136,11 +154,20 @@ do
             for _, mode in ipairs({ '1v1', '2v2', '5v5' }) do
                 local r = Storm.StartRadius(map, mode)
                 assert(type(map.storm.radius) == 'table' and map.storm.radius[mode], ('Storm: %s sem raio para %s'):format(map.id, mode))
+                assert(r >= 500 and r <= 750, ('Storm: %s, raio de %s fora de 500-750 m'):format(map.id, mode))
+                assert(avoidDepth(map.storm.avoid, c.x, c.y) <= 0, ('Storm: centro de %s numa área a evitar'):format(map.id))
                 for _, p in pairs(Storm.SidePoints(map, r)) do
                     local dx, dy = p.x - c.x, p.y - c.y
                     assert(math.sqrt(dx * dx + dy * dy) <= r, ('Storm: lado de %s fora da zona (%s)'):format(map.id, mode))
+                    assert(avoidDepth(map.storm.avoid, p.x, p.y) <= 0, ('Storm: lado de %s numa área a evitar (%s)'):format(map.id, mode))
                 end
             end
         end
     end
+    -- Áreas a evitar: com um lago no caminho, o centro das zonas seguintes sai dele.
+    local lake = { { x = 150.0, y = 200.0, r = 60.0 } }
+    local seq2, j = { 0.0, 0.05, 0.5, 0.9, 0.25, 0.95, 0.75, 0.8 }, 0
+    local zl = Storm.BuildZones(vector3(100.0, 200.0, 30.0), 300.0, phases, function() j = j % #seq2 + 1; return seq2[j] end, lake)
+    assert(Storm.AvoidDepth(lake, zl[3].x, zl[3].y) <= 0, 'Storm: zona dentro de uma área a evitar')
+    assert(Storm.AvoidDepth(lake, 150.0, 200.0) == 60.0 and Storm.AvoidDepth(lake, 400.0, 200.0) < 0)
 end
