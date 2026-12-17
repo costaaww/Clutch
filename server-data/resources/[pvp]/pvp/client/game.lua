@@ -168,7 +168,35 @@ local function heldSlot(ped)
     end
 end
 
---- Vida (0–100), colete e munição da arma na mão, para o HUD da NUI. Só leitura: não mexe nas armas.
+--- Reserva extra de balas: o GTA corta a munição de cada arma no máximo dele (ex.: 250). O que a config dá acima disso
+--- (shared/weapons.lua, ammo) fica guardado aqui e vai sendo reposto com AddAmmoToPed quando a munição baixa.
+--- Recomeça em cada ronda (pvp:game:spawn); cada arma é contada na primeira vez que a pegas na ronda.
+local AMMO_BY_HASH = {}
+for _, w in ipairs(Weapons.List) do
+    if (w.ammo or 0) > 0 then AMMO_BY_HASH[GetHashKey(w.hash) & 0xFFFFFFFF] = w.ammo end
+end
+local extraAmmo = {}
+
+local function topUpAmmo(ped, hash, total)
+    local key = hash & 0xFFFFFFFF
+    if extraAmmo[key] == nil then
+        local ok, max = GetMaxAmmo(ped, hash)
+        extraAmmo[key] = (ok and AMMO_BY_HASH[key]) and math.max(0, AMMO_BY_HASH[key] - max) or 0
+    end
+    local extra = extraAmmo[key]
+    if extra > 0 then
+        local ok, max = GetMaxAmmo(ped, hash)
+        if ok and total < max then
+            local add = math.min(extra, max - total)
+            AddAmmoToPed(ped, hash, add)
+            extraAmmo[key] = extra - add
+            total = total + add
+        end
+    end
+    return total, extraAmmo[key]
+end
+
+--- Vida (0–100), colete e munição da arma na mão, para o HUD da NUI (a reserva inclui a reserva extra).
 local function vitals(ped)
     local maxHealth = GetEntityMaxHealth(ped)
     local hp = math.max(0, math.floor((GetEntityHealth(ped) - 100) * 100 / math.max(1, maxHealth - 100) + 0.5))
@@ -176,8 +204,10 @@ local function vitals(ped)
     local hash = GetSelectedPedWeapon(ped)
     if (hash & 0xFFFFFFFF) ~= UNARMED and (hash & 0xFFFFFFFF) ~= KNIFE then
         local _, clip = GetAmmoInClip(ped, hash)
+        local total, extra = GetAmmoInPedWeapon(ped, hash), 0
+        if alive then total, extra = topUpAmmo(ped, hash, total) end
         data.clip = clip
-        data.reserve = math.max(0, GetAmmoInPedWeapon(ped, hash) - clip)
+        data.reserve = math.max(0, total - clip) + extra
     end
     return data
 end
@@ -462,45 +492,23 @@ local function hideRadarBars()
     end
 end
 
--- Posição normal do minimapa do GTA (reposta ao sair da partida).
-local MINIMAP_DEFAULT = {
-    align = { 'L', 'B' },
-    map  = { -0.0045, 0.002, 0.150, 0.188888 },
-    mask = { 0.020, 0.032, 0.111, 0.159 },
-    blur = { -0.03, 0.022, 0.266, 0.237 },
-}
-
-local function placeMinimap(m)
-    local h, v = m.align and m.align[1] or 'L', m.align and m.align[2] or 'B'
-    SetMinimapComponentPosition('minimap', h, v, m.map[1], m.map[2], m.map[3], m.map[4])
-    SetMinimapComponentPosition('minimap_mask', h, v, m.mask[1], m.mask[2], m.mask[3], m.mask[4])
-    SetMinimapComponentPosition('minimap_blur', h, v, m.blur[1], m.blur[2], m.blur[3], m.blur[4])
-    -- O GTA só aplica as posições novas depois de abrir e fechar o mapa grande.
-    CreateThread(function()
-        SetBigmapActive(true, false)
-        Wait(0)
-        SetBigmapActive(false, false)
-    end)
-end
+-- Radar nas partidas tempestade: o do GTA, no sítio normal (sem mexer na posição nem no mapa grande).
+-- radarOpts começa com a config e /pvpradar muda-a em jogo para testar.
+local radarOpts = { zoom = Config.Storm.Minimap.Zoom or 0, tint = Config.Storm.Minimap.OutsideTint == true }
 
 local function setMinimap(on)
     if on == minimapOn then return end
     minimapOn = on
     if not on then
         DisplayRadar(false)
-        if (Config.Storm.Minimap.Zoom or 0) > 0 then SetRadarZoom(0) end
-        placeMinimap(MINIMAP_DEFAULT)
+        if radarOpts.zoom > 0 then SetRadarZoom(0) end
         return
     end
-    placeMinimap(Config.Storm.Minimap)
-    SetMinimapClipType(0)
     CreateThread(function()
-        Wait(50)
+        hideRadarBars()
         while minimapOn do
-            SetBigmapActive(false, false)
             DisplayRadar(true)
-            if (Config.Storm.Minimap.Zoom or 0) > 0 then SetRadarZoom(Config.Storm.Minimap.Zoom) end
-            hideRadarBars()
+            if radarOpts.zoom > 0 then SetRadarZoom(radarOpts.zoom) end
             Wait(1000)
         end
     end)
@@ -540,7 +548,7 @@ end
 --- Fora da zona a vermelho no minimapa: faixas horizontais de blips de área à volta do círculo atual
 --- (dois retângulos por faixa, da borda até ao círculo, mais um em cima e outro em baixo). Refeito quando a zona muda ~5 m.
 local tintBlips, tintKey = {}, nil
-local TINT_EXTENT = 3000.0
+local TINT_EXTENT = 400.0 -- metros de vermelho para fora do círculo
 
 local function clearOutsideTint()
     for _, b in ipairs(tintBlips) do if DoesBlipExist(b) then RemoveBlip(b) end end
@@ -552,14 +560,14 @@ local function tintRect(x1, y1, x2, y2)
     local b = AddBlipForArea((x1 + x2) / 2, (y1 + y2) / 2, 0.0, x2 - x1, y2 - y1)
     SetBlipColour(b, 1)
     SetBlipAlpha(b, 90)
-    SetBlipDisplay(b, 8)
+    SetBlipDisplay(b, 5) -- só no radar (não aparece no mapa de pausa)
     SetBlipAsShortRange(b, false)
     tintBlips[#tintBlips + 1] = b
 end
 
 local function updateOutsideTint(s)
     local m = SC.Minimap
-    if not m.OutsideTint or not s then
+    if not radarOpts.tint or not s then
         if tintKey then clearOutsideTint() end
         return
     end
@@ -567,7 +575,8 @@ local function updateOutsideTint(s)
     if key == tintKey then return end
     clearOutsideTint()
     tintKey = key
-    local cx, cy, r, E = s.x, s.y, math.max(0.0, s.r), TINT_EXTENT
+    local cx, cy, r = s.x, s.y, math.max(0.0, s.r)
+    local E = r + TINT_EXTENT
     tintRect(cx - E, cy + r, cx + E, cy + E) -- em cima
     tintRect(cx - E, cy - E, cx + E, cy - r) -- em baixo
     if r < 0.5 then
@@ -853,7 +862,7 @@ local function checkMaxAmmo(ped)
         if (w.ammo or 0) > 0 then
             local ok, max = GetMaxAmmo(ped, GetHashKey(w.hash))
             if ok and max < w.ammo then
-                print(('[pvp] aviso: %s tem limite de %d balas no GTA (config: %d)'):format(w.hash, max, w.ammo))
+                print(('[pvp] info: %s tem limite de %d balas no GTA; as outras %d ficam na reserva extra'):format(w.hash, max, w.ammo - max))
             end
         end
     end
@@ -865,6 +874,7 @@ RegisterNetEvent('pvp:game:spawn', function(pos)
     while not IsScreenFadedOut() do Wait(0) end
     spectate(nil)
     checkMaxAmmo(PlayerPedId())
+    extraAmmo = {} -- ronda nova: a reserva extra de cada arma volta a contar
 
     local ped = PlayerPedId()
     if isDead(ped) then ped = resurrect(pos) end
@@ -1099,3 +1109,24 @@ AddEventHandler('pma-voice:radioActive', function(on)
         RemoveAnimDict(RADIO_DICT)
     end)
 end)
+
+-- /pvpradar tint | zoom <n> | reset: liga/desliga o vermelho fora da zona e muda o zoom do radar (só o teu, para testar).
+RegisterCommand('pvpradar', function(_, args)
+    local action = args[1]
+    if action == 'tint' then
+        radarOpts.tint = not radarOpts.tint
+        if not radarOpts.tint then clearOutsideTint() else tintKey = nil end
+        print(('[pvp] radar: vermelho fora da zona %s'):format(radarOpts.tint and 'ligado' or 'desligado'))
+    elseif action == 'zoom' and tonumber(args[2]) then
+        radarOpts.zoom = math.max(0, math.min(1400, math.floor(tonumber(args[2]))))
+        SetRadarZoom(radarOpts.zoom)
+        print(('[pvp] radar: zoom %d'):format(radarOpts.zoom))
+    elseif action == 'reset' then
+        radarOpts.zoom, radarOpts.tint = Config.Storm.Minimap.Zoom or 0, Config.Storm.Minimap.OutsideTint == true
+        clearOutsideTint()
+        SetRadarZoom(radarOpts.zoom)
+        print('[pvp] radar: valores da config')
+    else
+        print('[pvp] uso: /pvpradar tint | zoom <0-1400> | reset')
+    end
+end, false)
