@@ -226,16 +226,12 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
 
       {buyOpen && eco.canBuy && <BuyMenu economy={eco} items={game.items} run={run} />}
 
-      {/* Em baixo ao centro: número da vida num quadrado e, ao lado, o colete (fino) e a vida (com rasto do dano). */}
+      {/* Em baixo ao centro: colete (fino) por cima da vida (com rasto do dano), sem números. */}
       {(() => {
         const hp = Math.max(0, Math.min(100, vitals.hp))
         const armour = Math.max(0, Math.min(100, vitals.armour))
         return (
           <div className={`vitals ${hp <= 25 ? 'low' : ''}`}>
-            <div className="vital-num">
-              <b className="mono">{hp}</b>
-              <small>{t('Vida')}</small>
-            </div>
             <div className="vital-bars">
               <div className={`vital-armour ${armour > 0 ? '' : 'none'}`} title={t('Colete')}>
                 <div className="vital-track"><i style={{ width: `${armour}%` }} /></div>
@@ -244,10 +240,6 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
                 <i className="trail" style={{ width: `${hp}%` }} />
                 <i className="fill" style={{ width: `${hp}%` }} />
               </div>
-            </div>
-            <div className={`vital-num armour ${armour > 0 ? '' : 'none'}`} title={t('Colete')}>
-              <ItemIcon id="vest" />
-              <b className="mono">{armour}</b>
             </div>
           </div>
         )
