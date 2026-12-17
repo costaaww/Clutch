@@ -103,13 +103,16 @@ Config.Storm = {
     -- Fill = opacidade (0-255) de um véu muito leve por trás das linhas; 0 desliga.
     Wall = { Color = { 64, 48, 150 }, Alpha = 190, Cell = 10.0, Height = 150.0, Range = 260.0, Fill = 55 },
     -- Minimapa (só nas partidas em modo tempestade): o radar normal do GTA, no sítio dele (canto inferior esquerdo).
-    -- Para testar em jogo: /pvpradar tint | zoom <n> | reset (só muda o teu radar).
+    -- Para testar em jogo: /pvpradar anel dots|edge|off | zoom <n> | reset (só muda o teu radar).
     Minimap = {
-        Zoom = 0,            -- zoom do radar (0-1400; maior = vê-se mais longe); 0 = o do GTA
-        OutsideTint = false, -- área fora da zona a vermelho no radar (faixas de blips de área)
-        TintBands = 34,      -- nº de faixas que aproximam o círculo (mais = mais redondo, mais blips)
+        Zoom = 0,        -- zoom do radar (0-1400; maior = vê-se mais longe); 0 = o do GTA
+        Ring = 'dots',   -- anel da zona: 'dots' (pontos), 'edge' (contorno do GTA) ou 'off'
+        RingDots = 56,   -- nº de pontos de cada anel
     },
     ZoneBlipColour = 0,               -- cor dos anéis da zona no minimapa (0 = branco)
+    -- Opacidade (0-255) da zona atual e da seguinte no mapa. O GTA pinta o círculo por dentro: com valores altos o mapa
+    -- inteiro fica cinzento dentro da zona, por isso ficam baixos.
+    ZoneBlipAlpha = { 70, 45 },
     MateBlipColour = 2,               -- cor dos colegas no minimapa (2 = verde); os adversários nunca aparecem
     Tint = { 'damage', 0.6 },         -- filtro do ecrã fora da zona (timecycle do GTA, força 0–1)
 }

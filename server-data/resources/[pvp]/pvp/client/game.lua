@@ -494,7 +494,7 @@ end
 
 -- Radar nas partidas tempestade: o do GTA, no sítio normal (sem mexer na posição nem no mapa grande).
 -- radarOpts começa com a config e /pvpradar muda-a em jogo para testar.
-local radarOpts = { zoom = Config.Storm.Minimap.Zoom or 0, tint = Config.Storm.Minimap.OutsideTint == true }
+local radarOpts = { zoom = Config.Storm.Minimap.Zoom or 0, ring = Config.Storm.Minimap.Ring or 'dots' }
 
 local function setMinimap(on)
     if on == minimapOn then return end
@@ -514,86 +514,76 @@ local function setMinimap(on)
     end)
 end
 
+-- Anéis da zona no mapa (radar e mapa do ESC). Modo em Config.Storm.Minimap.Ring (ou /pvpradar anel):
+--   'dots' = anel de pontos pequenos (nunca pinta o mapa por dentro); 'edge' = blip de raio só com o contorno;
+--   'off' = sem anel. O blip de raio do GTA é um disco cheio: se o contorno falhar, o mapa fica cinzento por dentro.
 local zoneBlips = { now = nil, next = nil, nowKey = nil, nextKey = nil }
+local ringDots = { now = {}, next = {} }
 
 local function makeZoneBlip(z, alpha)
     local blip = AddBlipForRadius(z.x, z.y, 0.0, z.r)
+    pcall(Citizen.InvokeNative, 0x25615540D894B814, blip, true) -- SET_RADIUS_BLIP_EDGE: só o contorno
     SetBlipColour(blip, Config.Storm.ZoneBlipColour)
     SetBlipAlpha(blip, alpha)
-    -- Só o contorno (SET_RADIUS_BLIP_EDGE); se o jogo não tiver este native, fica um círculo transparente.
-    pcall(Citizen.InvokeNative, 0x25615540D894B814, blip, true)
     return blip
+end
+
+local function clearDots(k)
+    for _, b in ipairs(ringDots[k]) do if DoesBlipExist(b) then RemoveBlip(b) end end
+    ringDots[k] = {}
+end
+
+--- Põe os pontos do anel k no círculo z (cria-os uma vez e depois só os move).
+local function placeDots(k, z, alpha)
+    local n = SC.Minimap.RingDots or 56
+    local list = ringDots[k]
+    for i = 1, n do
+        local a = (i - 1) / n * 2 * math.pi
+        local x, y = z.x + math.cos(a) * z.r, z.y + math.sin(a) * z.r
+        local b = list[i]
+        if not b or not DoesBlipExist(b) then
+            b = AddBlipForCoord(x, y, 0.0)
+            SetBlipSprite(b, 1)
+            SetBlipScale(b, 0.35)
+            SetBlipColour(b, Config.Storm.ZoneBlipColour)
+            SetBlipAlpha(b, alpha)
+            SetBlipAsShortRange(b, false)
+            SetBlipHighDetail(b, true)
+            SetBlipDisplay(b, 2)
+            SetBlipCategory(b, 1)
+            list[i] = b
+        else
+            SetBlipCoords(b, x, y, 0.0)
+        end
+    end
 end
 
 local function clearZoneBlips()
     for _, k in ipairs({ 'now', 'next' }) do
         if zoneBlips[k] and DoesBlipExist(zoneBlips[k]) then RemoveBlip(zoneBlips[k]) end
         zoneBlips[k], zoneBlips[k .. 'Key'] = nil, nil
+        clearDots(k)
     end
 end
 
---- Anéis da zona no minimapa: o atual acompanha o fecho (refeito quando muda ~1 m), o próximo fica fixo.
+--- O anel atual acompanha o fecho (atualizado quando muda ~2 m), o próximo fica fixo.
 local function updateZoneBlips(s)
+    local mode = radarOpts.ring
     local sets = { now = (s and s.r > 0.5) and s or nil, next = s and not s.closed and s.next and s.next.r > 0.5 and s.next or nil }
     for k, z in pairs(sets) do
-        local key = z and ('%d:%d:%d'):format(math.floor(z.x), math.floor(z.y), math.floor(z.r)) or nil
+        local key = z and ('%s:%d:%d:%d'):format(mode, math.floor(z.x / 2), math.floor(z.y / 2), math.floor(z.r / 2)) or nil
         if key ~= zoneBlips[k .. 'Key'] then
-            if zoneBlips[k] and DoesBlipExist(zoneBlips[k]) then RemoveBlip(zoneBlips[k]) end
-            zoneBlips[k] = z and makeZoneBlip(z, k == 'now' and 220 or 140) or nil
             zoneBlips[k .. 'Key'] = key
+            if zoneBlips[k] and DoesBlipExist(zoneBlips[k]) then RemoveBlip(zoneBlips[k]) end
+            zoneBlips[k] = nil
+            local alpha = k == 'now' and SC.ZoneBlipAlpha[1] or SC.ZoneBlipAlpha[2]
+            if z and mode == 'dots' then
+                placeDots(k, z, k == 'now' and 255 or 140)
+            else
+                clearDots(k)
+                if z and mode == 'edge' then zoneBlips[k] = makeZoneBlip(z, alpha) end
+            end
         end
-    end
-end
-
---- Fora da zona a vermelho no minimapa: faixas horizontais de blips de área à volta do círculo atual
---- (dois retângulos por faixa, da borda até ao círculo, mais um em cima e outro em baixo). Refeito quando a zona muda ~5 m.
-local tintBlips, tintKey = {}, nil
-local TINT_EXTENT = 400.0 -- metros de vermelho para fora do círculo
-
-local function clearOutsideTint()
-    for _, b in ipairs(tintBlips) do if DoesBlipExist(b) then RemoveBlip(b) end end
-    tintBlips, tintKey = {}, nil
-end
-
-local function tintRect(x1, y1, x2, y2)
-    if x2 - x1 < 0.5 or y2 - y1 < 0.5 then return end
-    local b = AddBlipForArea((x1 + x2) / 2, (y1 + y2) / 2, 0.0, x2 - x1, y2 - y1)
-    SetBlipColour(b, 1)
-    SetBlipAlpha(b, 90)
-    SetBlipDisplay(b, 5) -- só no radar (não aparece no mapa de pausa)
-    SetBlipAsShortRange(b, false)
-    tintBlips[#tintBlips + 1] = b
-end
-
-local function updateOutsideTint(s)
-    local m = SC.Minimap
-    if not radarOpts.tint or not s then
-        if tintKey then clearOutsideTint() end
-        return
-    end
-    local key = ('%d:%d:%d'):format(math.floor(s.x / 5), math.floor(s.y / 5), math.floor(s.r / 5))
-    if key == tintKey then return end
-    clearOutsideTint()
-    tintKey = key
-    local cx, cy, r = s.x, s.y, math.max(0.0, s.r)
-    local E = r + TINT_EXTENT
-    tintRect(cx - E, cy + r, cx + E, cy + E) -- em cima
-    tintRect(cx - E, cy - E, cx + E, cy - r) -- em baixo
-    if r < 0.5 then
-        tintRect(cx - E, cy - r, cx + E, cy + r)
-        return
-    end
-    local n = math.max(4, m.TintBands or 34)
-    local h = 2 * r / n
-    for i = 0, n - 1 do
-        local y1 = cy - r + i * h
-        local y2 = y1 + h
-        -- Meia largura do círculo na ponta da faixa mais perto do centro (o vermelho nunca entra na zona).
-        local near = math.min(math.abs(y1 - cy), math.abs(y2 - cy))
-        if y1 < cy and y2 > cy then near = 0 end
-        local w = math.sqrt(math.max(0, r * r - near * near))
-        tintRect(cx - E, y1, cx - w, y2)
-        tintRect(cx + w, y1, cx + E, y2)
     end
 end
 
@@ -649,7 +639,6 @@ local function gameLoop()
             local s = Game.StormNow()
             setMinimap(s ~= nil)
             updateZoneBlips(s)
-            updateOutsideTint(s)
             -- Aviso "Zona a fechar": quando uma fase passa a encolher (uma vez por fase; a ronda nova recomeça na fase 1).
             if not s or (closingPhase and s.phase < closingPhase) then closingPhase = nil end
             if s and s.shrinking and s.phase ~= closingPhase then
@@ -808,7 +797,6 @@ local function stop()
     setStormTint(false)
     setMinimap(false)
     clearZoneBlips()
-    clearOutsideTint()
     LocalPlayer.state:set('pvpHud', nil, true) -- fora da partida ninguém precisa do meu HUD
     ClearOverrideWeather()
     NetworkClearClockTimeOverride()
@@ -1110,23 +1098,23 @@ AddEventHandler('pma-voice:radioActive', function(on)
     end)
 end)
 
--- /pvpradar tint | zoom <n> | reset: liga/desliga o vermelho fora da zona e muda o zoom do radar (só o teu, para testar).
+-- /pvpradar anel dots|edge|off | zoom <n> | reset: muda o anel da zona e o zoom do radar (só o teu, para testar).
 RegisterCommand('pvpradar', function(_, args)
     local action = args[1]
-    if action == 'tint' then
-        radarOpts.tint = not radarOpts.tint
-        if not radarOpts.tint then clearOutsideTint() else tintKey = nil end
-        print(('[pvp] radar: vermelho fora da zona %s'):format(radarOpts.tint and 'ligado' or 'desligado'))
+    if (action == 'anel' or action == 'ring') and (args[2] == 'dots' or args[2] == 'edge' or args[2] == 'off') then
+        radarOpts.ring = args[2]
+        clearZoneBlips()
+        print(('[pvp] radar: anel da zona = %s'):format(radarOpts.ring))
     elseif action == 'zoom' and tonumber(args[2]) then
         radarOpts.zoom = math.max(0, math.min(1400, math.floor(tonumber(args[2]))))
         SetRadarZoom(radarOpts.zoom)
         print(('[pvp] radar: zoom %d'):format(radarOpts.zoom))
     elseif action == 'reset' then
-        radarOpts.zoom, radarOpts.tint = Config.Storm.Minimap.Zoom or 0, Config.Storm.Minimap.OutsideTint == true
-        clearOutsideTint()
+        radarOpts.zoom, radarOpts.ring = Config.Storm.Minimap.Zoom or 0, Config.Storm.Minimap.Ring or 'dots'
+        clearZoneBlips()
         SetRadarZoom(radarOpts.zoom)
         print('[pvp] radar: valores da config')
     else
-        print('[pvp] uso: /pvpradar tint | zoom <0-1400> | reset')
+        print('[pvp] uso: /pvpradar anel dots|edge|off | zoom <0-1400> | reset')
     end
 end, false)
