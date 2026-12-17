@@ -525,3 +525,19 @@ export function loadMock() {
   emitNui('lobby:nameplates', [{ id: 1, x: 0.5, y: 0.3 }, { id: 12, x: 0.4, y: 0.33 }, { id: 15, x: 0.6, y: 0.33 }])
   setTimeout(() => emitNui('party:invited', { partyId: 99, from: { id: 4, pid: 18, name: 'Kaze' }, expiresIn: 60 }), 1200)
 }
+
+// Pré-visualização: K simula a minha morte e mostra o relatório de combate (no jogo vem do servidor).
+window.addEventListener('keydown', e => {
+  if (e.key !== 'k' || !mockGame) return
+  const r = { id: 'gold', name: 'Ouro', color: '#e6b84a', mmr: 1480, division: 3, divisionLabel: 'III', progress: 0.4 }
+  emitNui('game:spectate', { name: 'Kaze' })
+  emitNui('game:combat', {
+    killedBy: { name: 'Nyx', mmr: 1480, rank: r, weapon: 'specialcarbine' },
+    dealt: 187, taken: 100, kills: 1,
+    rows: [
+      { name: 'Nyx', dealt: 64, taken: 100, iKilled: false, killedMe: true, weapon: 'specialcarbine' },
+      { name: 'Vortex', dealt: 100, taken: 0, iKilled: true, killedMe: false, weapon: 'advancedrifle' },
+      { name: 'Duarte', dealt: 23, taken: 0, iKilled: false, killedMe: false, weapon: 'pistol50' },
+    ],
+  })
+})

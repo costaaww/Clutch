@@ -40,7 +40,7 @@ function withLoadout(game: GameState, l: SpectateLoadout): GameState {
     items: game.items.map(i => ({ ...i, count: l.items?.[i.id] ?? 0 })),
   }
 }
-import type { ChatMessage, Counts, GameResult, GameState, MatchDrop, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot, StormInfo } from './types'
+import type { CombatReport, ChatMessage, Counts, GameResult, GameState, MatchDrop, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot, StormInfo } from './types'
 
 // Separadores onde a cena 3D fica visível (os outros cobrem o ecrã com um painel).
 const SCENE_TABS: Tab[] = ['play', 'wardrobe']
@@ -74,7 +74,13 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const { toasts, push } = useToasts()
 
-  useNuiEvent<GameState>('game:state', data => setGame({ ...data, deadline: Date.now() + data.timeLeft * 1000 }))
+  useNuiEvent<GameState>('game:state', data => {
+    setGame({ ...data, deadline: Date.now() + data.timeLeft * 1000 })
+    if (data.phase === 'buy') setCombat(null) // nova ronda
+  })
+  // Relatório de combate: ao morrer fica até à ronda seguinte; no fim da ronda (vivo) mostra-se uns segundos.
+  const [combat, setCombat] = useState<(CombatReport & { until?: number }) | null>(null)
+  useNuiEvent<CombatReport>('game:combat', data => setCombat(data ? { ...data, until: data.roundEnd ? Date.now() + 7000 : undefined } : null))
   useNuiEvent<Omit<KillFeed, 'key'>>('game:kill', data => {
     const key = ++killKey.current
     setKills(list => [...list.slice(-4), { ...data, key }])
@@ -112,6 +118,7 @@ export default function App() {
     setSpecLoadout(null)
     setMates({})
     setStorm(null)
+    setCombat(null)
     setBuyOpen(false)
   })
   useNuiEvent<GameResult>('game:result', setResult)
@@ -236,7 +243,7 @@ export default function App() {
     return (
       <>
         {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
-          : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} storm={storm} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
+          : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} storm={storm} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
         <Toasts toasts={toasts} />
       </>
     )

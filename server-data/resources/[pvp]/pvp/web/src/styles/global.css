@@ -999,6 +999,39 @@ body.weapon-view .lobby.covered .vignette::after { background: radial-gradient(e
 /* Modo tempestade: o minimapa do GTA ocupa o canto superior direito (~213×172 px a 1920×1080); o relógio da zona fica
    por baixo dele e o killfeed desce. */
 .killfeed.below-map { top: 268px; }
+/* Relatório de combate (lado direito, por baixo do killfeed): teal = dano causado, vermelho = dano recebido. */
+.cr { position: absolute; right: 22px; width: 360px; display: flex; flex-direction: column; gap: 8px; text-shadow: none; animation: res-rise .35s var(--ease) both; }
+.cr { --dealt: #3fc4d8; --taken: var(--accent); }
+.cr-eyebrow { display: block; font-size: 10px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.cr-killer { padding: 10px 12px; background: rgba(9, 11, 15, .88); border: 1px solid var(--line); border-left: 3px solid var(--taken); }
+.cr-killer-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; height: 44px; }
+.cr-killer-row .avatar { border-radius: 4px; }
+.cr-killer-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cr-killer-name { font-size: 16px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr-killer-mmr { font-size: 12px; color: var(--muted); }
+.cr-weapon { height: 22px; width: 64px; object-fit: contain; opacity: .85; }
+.cr-weapon.big { height: 28px; width: 80px; }
+.cr-panel { padding: 10px 12px; background: rgba(9, 11, 15, .88); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.cr-totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.cr-totals div { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; background: rgba(255, 255, 255, .04); }
+.cr-totals b { font-size: 20px; font-weight: 900; line-height: 22px; }
+.cr-totals small { font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.cr-totals .dealt b { color: var(--dealt); }
+.cr-totals .taken b { color: var(--taken); }
+.cr-row { display: flex; align-items: center; gap: 8px; height: 48px; padding-top: 6px; border-top: 1px solid var(--line); }
+.cr-row .avatar { border-radius: 4px; flex: none; }
+.cr-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cr-row-head { display: flex; align-items: center; gap: 6px; height: 16px; }
+.cr-row-name { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr-tag { flex: none; padding: 0 5px; height: 15px; line-height: 15px; font-size: 9px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: #0b0d11; }
+.cr-tag.taken { background: var(--taken); }
+.cr-tag.dealt { background: var(--dealt); }
+.cr-bar { position: relative; display: flex; align-items: center; height: 9px; }
+.cr-bar i { display: block; height: 4px; min-width: 2px; border-radius: 2px; }
+.cr-bar b { margin-left: 6px; font-size: 11px; line-height: 9px; font-weight: 800; }
+.cr-bar.dealt i { background: var(--dealt); } .cr-bar.dealt b { color: var(--dealt); }
+.cr-bar.taken i { background: var(--taken); } .cr-bar.taken b { color: var(--taken); }
+.cr-empty { margin: 0; font-size: 12px; color: var(--muted); }
 .storm-timer {
   position: absolute; top: 204px; right: 38px; width: 213px; padding: 7px 10px 8px;
   background: rgba(10, 12, 16, .78); border-left: 2px solid #8c3cdc; pointer-events: none;

@@ -882,6 +882,11 @@ RegisterNetEvent('pvp:game:resolveSides', function(token, req)
     end)
 end)
 
+-- Relatório de combate (só o meu): ao morrer e no fim da ronda.
+RegisterNetEvent('pvp:game:combat', function(report)
+    PVP.SendUI('game:combat', report)
+end)
+
 RegisterNetEvent('pvp:game:kill', function(feed)
     local me = GetPlayerServerId(PlayerId())
     feed.mine = feed.killerId == me or feed.victimId == me -- destacado no feed

@@ -242,6 +242,16 @@ export interface KillFeed {
 }
 
 /** Peça recebida no fim da partida (sorteada no servidor). */
+/** Relatório de combate da ronda (só o meu). killedBy: quem me matou, ou a causa (tempestade/suicídio). */
+export interface CombatReport {
+  killedBy?: { name?: string; avatar?: string; mmr?: number; rank?: Rank; weapon?: string; cause?: 'storm' | 'suicide' }
+  dealt: number
+  taken: number
+  kills: number
+  rows: { name: string; avatar?: string; dealt: number; taken: number; iKilled: boolean; killedMe: boolean; weapon?: string }[]
+  roundEnd?: boolean
+}
+
 export interface MatchDrop { id: string; name: string; rarity: string; label: string; color: string; count: number }
 
 export interface GameResult {

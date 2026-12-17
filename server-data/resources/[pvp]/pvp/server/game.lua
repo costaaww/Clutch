@@ -206,6 +206,71 @@ local function push(game, only)
     end
 end
 
+-- ---------------------------------------------------------------- relatório de combate (por ronda)
+-- game.combat[atacante][vítima] = { dmg, kills, weapon }: só desta ronda. Cada jogador recebe só o seu relatório.
+
+local function combatHit(game, from, to, amount, weaponId, kill)
+    game.combat = game.combat or {}
+    local row = game.combat[from] or {}
+    game.combat[from] = row
+    local c = row[to] or { dmg = 0, kills = 0 }
+    row[to] = c
+    c.dmg = c.dmg + (amount or 0)
+    if kill then c.kills = c.kills + 1 end
+    if weaponId then c.weapon = weaponId end
+end
+
+--- Uma linha por adversário com quem `me` trocou dano ou abates nesta ronda (ordenadas pelo total trocado).
+function Game.CombatRows(combat, me)
+    local rows, byId = {}, {}
+    local function row(id)
+        if not byId[id] then
+            byId[id] = { id = id, dealt = 0, taken = 0, iKilled = false, killedMe = false }
+            rows[#rows + 1] = byId[id]
+        end
+        return byId[id]
+    end
+    for to, c in pairs(combat[me] or {}) do
+        if to ~= me then
+            local r = row(to)
+            r.dealt, r.iKilled, r.myWeapon = r.dealt + c.dmg, r.iKilled or c.kills > 0, c.weapon
+        end
+    end
+    for from, targets in pairs(combat) do
+        local c = from ~= me and targets[me]
+        if c then
+            local r = row(from)
+            r.taken, r.killedMe, r.theirWeapon = r.taken + c.dmg, r.killedMe or c.kills > 0, c.weapon
+        end
+    end
+    for _, r in ipairs(rows) do r.weapon = r.killedMe and r.theirWeapon or r.myWeapon or r.theirWeapon end
+    table.sort(rows, function(a, b)
+        if a.dealt + a.taken ~= b.dealt + b.taken then return a.dealt + a.taken > b.dealt + b.taken end
+        return a.id < b.id
+    end)
+    return rows
+end
+
+local function sendCombat(game, src, roundEnd)
+    local pl = game.players[src]
+    if not pl or pl.left then return end
+    local list, dealt, taken, kills = {}, 0, 0, 0
+    for _, r in ipairs(Game.CombatRows(game.combat or {}, src)) do
+        local other, p = game.players[r.id], PVP.Players[r.id]
+        dealt, taken = dealt + r.dealt, taken + r.taken
+        if r.iKilled then kills = kills + (game.combat[src][r.id].kills or 0) end
+        list[#list + 1] = {
+            name = other and other.name or '?', avatar = p and p.avatar,
+            dealt = math.floor(r.dealt), taken = math.floor(r.taken),
+            iKilled = r.iKilled, killedMe = r.killedMe, weapon = r.weapon,
+        }
+    end
+    TriggerClientEvent('pvp:game:combat', src, {
+        killedBy = pl.killedBy, dealt = math.floor(dealt), taken = math.floor(taken), kills = kills,
+        rows = list, roundEnd = roundEnd or nil,
+    })
+end
+
 -- ---------------------------------------------------------------- modo tempestade (Config.Storm, shared/storm.lua)
 -- O servidor escolhe as zonas de cada ronda, cria os carros de cada equipa e aplica o dano fora da zona.
 
@@ -464,6 +529,8 @@ end
 local function startRound(game)
     game.round = game.round + 1
     game.phase, game.roundWinner = 'buy', nil
+    game.combat = {}
+    for _, pl in pairs(game.players) do pl.killedBy = nil end
     game.deadline = GetGameTimer() + cfg.BuyTime * 1000
 
     if game.round == HALF + 1 then
@@ -539,6 +606,7 @@ local function endRound(game, winner)
     game.deadline = GetGameTimer() + cfg.RoundEndTime * 1000
     game.winner = Game.Winner(game.score, cfg.RoundsToWin)
     push(game)
+    for _, src in ipairs(active(game)) do sendCombat(game, src, true) end
 end
 
 local function checkElimination(game)
@@ -939,6 +1007,21 @@ RegisterNetEvent('pvp:game:died', function(killerId, weaponHash, headshot, assis
     end
     victim.lastHit = nil
 
+    -- Relatório de combate: quem (ou o quê) me matou.
+    if killer then
+        combatHit(game, killerId, src, 0, weapon.id, true)
+        local kp = PVP.Players[killerId]
+        local mmr = kp and kp.mmr or 0
+        victim.killedBy = { name = killer.name, avatar = kp and kp.avatar, mmr = mmr, rank = Ranks.FromMMR(mmr), weapon = weapon.id }
+    else
+        local cause = 'suicide'
+        if STORM and game.stormLiveAt then
+            local c = GetEntityCoords(GetPlayerPed(src))
+            if Storm.Outside(Storm.At(game.stormZones, SC.Phases, GetGameTimer() - game.stormLiveAt), c.x, c.y) then cause = 'storm' end
+        end
+        victim.killedBy = { cause = cause }
+    end
+
     if killer then
         killer.kills = killer.kills + 1
         addMoney(killer, E.Kill)
@@ -975,6 +1058,7 @@ RegisterNetEvent('pvp:game:died', function(killerId, weaponHash, headshot, assis
     for _, id in ipairs(active(game)) do TriggerClientEvent('pvp:game:kill', id, feed) end
 
     push(game)
+    sendCombat(game, src)
     checkElimination(game)
 end)
 
@@ -1092,6 +1176,7 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     if amount == 0 and not kill then return end
     tpl.lastHit = { by = sender, headshot = headshot, at = now } -- a kill usa este headshot, não o que o client diz
     pl.damage = (pl.damage or 0) + math.min(amount, 100) -- estatística do ecrã final (no máximo a vida de um jogador por tiro)
+    combatHit(game, sender, target, math.min(amount, 100), weapon.id)
     -- Tiro no corpo: fica guardado para a confirmação de cabeça que ainda pode chegar (promoção depois).
     pl.lastBodyHit = not headshot and { target = target, at = now, def = def, distance = distance, amount = amount, weapon = weapon } or nil
     TriggerClientEvent('pvp:game:damage', target, sender, weapon.hashKey, amount, kill, headshot)
@@ -1135,6 +1220,7 @@ RegisterNetEvent('pvp:game:headHint', function(target)
         if extra == 0 and not kill then return end
         tpl.lastHit = { by = sender, headshot = true, at = now }
         pl.damage = (pl.damage or 0) + math.min(extra, 100)
+        combatHit(game, sender, target, math.min(extra, 100), body.weapon.id)
         if at.Debug then print(('[pvp] antitank: %s → %s promovido a headshot depois do acerto (+%d%s)'):format(pl.name, tpl.name, extra, kill and ', morte' or '')) end
         TriggerClientEvent('pvp:game:damage', target, sender, body.weapon.hashKey, extra, kill, true)
     else

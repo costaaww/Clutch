@@ -1,7 +1,8 @@
 import { Avatar } from './Avatar'
 import { t } from '../i18n'
 import { formatClock, useNow } from '../hooks/useNow'
-import type { GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot, StormInfo } from '../types'
+import { CombatReport } from './CombatReport'
+import type { CombatReport as Report, GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot, StormInfo } from '../types'
 import { BuyMenu, ItemIcon, weaponImage } from './BuyMenu'
 import { keyOf, useBinds } from '../binds'
 import { useEffect, useState } from 'react'
@@ -26,6 +27,8 @@ interface Props {
   mates: Record<string, { hp: number; armour: number }>
   /** Tempestade: fase e fim da fase (Date.now()); null fora do modo tempestade. */
   storm: (StormInfo & { until: number }) | null
+  /** Relatório de combate da ronda (ao morrer ou no fim da ronda). */
+  combat: (Report & { until?: number }) | null
   run: (event: string, data?: object) => Promise<Result>
 }
 
@@ -116,7 +119,7 @@ function StormTimer({ storm, now }: { storm: StormInfo & { until: number }; now:
   )
 }
 
-export function GameHud({ game, kills, scoreboard, outside, spectating, mates, storm, buyOpen, slot, vitals, run }: Props) {
+export function GameHud({ game, kills, scoreboard, outside, spectating, mates, storm, combat, buyOpen, slot, vitals, run }: Props) {
   const now = useNow()
   const binds = useBinds()
   const left = game.deadline - now
@@ -184,6 +187,9 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, s
       </div>
 
       {storm && <StormTimer storm={storm} now={now} />}
+      {combat && (spectating || game.phase === 'end') && (!combat.until || now < combat.until) && (
+        <CombatReport report={combat} top={storm ? 430 : 200} />
+      )}
 
       <div className={`killfeed ${storm ? 'below-map' : ''}`}>
         {kills.map(k => {
