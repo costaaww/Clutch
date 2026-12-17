@@ -1,6 +1,6 @@
 import { t } from '../i18n'
 import { useEffect, useState } from 'react'
-import type { GameResult, Result } from '../types'
+import type { GameResult, MatchDrop, Result } from '../types'
 import { FlagIcon } from './Icons'
 import { ReportModal } from './ReportModal'
 import { otherSide, TeamTable } from './GameHud'
@@ -16,6 +16,45 @@ interface Props {
 }
 
 const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`
+const MAX_CARDS = 8
+
+/** Peças ganhas nesta partida, uma carta por peça (a mesma peça duas vezes = uma carta com ×2). */
+function Rewards({ drops }: { drops: MatchDrop[] }) {
+  const groups: { drop: MatchDrop; n: number }[] = []
+  for (const d of drops) {
+    const g = groups.find(x => x.drop.id === d.id)
+    if (g) g.n++
+    else groups.push({ drop: d, n: 1 })
+  }
+  const shown = groups.length > MAX_CARDS ? groups.slice(0, MAX_CARDS - 1) : groups
+  const rest = groups.slice(shown.length).reduce((n, g) => n + g.n, 0)
+  return (
+    <section className="res-rewards">
+      <h4>{t(drops.length === 1 ? '{0} peça adicionada ao guarda-roupa' : '{0} peças adicionadas ao guarda-roupa', drops.length)}</h4>
+      <div className="res-reward-row">
+        {shown.map(({ drop: d, n }, i) => {
+          const [, sex, key, num] = d.id.split(':')
+          return (
+            <div key={d.id} className="res-reward" style={{ '--r': d.color, animationDelay: `${0.35 + i * 0.07}s` } as React.CSSProperties} title={`${d.name} · ${t(d.label)}`}>
+              <div className="res-reward-art">
+                <img src={`../../clothes/${sex}_${key}_${num}.webp`} alt="" decoding="async" draggable={false} onError={e => { e.currentTarget.style.visibility = 'hidden' }} />
+                {n > 1 && <span className="res-reward-count mono">×{n}</span>}
+              </div>
+              <b className="res-reward-name">{d.name}</b>
+              <small className="res-reward-rarity">{t(d.label)}</small>
+            </div>
+          )
+        })}
+        {rest > 0 && (
+          <div className="res-reward more" style={{ animationDelay: `${0.35 + shown.length * 0.07}s` }}>
+            <b className="mono">+{rest}</b>
+            <small>{t('no Inventário')}</small>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
 
 export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
   const [reporting, setReporting] = useState(false)
@@ -27,7 +66,6 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
   const s = result.stats
   const hsPct = s && s.kills > 0 ? Math.round((s.headshots / s.kills) * 100) : 0
   const kd = s ? (s.deaths > 0 ? s.kills / s.deaths : s.kills).toFixed(2) : '0.00'
-  const drops = result.drops?.reduce((n, d) => n + d.count, 0) ?? 0
   const rank = result.rank
 
   useEffect(() => {
@@ -75,12 +113,6 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
               </div>
             )}
             {s?.mvp && <div className="res-mvp">{t('MVP da partida')}</div>}
-            {drops > 0 && (
-              <div className="res-drops">
-                <b>{drops}</b>
-                <span>{t(drops === 1 ? '{0} peça adicionada ao guarda-roupa' : '{0} peças adicionadas ao guarda-roupa', drops)}</span>
-              </div>
-            )}
           </section>
 
           <section className="res-card res-summary">
@@ -104,6 +136,8 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
           </section>
         </div>
       )}
+
+      {!details && result.drops && result.drops.length > 0 && <Rewards drops={result.drops} />}
 
       {rank && result.mmrAfter !== undefined && (
         <div className="res-rank">

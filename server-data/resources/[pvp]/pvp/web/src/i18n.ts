@@ -187,6 +187,7 @@ const en: Record<string, string> = {
   'Sorteio: {0} banem primeiro': 'Draw: {0} ban first',
   'Mapa escolhido': 'Map chosen',
   'Partida encontrada': 'Match found',
+  'no Inventário': 'in Inventory',
   'Aceite': 'Accepted',
   'À espera dos outros jogadores…': 'Waiting for the other players…',
   'A tua equipa bane um mapa': 'Your team bans a map',

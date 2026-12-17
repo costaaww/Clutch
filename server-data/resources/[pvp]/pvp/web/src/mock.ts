@@ -381,7 +381,8 @@ function startMockGame() {
       mmrBefore: 1340, mmrAfter: 1372, rank: { ...rank('gold', 'Ouro', '#e6b84a', 1372, 2, 0.55), toNext: 95 },
       mmrLines: [{ label: 'Vitória', value: 25 }, { label: 'Abates ({0})', arg: 7, value: 7 }, { label: 'MVP da partida', value: 3 }, { label: 'Limite do bónus ({0})', arg: 8, value: -2 }],
       stats: { kills: 7, deaths: 3, assists: 2, headshots: 4, damage: 912, mvp: true }, xp: 250,
-      drops: [{ id: 'x', name: 'x', rarity: 'rare', label: 'Gorro', color: '#4b69ff', count: 1 }],
+      // Pré-visualização: window.__mockDrops = n (por omissão 3) escolhe quantas peças saem.
+      drops: mockDrops((window as unknown as { __mockDrops?: number }).__mockDrops ?? 3),
       teams: { attackers: mockGame.teams.attackers.map((p, i) => ({ ...p, mvp: i === 0 })), defenders: mockGame.teams.defenders },
     })
   }, 28000)
@@ -407,6 +408,15 @@ window.addEventListener('keydown', e => {
 
 let mockMatch: Match
 let mockAccept: Match | null = null
+const MOCK_RARITY = [['Common', 'Comum', '#b9bec7'], ['Uncommon', 'Incomum', '#58d878'], ['Rare', 'Rara', '#5b9dff'], ['Epic', 'Épica', '#bd7bff'], ['Legendary', 'Lendária', '#ffb938']]
+const MOCK_PIECES: [string, string][] = [['torso_1:12', 'Casaco 12'], ['helmet_1:10', 'Chapéu 10'], ['pants_1:20', 'Calças 20'], ['shoes_1:8', 'Sapatos 8'], ['mask_1:30', 'Máscara 30'], ['tshirt_1:15', 'T-shirt 15'], ['chain_1:5', 'Fio 5'], ['glasses_1:3', 'Óculos 3'], ['torso_1:40', 'Casaco 40'], ['helmet_1:25', 'Chapéu 25']]
+function mockDrops(n: number) {
+  return Array.from({ length: n }, (_, i) => {
+    const [key, name] = MOCK_PIECES[i === 1 && n === 3 ? 0 : i % MOCK_PIECES.length] // com 3, a primeira repete (×2)
+    const [rarity, label, color] = MOCK_RARITY[i % MOCK_RARITY.length]
+    return { id: `cloth:m:${key}`, name, rarity, label, color, count: 1 }
+  })
+}
 let mockAcceptEnd = 0
 /** Envia o estado da aceitação; com todos a aceitar passa ao sorteio e depois ao veto. */
 function mockAcceptPush() {

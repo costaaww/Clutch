@@ -315,7 +315,7 @@ export default function App() {
       {coinsOpen && <CoinsModal packages={Array.isArray(lobby.coinPackages) ? lobby.coinPackages : []} onClose={() => setCoinsOpen(false)} />}
       {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} run={run} />}
       {friendsOpen && <FriendsPanel run={run} onClose={() => setFriendsOpen(false)} />}
-      {result && <ResultScreen result={result} selfId={lobby.selfId} reasons={Array.isArray(lobby.reportReasons) ? lobby.reportReasons : []} run={run} onClose={() => { if (result.drops?.length) setDrops(result.drops); setResult(null) }} />}
+      {result && <ResultScreen result={result} selfId={lobby.selfId} reasons={Array.isArray(lobby.reportReasons) ? lobby.reportReasons : []} run={run} onClose={() => setResult(null)} />}
       {!result && drops && <DropScreen drops={drops} onClose={() => setDrops(null)} />}
       {match && (match.phase === 'accept'
         ? <MatchFound match={match} modes={lobby.modes} run={run} />
