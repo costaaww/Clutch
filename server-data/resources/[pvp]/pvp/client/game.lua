@@ -11,6 +11,55 @@ local storm           -- tempestade desta ronda: { zones, liveAt = GetGameTimer(
 local SC = Config.Storm
 
 --- Zona da tempestade agora (ou nil fora do modo tempestade). Na compra é a zona inicial, já com a seguinte marcada.
+--- Parede da tempestade em quadriculado: linhas verticais a cada Cell metros ao longo do círculo e anéis horizontais
+--- a cada Cell metros de altura. Só o arco perto da câmara; as linhas desvanecem com a distância.
+local function drawStormWall(s, groundZ)
+    local w = SC.Wall
+    local cell, range, height = w.Cell or 10.0, w.Range or 180.0, w.Height or 150.0
+    local cam = GetFinalRenderedCamCoord()
+    local dx, dy = cam.x - s.x, cam.y - s.y
+    local camDist = math.sqrt(dx * dx + dy * dy)
+    if math.abs(camDist - s.r) > range then return end
+
+    local base = groundZ - 30.0
+    local top = groundZ + height
+    local cr, cg, cb = w.Color[1], w.Color[2], w.Color[3]
+    local steps = math.max(12, math.ceil(2 * math.pi * s.r / cell))
+    local step = 2 * math.pi / steps
+    local levels = math.floor((top - base) / cell)
+
+    -- Pontos do círculo perto da câmara (com o desvanecimento de cada um).
+    local pts = {}
+    for i = 0, steps - 1 do
+        local a = i * step
+        local px, py = s.x + math.cos(a) * s.r, s.y + math.sin(a) * s.r
+        local ex, ey = px - cam.x, py - cam.y
+        local d = math.sqrt(ex * ex + ey * ey)
+        if d < range then pts[i] = { px, py, math.floor(w.Alpha * (1.0 - d / range)) } end
+    end
+
+    for i, p in pairs(pts) do
+        if p[3] > 0 then
+            DrawLine(p[1], p[2], base, p[1], p[2], top, cr, cg, cb, p[3])
+            local q = pts[(i + 1) % steps]
+            if q then
+                local alpha = math.min(p[3], q[3])
+                for l = 0, levels do
+                    local z = base + l * cell
+                    DrawLine(p[1], p[2], z, q[1], q[2], z, cr, cg, cb, alpha)
+                end
+                if (w.Fill or 0) > 0 then
+                    local fa = math.floor(w.Fill * alpha / w.Alpha)
+                    DrawPoly(p[1], p[2], base, q[1], q[2], base, q[1], q[2], top, cr, cg, cb, fa)
+                    DrawPoly(p[1], p[2], base, q[1], q[2], top, p[1], p[2], top, cr, cg, cb, fa)
+                    DrawPoly(q[1], q[2], top, q[1], q[2], base, p[1], p[2], base, cr, cg, cb, fa) -- verso (visto de fora)
+                    DrawPoly(p[1], p[2], top, q[1], q[2], top, p[1], p[2], base, cr, cg, cb, fa)
+                end
+            end
+        end
+    end
+end
+
 function Game.StormNow()
     if not storm then return nil end
     if not storm.liveAt then
@@ -577,12 +626,7 @@ local function gameLoop()
 
         local sNow = Game.StormNow()
         if sNow then
-            -- Parede da tempestade: cilindro alto (mapas grandes têm desníveis), visto de dentro e de fora.
-            if sNow.r > 0.5 then
-                local w = SC.Wall
-                DrawMarker(1, sNow.x, sNow.y, zone.center.z - 150.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, sNow.r * 2.0, sNow.r * 2.0,
-                    450.0, w[1], w[2], w[3], w[4], false, false, 2, false, nil, nil, false)
-            end
+            if sNow.r > 0.5 then drawStormWall(sNow, zone.center.z) end
         elseif zone then
             local c, r = zone.center, zone.radius
             DrawMarker(1, c.x, c.y, c.z - 40.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r * 2.0, r * 2.0, 120.0,
