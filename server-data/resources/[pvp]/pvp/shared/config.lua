@@ -78,27 +78,28 @@ Config.Economy = {
 --   'arena' = modo antigo: mapas pequenos e zona fixa (Config.Game.ZoneDamage), ronda com tempo (RoundTime).
 Config.Storm = {
     -- Raio inicial da zona (metros) por modo; um mapa pode ter o seu (Maps: storm = { radius = ... }).
-    Radius = { ['1v1'] = 500.0, ['2v2'] = 600.0, ['5v5'] = 750.0, default = 600.0 },
+    -- 1v1 até 150 m de ponta a ponta, 5v5 até 500 m (Storm.MaxRadius no auto-teste).
+    Radius = { ['1v1'] = 75.0, ['2v2'] = 140.0, ['5v5'] = 250.0, default = 140.0 },
     SpawnDistance = 0.85, -- cada equipa nasce a 85% do raio inicial, em lados opostos
     -- Fases (segundos): a zona fica parada 'wait' s (o minimapa já mostra a próxima) e depois fecha durante 'shrink' s
     -- até ao tamanho 'size' (fração do raio inicial). damage = vida por segundo fora da zona nessa fase (ignora o colete).
     -- A última fase fecha a zona por completo, por isso a ronda acaba sempre (~4 min com estes valores; a maioria
-    -- acaba antes por eliminação). Com 750 m a zona fecha a ~5-9 m/s: de carro vai-se bem, a pé é preciso antecipar.
+    -- acaba antes por eliminação). Fecha devagar: no 5v5 (250 m) a parede anda menos de 2 m/s.
     Phases = {
-        { wait = 35, shrink = 30, size = 0.65, damage = 1 },
-        { wait = 25, shrink = 25, size = 0.42, damage = 3 },
-        { wait = 20, shrink = 20, size = 0.25, damage = 6 },
-        { wait = 15, shrink = 20, size = 0.13, damage = 10 },
-        { wait = 15, shrink = 15, size = 0.05, damage = 15 },
+        { wait = 20, shrink = 40, size = 0.72, damage = 1 },
+        { wait = 15, shrink = 35, size = 0.50, damage = 3 },
+        { wait = 15, shrink = 30, size = 0.32, damage = 6 },
+        { wait = 10, shrink = 25, size = 0.18, damage = 10 },
+        { wait = 10, shrink = 20, size = 0.07, damage = 15 },
         { wait = 10, shrink = 15, size = 0.0,  damage = 25 },
     },
     -- Carros de cada equipa, à frente do spawn e virados para o centro. PerPlayers = 1 → 1 carro por jogador
     -- (2 → 1 carro por cada 2). Qualquer jogador os pode usar ou destruir; são apagados no fim da ronda.
-    Cars = { Model = 'sultan', PerPlayers = 1, Spacing = 6.0, SearchRadius = 120.0 },
+    Cars = { Model = 'sultan', PerPlayers = 1, Spacing = 6.0, SearchRadius = 40.0 },
     -- Parede da tempestade em quadriculado: linhas finas (cor r, g, b e opacidade 0-255) a formar quadrados de Cell metros,
     -- com Height metros de altura. Só se desenha o arco a menos de Range metros da câmara (para não pesar).
     -- Fill = opacidade (0-255) de um véu muito leve por trás das linhas; 0 desliga.
-    Wall = { Color = { 205, 228, 255 }, Alpha = 90, Cell = 10.0, Height = 150.0, Range = 260.0, Fill = 12 },
+    Wall = { Color = { 64, 48, 150 }, Alpha = 190, Cell = 10.0, Height = 150.0, Range = 260.0, Fill = 55 },
     -- Minimapa (só nas partidas em modo tempestade): o radar normal do GTA, no sítio dele (canto inferior esquerdo).
     -- Para testar em jogo: /pvpradar tint | zoom <n> | reset (só muda o teu radar).
     Minimap = {

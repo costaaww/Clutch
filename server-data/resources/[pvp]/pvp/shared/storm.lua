@@ -153,8 +153,8 @@ do
             local c = Storm.Center(map)
             for _, mode in ipairs({ '1v1', '2v2', '5v5' }) do
                 local r = Storm.StartRadius(map, mode)
-                assert(type(map.storm.radius) == 'table' and map.storm.radius[mode], ('Storm: %s sem raio para %s'):format(map.id, mode))
-                assert(r >= 500 and r <= 750, ('Storm: %s, raio de %s fora de 500-750 m'):format(map.id, mode))
+                local maxR = ({ ['1v1'] = 75, ['2v2'] = 150, ['5v5'] = 250 })[mode]
+                assert(r >= 50 and r <= maxR, ('Storm: %s, raio de %s fora de 50-%d m'):format(map.id, mode, maxR))
                 assert(avoidDepth(map.storm.avoid, c.x, c.y) <= 0, ('Storm: centro de %s numa área a evitar'):format(map.id))
                 for _, p in pairs(Storm.SidePoints(map, r)) do
                     local dx, dy = p.x - c.x, p.y - c.y
