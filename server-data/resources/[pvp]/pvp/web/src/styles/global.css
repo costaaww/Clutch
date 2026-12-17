@@ -619,6 +619,48 @@ button.coins:hover { border-color: var(--accent); }
 .result-rank .down { color: var(--accent); }
 .result-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; width: min(900px, 92vw); margin: 8px 0; }
 
+/* Ecrã final: relatório (pontos | MMR e drops | resumo) e rank por baixo. */
+.result { gap: 18px; }
+.res-head { display: flex; flex-direction: column; align-items: center; gap: 4px; animation: draw-reveal .5s var(--ease); }
+.res-head h1 { font-size: 76px; line-height: 1; font-style: italic; }
+.res-score { display: flex; gap: 12px; align-items: baseline; font-size: 34px; font-weight: 900; color: var(--muted); }
+.res-score .mine { color: var(--text); }
+.res-grid { display: grid; grid-template-columns: 300px 320px 380px; gap: 16px; align-items: stretch; }
+.res-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; background: rgba(16, 20, 27, .82);
+  border: 1px solid var(--line); animation: res-rise .45s var(--ease) both;
+}
+.res-card:nth-child(2) { animation-delay: .08s; }
+.res-card:nth-child(3) { animation-delay: .16s; }
+.res-card h4 { margin: 0 0 4px; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.res-line { display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0; border-bottom: 1px solid var(--line); animation: res-rise .35s var(--ease) both; }
+.res-line.total { border-bottom: 0; margin-top: auto; font-weight: 800; }
+.res-line .up, .res-delta.up { color: var(--ok); }
+.res-line .down, .res-delta.down { color: var(--accent); }
+.res-center { align-items: center; justify-content: center; text-align: center; }
+.res-delta { display: flex; align-items: baseline; gap: 6px; animation: res-pop .6s .3s var(--ease) both; }
+.res-delta b { font-size: 84px; font-weight: 900; line-height: 1; }
+.res-delta small { font-size: 16px; font-weight: 800; letter-spacing: .14em; }
+.res-mvp { padding: 4px 12px; border: 1px solid var(--warn); color: var(--warn); font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.res-drops { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.res-drops b { display: grid; place-items: center; width: 30px; height: 30px; background: var(--accent); color: #fff; font-size: 15px; }
+.res-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.res-tiles div { display: flex; flex-direction: column; gap: 2px; padding: 10px; background: rgba(255, 255, 255, .04); }
+.res-tiles b { font-size: 24px; font-weight: 900; }
+.res-tiles small { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.res-xp { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding: 10px 12px; background: rgba(255, 255, 255, .04); border-left: 2px solid var(--warn); font-size: 13px; }
+.res-xp b { color: var(--warn); font-weight: 900; }
+.res-rank { display: flex; align-items: center; gap: 14px; width: 520px; padding: 12px 16px; background: rgba(16, 20, 27, .82); border: 1px solid var(--line); animation: res-rise .45s .24s var(--ease) both; }
+.res-rank-info { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.res-rank-name { font-weight: 900; font-size: 16px; letter-spacing: .04em; }
+.res-bar { height: 6px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.res-bar i { display: block; height: 100%; animation: res-fill 1s .5s var(--ease) both; transform-origin: left; }
+.res-rank small { color: var(--muted); font-size: 12px; }
+.result-actions kbd { margin-left: 6px; padding: 1px 5px; border: 1px solid currentColor; font-size: 10px; opacity: .7; }
+@keyframes res-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes res-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+@keyframes res-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
 /* ---------- Definições ---------- */
 .settings { display: flex; flex-direction: column; gap: 14px; height: 100%; overflow-y: auto; }
 .option { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 10px 0; border-top: 1px solid var(--line); }

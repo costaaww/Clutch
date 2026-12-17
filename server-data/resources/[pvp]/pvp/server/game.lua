@@ -556,6 +556,30 @@ function Game.MmrDelta(won, abandoned)
     return won and Ranks.WinPoints or -Ranks.LossPoints
 end
 
+--- Pontos aplicados no fim da partida, linha a linha (para o ecrã final) e o total.
+--- { { label, value, arg? } }: label é texto da NUI (traduzido lá); arg entra no {0}.
+function Game.MmrBreakdown(won, abandoned, kills, mvp)
+    local lines = { { label = abandoned and 'Abandono' or won and 'Vitória' or 'Derrota', value = Game.MmrDelta(won, abandoned) } }
+    local total = lines[1].value
+    if not abandoned then
+        local perf, bonus = Ranks.Performance, 0
+        if kills > 0 then
+            lines[#lines + 1] = { label = 'Abates ({0})', arg = kills, value = kills * perf.PerKill }
+            bonus = bonus + kills * perf.PerKill
+        end
+        if mvp then
+            lines[#lines + 1] = { label = 'MVP da partida', value = perf.Mvp }
+            bonus = bonus + perf.Mvp
+        end
+        if bonus > perf.Max then
+            lines[#lines + 1] = { label = 'Limite do bónus ({0})', arg = perf.Max, value = perf.Max - bonus }
+            bonus = perf.Max
+        end
+        total = total + bonus
+    end
+    return lines, total
+end
+
 --- Admin deixa de assistir: volta ao seu bucket do lobby e fica disponível.
 local function releaseSpectator(src, game)
     spectating[src] = nil
@@ -645,10 +669,14 @@ local function finishGame(game)
     for src, pl in pairs(game.players) do
         playerGame[src] = nil
         pl.won = pl.side == winner and not pl.left
-        pl.mmrAfter = math.max(0, pl.mmrBefore + Game.MmrDelta(pl.won, pl.left))
         if not pl.left and (not mvp or pl.kills > mvp.kills or (pl.kills == mvp.kills and pl.deaths < mvp.deaths)) then mvp = pl end
     end
     if mvp then mvp.mvp = true end
+    for _, pl in pairs(game.players) do
+        local total
+        pl.mmrLines, total = Game.MmrBreakdown(pl.won, pl.left, pl.kills, pl.mvp)
+        pl.mmrAfter = math.max(0, pl.mmrBefore + total)
+    end
 
     DB.SaveMatch(game.dbId, match, game.score, winner, game.players)
     Ranking.Invalidate()
@@ -716,6 +744,10 @@ local function finishGame(game)
             mmrBefore = pl.mmrBefore,
             mmrAfter = pl.mmrAfter,
             rank = Ranks.FromMMR(pl.mmrAfter),
+            mmrLines = pl.mmrLines,
+            stats = { kills = pl.kills, deaths = pl.deaths, assists = pl.assists, headshots = pl.headshots,
+                damage = math.floor(pl.damage or 0), mvp = pl.mvp or false },
+            xp = Config.BattlePass.MatchXp + (pl.won and Config.BattlePass.WinXp or 0),
             teams = teams,
         })
     end
@@ -1059,6 +1091,7 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     end
     if amount == 0 and not kill then return end
     tpl.lastHit = { by = sender, headshot = headshot, at = now } -- a kill usa este headshot, não o que o client diz
+    pl.damage = (pl.damage or 0) + math.min(amount, 100) -- estatística do ecrã final (no máximo a vida de um jogador por tiro)
     -- Tiro no corpo: fica guardado para a confirmação de cabeça que ainda pode chegar (promoção depois).
     pl.lastBodyHit = not headshot and { target = target, at = now, def = def, distance = distance, amount = amount, weapon = weapon } or nil
     TriggerClientEvent('pvp:game:damage', target, sender, weapon.hashKey, amount, kill, headshot)
@@ -1101,6 +1134,7 @@ RegisterNetEvent('pvp:game:headHint', function(target)
         local extra = math.max(0, amount - body.amount)
         if extra == 0 and not kill then return end
         tpl.lastHit = { by = sender, headshot = true, at = now }
+        pl.damage = (pl.damage or 0) + math.min(extra, 100)
         if at.Debug then print(('[pvp] antitank: %s → %s promovido a headshot depois do acerto (+%d%s)'):format(pl.name, tpl.name, extra, kill and ', morte' or '')) end
         TriggerClientEvent('pvp:game:damage', target, sender, body.weapon.hashKey, extra, kill, true)
     else
@@ -1260,6 +1294,15 @@ end)
 
 assert(Game.MmrDelta(true, false) == Ranks.WinPoints and Game.MmrDelta(false, false) == -Ranks.LossPoints)
 assert(Game.MmrDelta(false, true) == -(Ranks.LossPoints + Ranks.AbandonPenalty))
+do
+    local P = Ranks.Performance
+    local _, t1 = Game.MmrBreakdown(true, false, 0, false)
+    local _, t2 = Game.MmrBreakdown(false, false, 2, false)
+    local l3, t3 = Game.MmrBreakdown(true, false, 50, true)
+    local _, t4 = Game.MmrBreakdown(false, true, 9, true)
+    assert(t1 == Ranks.WinPoints and t2 == -Ranks.LossPoints + math.min(P.Max, 2 * P.PerKill))
+    assert(t3 == Ranks.WinPoints + P.Max and l3[#l3].value < 0 and t4 == -(Ranks.LossPoints + Ranks.AbandonPenalty))
+end
 assert(Game.LossReward(1) == E.Loss[1] and Game.LossReward(3) == E.Loss[3] and Game.LossReward(7) == E.Loss[#E.Loss])
 do -- compras: dinheiro, troca com reembolso na mesma ronda, venda pela pistola grátis
     local pl = {}

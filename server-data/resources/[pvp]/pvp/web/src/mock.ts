@@ -366,7 +366,10 @@ function startMockGame() {
     emitNui('lobby:open', data)
     emitNui('game:result', {
       won: true, winner: 'attackers', myTeam: 'attackers', score: { attackers: 10, defenders: 7 }, map: 'Pedreira', mode: '5v5',
-      mmrBefore: 1340, mmrAfter: 1365, rank: rank('gold', 'Ouro', '#e6b84a', 1365, 2, 0.5),
+      mmrBefore: 1340, mmrAfter: 1372, rank: { ...rank('gold', 'Ouro', '#e6b84a', 1372, 2, 0.55), toNext: 95 },
+      mmrLines: [{ label: 'Vitória', value: 25 }, { label: 'Abates ({0})', arg: 7, value: 7 }, { label: 'MVP da partida', value: 3 }, { label: 'Limite do bónus ({0})', arg: 8, value: -2 }],
+      stats: { kills: 7, deaths: 3, assists: 2, headshots: 4, damage: 912, mvp: true }, xp: 250,
+      drops: [{ id: 'x', name: 'x', rarity: 'rare', label: 'Gorro', color: '#4b69ff', count: 1 }],
       teams: { attackers: mockGame.teams.attackers.map((p, i) => ({ ...p, mvp: i === 0 })), defenders: mockGame.teams.defenders },
     })
   }, 28000)

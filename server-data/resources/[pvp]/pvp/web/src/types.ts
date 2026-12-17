@@ -251,6 +251,11 @@ export interface GameResult {
   rank?: Rank
   teams: Record<Side, GamePlayer[]>
   drops?: MatchDrop[]
+  /** Linhas do MMR aplicado (label é texto da NUI, arg entra no {0}). */
+  mmrLines?: { label: string; value: number; arg?: number }[]
+  stats?: { kills: number; deaths: number; assists: number; headshots: number; damage: number; mvp: boolean }
+  /** XP do passe ganho nesta partida. */
+  xp?: number
 }
 
 export interface LeaderboardEntry {

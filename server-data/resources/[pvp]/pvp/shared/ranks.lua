@@ -5,6 +5,8 @@ Ranks = {
     WinPoints = 25,
     LossPoints = 20,
     AbandonPenalty = 50,
+    -- Bónus de desempenho no fim da partida (só quem a acabou): pontos por abate e pelo MVP, com um limite total.
+    Performance = { PerKill = 1, Mvp = 3, Max = 8 },
 
     -- Ordenados do mais baixo para o mais alto. max = nil no último rank.
     List = {
