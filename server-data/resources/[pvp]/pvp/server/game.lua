@@ -309,6 +309,26 @@ local function spawnRoundVehicles(game, cars)
     end
 end
 
+--- Carros fixos da defesa (map.storm.defense = 'fixed'): trancados, congelados e indestrutíveis (statebag
+--- pvp:fixedVehicle, como os veículos fixos do mapa), só durante a ronda. Servem de cobertura.
+local function spawnRoundFixedVehicles(game, cars)
+    game.roundVehicles = game.roundVehicles or {}
+    for _, c in ipairs(cars or {}) do
+        local model = tonumber(c.model) or joaat(c.model or SC.Cars.Model)
+        local veh = CreateVehicleServerSetter(model, 'automobile', c.x, c.y, c.z, c.w)
+        if veh and veh ~= 0 then
+            game.roundVehicles[#game.roundVehicles + 1] = veh
+            SetEntityRoutingBucket(veh, game.bucket)
+            SetEntityOrphanMode(veh, 2)
+            FreezeEntityPosition(veh, true)
+            SetVehicleDoorsLocked(veh, 2)
+            Entity(veh).state:set('pvp:fixedVehicle', true, true)
+        else
+            print(('[pvp] tempestade: não consegui criar o carro fixo %s'):format(tostring(c.model)))
+        end
+    end
+end
+
 --- Lado sem posições corrigidas: spawn no ponto aproximado e carros lado a lado 8 m à frente (virados para o centro).
 local function fallbackSide(point, count)
     local h = math.rad(point.w)
@@ -418,6 +438,18 @@ local function applyStormData()
             if d.spawns and toVec(d.spawns.a) and toVec(d.spawns.b) then
                 s.spawns = { a = toVec(d.spawns.a), b = toVec(d.spawns.b) }
             end
+            if d.defense == 'none' or d.defense == 'fixed' or d.defense == 'cars' then s.defense = d.defense end
+            if d.fixed then
+                s.fixed = {}
+                for _, key in ipairs({ 'a', 'b' }) do
+                    local list = {}
+                    for _, c in ipairs(d.fixed[key] or {}) do
+                        local v = toVec(c)
+                        if v then list[#list + 1] = { x = v.x, y = v.y, z = v.z, w = v.w or 0.0, model = c.model } end
+                    end
+                    s.fixed[key] = list
+                end
+            end
             if d.cars then
                 s.cars = {}
                 for _, key in ipairs({ 'a', 'b' }) do
@@ -442,6 +474,9 @@ end
 --   lado <mapa> a|b          spawn da equipa a/b (posição e direção atuais)
 --   carro <mapa> a|b         acrescenta um carro do lado a/b (no carro: a posição dele; a pé: a tua)
 --   limpar <mapa> [a|b]      apaga os carros gravados (dos dois lados ou de um)
+--   defesa <mapa> carros|sem|fixos   carros da equipa que defende: normais, nenhuns, ou só os fixos gravados
+--   fixo <mapa> a|b          acrescenta um carro fixo da defesa do lado a/b (no carro: esse modelo e posição)
+--   limparfixos <mapa> [a|b] apaga os carros fixos gravados
 --   ver <mapa>               mostra o que está gravado
 RegisterCommand('pvpstorm', function(src, args)
     local function reply(text)
@@ -449,7 +484,7 @@ RegisterCommand('pvpstorm', function(src, args)
     end
     if src == 0 or not Admin.Is(src) then return reply(T.NoPermission) end
     local action, id, arg = args[1], args[2], args[3]
-    if not action or not id then return reply('Uso: /pvpstorm centro|lado|carro|limpar|ver <mapa> [a|b|raio]') end
+    if not action or not id then return reply('Uso: /pvpstorm centro|lado|carro|limpar|defesa|fixo|limparfixos|ver <mapa> [a|b|raio|carros|sem|fixos]') end
     if not Maps.ById[id] then return reply('Mapa desconhecido: ' .. tostring(id)) end
     local d = stormData[id] or {}
     stormData[id] = d
@@ -481,13 +516,32 @@ RegisterCommand('pvpstorm', function(src, args)
         Maps.ById[id].storm = Maps.ById[id].storm or {}
         if not d.cars then Maps.ById[id].storm.cars = nil end
         reply(('Carros de %s apagados.'):format(id))
+    elseif action == 'defesa' and (arg == 'carros' or arg == 'sem' or arg == 'fixos') then
+        d.defense = ({ carros = 'cars', sem = 'none', fixos = 'fixed' })[arg]
+        Maps.ById[id].storm = Maps.ById[id].storm or {}
+        Maps.ById[id].storm.defense = d.defense
+        reply(('Defesa de %s: %s.'):format(id, arg))
+    elseif action == 'fixo' and side then
+        d.fixed = d.fixed or { a = {}, b = {} }
+        d.fixed[arg] = d.fixed[arg] or {}
+        local car = { x = here.x, y = here.y, z = here.z, w = here.w }
+        car.model = ent ~= ped and GetEntityModel(ent) or SC.Cars.Model
+        table.insert(d.fixed[arg], car)
+        reply(('Carro fixo %d da defesa (lado %s) de %s gravado.'):format(#d.fixed[arg], arg, id))
+    elseif action == 'limparfixos' then
+        if d.fixed then
+            if side then d.fixed[arg] = {} else d.fixed = nil end
+        end
+        Maps.ById[id].storm = Maps.ById[id].storm or {}
+        if not d.fixed then Maps.ById[id].storm.fixed = nil end
+        reply(('Carros fixos de %s apagados.'):format(id))
     elseif action == 'ver' then
         local function n(list) return list and #list or 0 end
-        return reply(('%s: centro %s, raio %s, spawns a=%s b=%s, carros a=%d b=%d'):format(id, d.center and 'sim' or 'não',
+        return reply(('%s: centro %s, raio %s, spawns a=%s b=%s, carros a=%d b=%d, defesa %s, fixos a=%d b=%d'):format(id, d.center and 'sim' or 'não',
             tostring(d.radius or '-'), d.spawns and d.spawns.a and 'sim' or 'não', d.spawns and d.spawns.b and 'sim' or 'não',
-            n(d.cars and d.cars.a), n(d.cars and d.cars.b)))
+            n(d.cars and d.cars.a), n(d.cars and d.cars.b), d.defense or 'cars', n(d.fixed and d.fixed.a), n(d.fixed and d.fixed.b)))
     else
-        return reply('Uso: /pvpstorm centro|lado|carro|limpar|ver <mapa> [a|b|raio]')
+        return reply('Uso: /pvpstorm centro|lado|carro|limpar|defesa|fixo|limparfixos|ver <mapa> [a|b|raio|carros|sem|fixos]')
     end
 
     if not SaveResourceFile(GetCurrentResourceName(), STORM_FILE, json.encode(stormData, { indent = true }), -1) then
@@ -551,8 +605,16 @@ local function startRound(game)
         removeRoundVehicles(game)
         game.stormZones = Storm.BuildZones(Storm.Center(game.map), game.stormRadius, SC.Phases, math.random, game.map.storm and game.map.storm.avoid)
         game.stormLiveAt, game.nextStormHit = nil, nil
+        -- Defesa do mapa (map.storm.defense): 'cars' = carros normais; 'none' = sem carros; 'fixed' = só os carros
+        -- fixos gravados para esse lado (trancados e indestrutíveis). O ataque tem sempre os carros normais.
+        local ms = game.map.storm or {}
         for _, side in ipairs(SIDES) do
-            spawnRoundVehicles(game, game.stormSides[Storm.SideKey(side, game.round)].cars)
+            local key = Storm.SideKey(side, game.round)
+            if side == 'defenders' and ms.defense == 'fixed' then
+                spawnRoundFixedVehicles(game, ms.fixed and ms.fixed[key])
+            elseif not (side == 'defenders' and ms.defense == 'none') then
+                spawnRoundVehicles(game, game.stormSides[key].cars)
+            end
         end
     end
 
