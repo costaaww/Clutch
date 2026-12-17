@@ -1266,12 +1266,19 @@ CreateThread(function()
             if STORM and game.phase == 'live' and game.stormLiveAt and now >= (game.nextStormHit or 0) then
                 game.nextStormHit = now + 1000
                 local s = Storm.At(game.stormZones, SC.Phases, now - game.stormLiveAt)
+                local pos = { attackers = {}, defenders = {} } -- posições da equipa para o minimapa dos colegas
                 for _, src in ipairs(active(game)) do
                     local ped = GetPlayerPed(src)
-                    if game.players[src].alive and ped ~= 0 then
+                    local pl = game.players[src]
+                    if pl.alive and ped ~= 0 then
                         local c = GetEntityCoords(ped)
                         if Storm.Outside(s, c.x, c.y) then TriggerClientEvent('pvp:game:stormHit', src, s.damage) end
+                        pos[pl.side][tostring(src)] = { math.floor(c.x), math.floor(c.y) }
                     end
+                end
+                -- Só para a própria equipa: colegas longe (fora do alcance do OneSync) continuam no minimapa.
+                for _, src in ipairs(active(game)) do
+                    TriggerClientEvent('pvp:game:matePos', src, pos[game.players[src].side])
                 end
             end
 

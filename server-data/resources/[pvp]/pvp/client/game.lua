@@ -226,6 +226,41 @@ end
 -- nem em mim; ao observar, o colega observado também fica sem contorno (é a câmara dele).
 local outlined = {} -- [ped] = true
 local mateBlips = {} -- [ped] = blip: colegas no minimapa (modo tempestade)
+local farBlips = {}  -- [server id] = blip: colegas longe (sem ped aqui), pela posição que o servidor manda a cada 1 s
+
+local function clearFarBlips(keep)
+    for id, blip in pairs(farBlips) do
+        if not (keep and keep[id]) then
+            if DoesBlipExist(blip) then RemoveBlip(blip) end
+            farBlips[id] = nil
+        end
+    end
+end
+
+RegisterNetEvent('pvp:game:matePos', function(list)
+    if not Game.active or type(list) ~= 'table' then return clearFarBlips() end
+    local me, keep = tostring(GetPlayerServerId(PlayerId())), {}
+    for id, p in pairs(list) do
+        local sid = math.tointeger(tonumber(id))
+        local player = sid and GetPlayerFromServerId(sid) or -1
+        local near = player ~= -1 and DoesEntityExist(GetPlayerPed(player))
+        if id ~= me and not near and type(p) == 'table' and tonumber(p[1]) and tonumber(p[2]) then
+            keep[id] = true
+            local blip = farBlips[id]
+            if not blip or not DoesBlipExist(blip) then
+                blip = AddBlipForCoord(p[1] + 0.0, p[2] + 0.0, 0.0)
+                SetBlipSprite(blip, 1)
+                SetBlipColour(blip, Config.Storm.MateBlipColour)
+                SetBlipScale(blip, 0.8)
+                SetBlipAsShortRange(blip, false)
+                farBlips[id] = blip
+            else
+                SetBlipCoords(blip, p[1] + 0.0, p[2] + 0.0, 0.0)
+            end
+        end
+    end
+    clearFarBlips(keep)
+end)
 
 local function clearOutlines()
     for ped in pairs(outlined) do
@@ -660,6 +695,7 @@ local function stop()
     SetPedSuffersCriticalHits(ped, true)
     unprotectMates()
     clearOutlines()
+    clearFarBlips()
 end
 
 RegisterNetEvent('pvp:game:start', function(data)
@@ -741,6 +777,7 @@ RegisterNetEvent('pvp:game:state', function(state)
         if not still then cycleSpectate(1) end
     end
     FreezeEntityPosition(PlayerPedId(), state.phase == 'buy')
+    if state.phase ~= 'live' then clearFarBlips() end -- entre rondas não há posições novas
     if buyOpen and not state.economy.canBuy then setBuyMenu(false) end
 end)
 
