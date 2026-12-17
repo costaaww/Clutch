@@ -95,7 +95,7 @@ Config.Storm = {
     -- Parede da tempestade em quadriculado: linhas finas (cor r, g, b e opacidade 0-255) a formar quadrados de Cell metros,
     -- com Height metros de altura. Só se desenha o arco a menos de Range metros da câmara (para não pesar).
     -- Fill = opacidade (0-255) de um véu muito leve por trás das linhas; 0 desliga.
-    Wall = { Color = { 205, 228, 255 }, Alpha = 90, Cell = 10.0, Height = 150.0, Range = 180.0, Fill = 12 },
+    Wall = { Color = { 205, 228, 255 }, Alpha = 90, Cell = 10.0, Height = 150.0, Range = 260.0, Fill = 12 },
     -- Minimapa no canto superior direito (só nas partidas em modo tempestade). Valores do GTA (frações do ecrã):
     -- { x, y, largura, altura } com alinhamento à direita e em cima. Se ficar torto no jogo, é só afinar aqui.
     Minimap = {

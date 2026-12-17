@@ -45,8 +45,14 @@ export function CombatReport({ report, top }: { report: Report; top: number }) {
                 {r.killedMe && <span className="cr-tag taken">{t('Matou-te')}</span>}
                 {r.iKilled && <span className="cr-tag dealt">{t('Abateste')}</span>}
               </div>
-              <div className="cr-bar dealt"><i style={{ width: `calc((100% - 44px) * ${r.dealt / max})` }} /><b className="mono">{r.dealt}</b></div>
-              <div className="cr-bar taken"><i style={{ width: `calc((100% - 44px) * ${r.taken / max})` }} /><b className="mono">{r.taken}</b></div>
+              <div className="cr-vs">
+                <b className="mono dealt">{r.dealt}</b>
+                <div className="cr-vs-track">
+                  <span className="dealt"><i style={{ width: `${(r.dealt / max) * 100}%` }} /></span>
+                  <span className="taken"><i style={{ width: `${(r.taken / max) * 100}%` }} /></span>
+                </div>
+                <b className="mono taken">{r.taken}</b>
+              </div>
             </div>
             {r.weapon && <img className="cr-weapon" src={weaponImage(r.weapon)} alt="" draggable={false} />}
           </div>

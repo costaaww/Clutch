@@ -1018,7 +1018,7 @@ body.weapon-view .lobby.covered .vignette::after { background: radial-gradient(e
 .cr-totals small { font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .cr-totals .dealt b { color: var(--dealt); }
 .cr-totals .taken b { color: var(--taken); }
-.cr-row { display: flex; align-items: center; gap: 8px; height: 48px; padding-top: 6px; border-top: 1px solid var(--line); }
+.cr-row { display: flex; align-items: center; gap: 8px; height: 46px; padding-top: 6px; border-top: 1px solid var(--line); }
 .cr-row .avatar { border-radius: 4px; flex: none; }
 .cr-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .cr-row-head { display: flex; align-items: center; gap: 6px; height: 16px; }
@@ -1026,11 +1026,16 @@ body.weapon-view .lobby.covered .vignette::after { background: radial-gradient(e
 .cr-tag { flex: none; padding: 0 5px; height: 15px; line-height: 15px; font-size: 9px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: #0b0d11; }
 .cr-tag.taken { background: var(--taken); }
 .cr-tag.dealt { background: var(--dealt); }
-.cr-bar { position: relative; display: flex; align-items: center; height: 9px; }
-.cr-bar i { display: block; height: 4px; min-width: 2px; border-radius: 2px; }
-.cr-bar b { margin-left: 6px; font-size: 11px; line-height: 9px; font-weight: 800; }
-.cr-bar.dealt i { background: var(--dealt); } .cr-bar.dealt b { color: var(--dealt); }
-.cr-bar.taken i { background: var(--taken); } .cr-bar.taken b { color: var(--taken); }
+.cr-vs { display: flex; align-items: center; gap: 8px; height: 16px; }
+.cr-vs b { width: 30px; font-size: 12px; font-weight: 800; }
+.cr-vs b.dealt { color: var(--dealt); }
+.cr-vs b.taken { color: var(--taken); text-align: right; }
+.cr-vs-track { flex: 1; display: flex; gap: 2px; height: 6px; }
+.cr-vs-track span { flex: 1; display: flex; background: rgba(255, 255, 255, .06); }
+.cr-vs-track span.dealt { justify-content: flex-end; }
+.cr-vs-track i { display: block; height: 100%; }
+.cr-vs-track .dealt i { background: var(--dealt); }
+.cr-vs-track .taken i { background: var(--taken); }
 .cr-empty { margin: 0; font-size: 12px; color: var(--muted); }
 .storm-timer {
   position: absolute; top: 204px; right: 38px; width: 213px; padding: 7px 10px 8px;
