@@ -1,5 +1,5 @@
 import { formatNumber, t } from '../i18n'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CoinIcon, LockIcon } from '../components/Icons'
 import { ClothesStage, CrateArt, timeLeft } from './ShopPage'
 import type { WardrobeView } from './WardrobePage'
@@ -26,6 +26,31 @@ export function PassPage({ run, sections, skin, onView }: Props) {
   // Recompensa aberta (como na Loja): skin em 3D ou roupa vestida no boneco; recompensa + nível e faixa.
   const [view, setView] = useState<{ reward: PassReward; level: number; premium: boolean } | null>(null)
   useBack(view ? () => setView(null) : null)
+  // Pista dos níveis: rola só dentro do painel (setas, roda do rato ou arrastar) e abre centrada no nível atual.
+  const levelsRef = useRef<HTMLDivElement>(null)
+  const centred = useRef(false)
+  const scrollBy = (dir: number) => levelsRef.current?.scrollBy({ left: dir * levelsRef.current.clientWidth * 0.8, behavior: 'smooth' })
+  useEffect(() => {
+    const el = levelsRef.current
+    if (!el || !pass || centred.current) return
+    centred.current = true
+    const cell = el.querySelector<HTMLElement>(`[data-level="${Math.max(1, pass.level)}"]`)
+    if (cell) el.scrollLeft = cell.offsetLeft - el.offsetLeft - (el.clientWidth - cell.offsetWidth) / 2
+  }, [pass])
+  useEffect(() => {
+    const el = levelsRef.current
+    if (!el) return
+    const wheel = (e: WheelEvent) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { el.scrollLeft += e.deltaY; e.preventDefault() } }
+    let drag: { x: number; left: number } | null = null
+    const down = (e: MouseEvent) => { drag = { x: e.clientX, left: el.scrollLeft } }
+    const move = (e: MouseEvent) => { if (drag) el.scrollLeft = drag.left - (e.clientX - drag.x) }
+    const up = () => { drag = null }
+    el.addEventListener('wheel', wheel, { passive: false })
+    el.addEventListener('mousedown', down)
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+    return () => { el.removeEventListener('wheel', wheel); el.removeEventListener('mousedown', down); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
+  }, [pass !== null]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = () =>
     run('pass:get').then(res => {
@@ -124,11 +149,12 @@ export function PassPage({ run, sections, skin, onView }: Props) {
             <span>{t('Grátis')}</span>
             <span className="accent-text">{t('Premium')}</span>
           </div>
-          <div className="pass-levels">
+          <button className="pass-arrow left" onClick={() => scrollBy(-1)} aria-label="‹">‹</button>
+          <div className="pass-levels" ref={levelsRef}>
             {pass.levels.map(l => {
               const reached = pass.level >= l.level
               return (
-                <div key={l.level} className={`pass-level ${reached ? 'reached' : ''} ${l.level === pass.level + 1 ? 'next' : ''}`}>
+                <div key={l.level} data-level={l.level} className={`pass-level ${reached ? 'reached' : ''} ${l.level === pass.level + 1 ? 'next' : ''}`}>
                   <div className="pass-level-num mono">{l.level}</div>
                   <Reward reward={l.free} claimed={l.freeClaimed} locked={!reached} busy={busy} onView={() => setView({ reward: l.free, level: l.level, premium: false })}
                     onClaim={() => act('pass:claim', { level: l.level, track: 'free' })} />
@@ -138,6 +164,7 @@ export function PassPage({ run, sections, skin, onView }: Props) {
               )
             })}
           </div>
+          <button className="pass-arrow right" onClick={() => scrollBy(1)} aria-label="›">›</button>
         </div>
       </section>
     </div>

@@ -2501,3 +2501,32 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .lo-equip-cta { box-shadow: 0 0 0 2px rgba(255,200,60,.85), 0 0 22px rgba(255,200,60,.35); animation: lo-cta 1.4s ease-in-out infinite; }
 @keyframes lo-cta { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
 @media (prefers-reduced-motion: reduce) { .lo-equip-cta { animation: none; } }
+/* Passe v2 (correção): a pista rola só dentro do painel, as duas linhas (grátis/premium) cabem inteiras,
+   desafios compactos em cima e a página centrada com scroll vertical se não couber. */
+.lobby.tab-pass .page { overflow-y: auto; overflow-x: hidden; }
+.pass.pass-v2 { width: 100%; max-width: 1400px; margin: 0 auto; gap: 14px; }
+.pass-v2 > section { flex-shrink: 0; min-width: 0; }
+.pass-v2 .challenges { gap: 18px; padding: 14px 18px; }
+.pass-v2 .challenges .panel-head h3 { font-size: 16px; }
+.pass-v2 .challenge { padding: 7px 12px; margin-bottom: 6px; min-height: 52px; box-sizing: border-box; }
+.pass-v2 .challenge-top { font-size: 13px; }
+.pass-v2 .pass-main { min-width: 0; overflow: hidden; gap: 12px; padding: 16px 20px; }
+.pass-v2 .pass-main-head h2 { font-size: 30px; margin: 2px 0 8px; }
+.pass-v2 .pass-track { position: relative; width: 100%; min-width: 0; overflow: hidden; display: flex; gap: 10px; }
+.pass-v2 .pass-levels { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scroll-behavior: auto; cursor: grab; user-select: none; padding: 0 30px 8px; }
+.pass-v2 .pass-rows-label, .pass-v2 .pass-level { grid-template-rows: 30px 150px 150px; }
+.pass-v2 .pass-level { width: 140px; }
+.pass-v2 .pass-reward { min-height: 0; overflow: hidden; }
+.pass-arrow { position: absolute; top: 38px; bottom: 8px; z-index: 2; width: 28px; border: 0; background: rgba(10,12,16,.82); color: #fff; font-size: 26px; font-weight: 800; cursor: pointer; }
+.pass-arrow.left { left: 74px; }
+.pass-arrow.right { right: 0; }
+.pass-arrow:hover { background: rgba(255,79,94,.85); }
+.pass-v2 .challenge { min-height: 0; padding: 6px 12px; margin-bottom: 5px; }
+.pass-v2 .challenge-top { margin-bottom: 4px; line-height: 1.2; }
+.pass-v2 .challenge .progress { margin-bottom: 3px; height: 4px; }
+.pass-v2 .challenge-bottom { min-height: 16px; font-size: 11px; line-height: 1.2; }
+.pass-v2 .challenge-bottom .btn.small { padding: 1px 10px; font-size: 11px; }
+.pass-v2 .challenge-crate .crate-img, .pass-v2 .challenge-crate img { width: 14px; height: 14px; }
+.pass-v2 .challenges .panel-head { margin-bottom: 8px; }
+.pass-getnow { padding: 18px 28px; }
+.pass-getnow h1 { font-size: 46px; }
