@@ -394,12 +394,12 @@ local function resolveSides(game)
                 if recorded[key] and recorded[key][i] then out[key].cars[i] = recorded[key][i] end
             end
         end
-        return out
+        return keepRecordedSpawns(game, out)
     end
     local cacheKey = ('%s:%d:%d'):format(game.map.id, math.floor(game.stormRadius), count)
     if resolvedSides[cacheKey] then return keepRecordedSpawns(game, resolvedSides[cacheKey]) end
     local src = active(game)[1]
-    if not src then return out end
+    if not src then return keepRecordedSpawns(game, out) end
 
     local token = ('%d:%d'):format(game.match.id, GetGameTimer())
     local p = { src = src }
@@ -411,7 +411,7 @@ local function resolveSides(game)
     pendingResolve[token] = nil
     if not p.result then
         print(('^3[pvp] tempestade: %s sem posições corrigidas; uso as aproximadas^7'):format(game.map.id))
-        return out
+        return keepRecordedSpawns(game, out)
     end
     local complete = true
     for key, point in pairs(points) do
