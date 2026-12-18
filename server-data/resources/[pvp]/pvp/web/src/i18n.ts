@@ -578,7 +578,7 @@ const en: Record<string, string> = {
   'da config': "from config",
   'Da config': "Use config",
   'Spawns das equipas': "Team spawns",
-  'Fica no sítio e virado para onde a equipa deve olhar. As equipas trocam de lado entre rondas.': "Stand on the spot facing where the team should look. Teams swap sides between rounds.",
+  'Fica no sítio e virado para onde a equipa deve olhar. As equipas trocam de lado na ronda 4.': "Stand on the spot facing where the team should look. Teams swap sides at round 4.",
   'Lado {0}': "Side {0}",
   'Acrescentar aqui': "Add here",
   'Sem posições gravadas: são escolhidas sozinhas.': "No saved positions: they are picked automatically.",

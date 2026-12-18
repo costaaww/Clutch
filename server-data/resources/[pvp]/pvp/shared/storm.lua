@@ -97,10 +97,10 @@ function Storm.Heading(x, y, tx, ty)
 end
 
 --- Lado do mapa ('a' ou 'b') de uma equipa numa ronda: troca em todas as rondas pares.
+--- Lado do mapa de cada papel: quem ataca começa sempre no lado a e quem defende no b. Os papéis só trocam na
+--- meia-parte (Game.SwapSides, ronda 4), por isso cada equipa fica 3 rondas no mesmo lado e depois passa ao outro.
 function Storm.SideKey(side, round)
-    local a = side == 'attackers'
-    if round % 2 == 0 then a = not a end
-    return a and 'a' or 'b'
+    return side == 'attackers' and 'a' or 'b'
 end
 
 --- Pontos aproximados de cada lado ('a' e 'b'): gravados no mapa (map.storm.spawns) ou opostos, a SpawnDistance do
@@ -145,7 +145,7 @@ do
     assert(Storm.Duration(phases) == 60000)
     assert(Storm.Outside({ x = 0, y = 0, r = 10 }, 11, 0) and not Storm.Outside({ x = 0, y = 0, r = 10 }, 3, 4))
     assert(math.abs(Storm.Heading(0, 0, 0, 10)) < 0.001 and math.abs(Storm.Heading(0, 0, -10, 0) - 90) < 0.001)
-    assert(Storm.SideKey('attackers', 1) == 'a' and Storm.SideKey('attackers', 2) == 'b' and Storm.SideKey('defenders', 2) == 'a')
+    assert(Storm.SideKey('attackers', 1) == 'a' and Storm.SideKey('attackers', 2) == 'a' and Storm.SideKey('defenders', 2) == 'b')
     -- Todos os mapas têm tempestade: raio para os 3 modos e os lados das equipas dentro da zona inicial.
     if Maps and Maps.List then
         for _, map in ipairs(Maps.List) do

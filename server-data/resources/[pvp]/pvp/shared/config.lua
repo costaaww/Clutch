@@ -64,7 +64,7 @@ Config.Veto = {
 
 -- Economia da partida (dinheiro só existe dentro da partida e só o servidor o altera). Preços: shared/weapons.lua.
 Config.Economy = {
-    Start = 800,                -- dinheiro na 1.ª ronda (na troca de lados o dinheiro fica)
+    Start = 800,                -- dinheiro na 1.ª ronda e outra vez na troca de lados (a economia recomeça)
     Max = 9000,
     Kill = 200,                 -- por abate validado
     Win = 3500,                 -- por ronda ganha (cada jogador da equipa)
@@ -774,7 +774,7 @@ Config.Text = {
     NameRequired = 'Escolhe o teu nome antes de jogar.',
     NoItem = 'Não tens mais %s.',
     PlayerAbandoned = '%s abandonou a partida.',
-    SidesSwapped = 'Intervalo: as equipas trocaram de lado.',
+    SidesSwapped = 'Intervalo: as equipas trocaram de lado e o dinheiro voltou ao inicial.',
     ReportSent = 'Report enviado. Obrigado!',
     FriendSelf = 'Não te podes adicionar a ti próprio.',
     FriendAlready = 'Já são amigos ou o pedido já foi enviado.',

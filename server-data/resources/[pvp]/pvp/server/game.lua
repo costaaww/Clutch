@@ -41,7 +41,7 @@ local function resetLoadout(pl)
     pl.primary, pl.pistol, pl.bought, pl.items = nil, Weapons.Default, {}, {}
 end
 
---- Dinheiro inicial (só na 1.ª ronda) e armas do início.
+--- Dinheiro inicial (1.ª ronda e troca de lados) e armas do início.
 local function resetEconomy(pl)
     pl.money = E.Start
     resetLoadout(pl)
@@ -98,9 +98,10 @@ function Game.Sell(pl, weapon, item)
     pl.bought[key] = pl.bought[key] - 1
 end
 
---- Dinheiro garantido na próxima ronda (o que se recebe se a equipa perder). Na troca de lados o dinheiro fica e as
---- derrotas seguidas voltam a 0.
+--- Dinheiro garantido na próxima ronda (o que se recebe se a equipa perder). Na troca de lados (depois da ronda HALF)
+--- a economia recomeça: o dinheiro volta ao inicial.
 function Game.NextMinMoney(game, pl)
+    if game.round == HALF then return E.Start end
     local streak = game.round == HALF and 0 or (game.lossStreak[pl.side] or 0)
     if game.phase == 'end' then -- o prémio desta ronda já foi pago: conta a ronda seguinte
         return math.min(E.Max, pl.money + (game.roundWinner == pl.side and Game.LossReward(1) or Game.LossReward(streak + 1)))
@@ -374,6 +375,14 @@ end)
 --- Spawn e carros de cada lado ('a' e 'b'). Gravados no mapa (map.storm.cars), já corrigidos numa partida anterior, ou
 --- pedidos a um jogador da partida, que os encaixa na estrada mais próxima (o servidor não conhece as estradas).
 --- Sem resposta em 8 s usa posições aproximadas. Bloqueia: chamar dentro de uma thread.
+--- Spawns gravados no mapa (map.storm.spawns, /pvpstorm lado ou gestor): o jogador nasce EXATAMENTE aí. A correção
+--- na estrada (client) só serve para os carros; antes ela trocava também o spawn (ex.: telhado do Post OP → rua).
+local function keepRecordedSpawns(game, sides)
+    local rec = game.map.storm and game.map.storm.spawns
+    if not (rec and rec.a and rec.b) then return sides end
+    return { a = { spawn = rec.a, cars = sides.a.cars }, b = { spawn = rec.b, cars = sides.b.cars } }
+end
+
 local function resolveSides(game)
     local points = Storm.SidePoints(game.map, game.stormRadius)
     local count = Storm.CarCount(math.max(#game.match.teams.attackers, #game.match.teams.defenders))
@@ -388,7 +397,7 @@ local function resolveSides(game)
         return out
     end
     local cacheKey = ('%s:%d:%d'):format(game.map.id, math.floor(game.stormRadius), count)
-    if resolvedSides[cacheKey] then return resolvedSides[cacheKey] end
+    if resolvedSides[cacheKey] then return keepRecordedSpawns(game, resolvedSides[cacheKey]) end
     local src = active(game)[1]
     if not src then return out end
 
@@ -416,7 +425,7 @@ local function resolveSides(game)
         end
     end
     if complete then resolvedSides[cacheKey] = out end
-    return out
+    return keepRecordedSpawns(game, out)
 end
 
 -- Posições gravadas em jogo pela staff (/pvpstorm), em data/stormmaps.json: { [mapa] = { center, radius, spawns, cars } }.
@@ -1145,12 +1154,18 @@ RegisterCommand('pvpstorm', function(src, args)
     print(('[pvp] pvpstorm: %s [%d] %s %s'):format(GetPlayerName(src), src, action, id))
 end, false)
 
+--- Spawn de um jogador: o ponto gravado do lado da equipa, com os colegas lado a lado numa linha perpendicular à
+--- direção gravada (1,25 m entre cada um), mesmo Z e mesma direção. Nada de círculos nem procura de chão aqui.
 local function spawnPoint(game, side, index)
     local base, count = game.map.spawns[side], #game.match.teams[side]
     if STORM and game.stormSides then base = game.stormSides[Storm.SideKey(side, game.round)].spawn end
-    if count <= 1 then return base end
-    local angle = (index - 1) * (2 * math.pi / count)
-    return vec3(base.x + math.cos(angle) * cfg.SpawnSpread, base.y + math.sin(angle) * cfg.SpawnSpread, base.z)
+    local w = type(base) == 'vector4' and base.w or nil -- sem direção gravada: o client vira-o para o centro da zona
+    local function at(x, y) return w and vec4(x, y, base.z, w) or vec3(x, y, base.z) end
+    if count <= 1 then return at(base.x, base.y) end
+    local h = math.rad(w or 0.0)
+    local rx, ry = math.cos(h), math.sin(h) -- direita de quem olha para w (GTA: 0 = norte, sentido anti-horário)
+    local off = (index - (count + 1) / 2) * 1.25
+    return at(base.x + rx * off, base.y + ry * off)
 end
 
 --- Entrega a pistola e (se tiver) a arma principal, que fica na mão.
@@ -1189,7 +1204,7 @@ local function startRound(game)
     if game.round == HALF + 1 then
         Game.SwapSides(game)
         game.lossStreak = { attackers = 0, defenders = 0 }
-        for _, pl in pairs(game.players) do resetLoadout(pl) end -- o dinheiro fica
+        for _, pl in pairs(game.players) do resetEconomy(pl) end -- economia recomeça: dinheiro inicial e só a pistola
         for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.SidesSwapped) end
     end
 
@@ -2059,15 +2074,15 @@ do -- compras: dinheiro, troca com reembolso na mesma ronda, venda pela pistola 
     assert(Game.BuyItem(pl, ITEMS.vest) == T.NotEnoughMoney and not pl.items.vest)
     assert(ITEMS.vest.max == 1 and ITEMS.medkit.max == 1 and adr.max == 2)
 end
-do -- mínimo da próxima ronda: prémio de derrota seguinte; na troca de lados o dinheiro fica (derrotas a 0)
+do -- mínimo da próxima ronda: prémio de derrota seguinte; na troca de lados volta ao dinheiro inicial
     local g = { round = HALF + 1, phase = 'buy', lossStreak = { attackers = 1, defenders = 0 } }
     assert(Game.NextMinMoney(g, { side = 'attackers', money = 100 }) == 100 + Game.LossReward(2))
     assert(Game.NextMinMoney(g, { side = 'defenders', money = 100 }) == 100 + Game.LossReward(1))
     assert(Game.NextMinMoney(g, { side = 'defenders', money = E.Max }) == E.Max)
     g.round = HALF
-    assert(Game.NextMinMoney(g, { side = 'attackers', money = 100 }) == 100 + Game.LossReward(1))
+    assert(Game.NextMinMoney(g, { side = 'attackers', money = 100 }) == E.Start)
     g.phase, g.roundWinner = 'end', 'defenders'
-    assert(Game.NextMinMoney(g, { side = 'attackers', money = 100 }) == 100 + Game.LossReward(1))
+    assert(Game.NextMinMoney(g, { side = 'attackers', money = 9000 }) == E.Start)
     local keep = { money = 4200, primary = 'specialcarbine', pistol = 'pistol50', bought = { x = true }, items = { vest = 1 } }
     resetLoadout(keep)
     assert(keep.money == 4200 and keep.primary == nil and keep.pistol == Weapons.Default and next(keep.items) == nil)

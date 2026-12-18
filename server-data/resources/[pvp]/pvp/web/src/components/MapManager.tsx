@@ -274,7 +274,7 @@ function Teams({ map, act, busy, go }: { map: ManagedMap; act: Act; busy: boolea
   return (
     <>
       <h4>{t('Spawns das equipas')}</h4>
-      <p className="muted small">{t('Fica no sítio e virado para onde a equipa deve olhar. As equipas trocam de lado entre rondas.')}</p>
+      <p className="muted small">{t('Fica no sítio e virado para onde a equipa deve olhar. As equipas trocam de lado na ronda 4.')}</p>
       {(['a', 'b'] as Side[]).map(side => (
         <Row key={side} label={t('Lado {0}', side.toUpperCase())} value={fmt(map.spawns[side])}>
           <button className="btn small" disabled={busy} onClick={() => act({ action: 'spawn', side })}>{t('Usar a minha posição')}</button>
@@ -362,7 +362,7 @@ function CarTestBox({ map, act, busy, test, modes }: { map: ManagedMap; act: Act
   const [mode, setMode] = useState(() => (on ? test!.mode : pool[pool.length - 1]?.id ?? modes[modes.length - 1]?.id ?? ''))
   const round = on ? test!.round : 1
   const start = (r: 1 | 2, m = mode) => act({ action: 'testcars', value: true, round: r, mode: m })
-  // Ronda ímpar: ataque no lado A e defesa no B; ronda par: trocam (Storm.SideKey).
+  // Ataque sempre no lado A e defesa no B (Storm.SideKey); as equipas trocam de papel e de lado na ronda 4.
   const atk = round === 1 ? 'A' : 'B'
   const def = round === 1 ? 'B' : 'A'
   return (

@@ -1142,10 +1142,15 @@ RegisterNetEvent('pvp:game:spawn', function(pos)
     RequestCollisionAtCoord(pos.x, pos.y, pos.z)
     local timeout = GetGameTimer() + 3000
     while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < timeout do Wait(0) end
-    local found, groundZ = GetGroundZFor_3dCoord(pos.x, pos.y, pos.z + 3.0, false)
-    -- A posição de um ped é a da anca (~1 m acima dos pés); congelado, a física não o levanta.
-    SetEntityCoordsNoOffset(ped, pos.x, pos.y, (found and groundZ or pos.z) + 1.0, false, false, false)
-    if zone then SetEntityHeading(ped, GetHeadingFromVector_2d(zone.center.x - pos.x, zone.center.y - pos.y)) end
+    -- Z gravado (anca do ped). O chão só conta se estiver mesmo por baixo (até 1,5 m): num telhado não desce à rua.
+    local found, groundZ = GetGroundZFor_3dCoord(pos.x, pos.y, pos.z + 1.0, false)
+    local z = (found and math.abs(groundZ + 1.0 - pos.z) < 1.5) and groundZ + 1.0 or pos.z
+    SetEntityCoordsNoOffset(ped, pos.x, pos.y, z, false, false, false)
+    if type(pos) == 'vector4' then
+        SetEntityHeading(ped, pos.w + 0.0) -- a direção gravada no spawn
+    elseif zone then
+        SetEntityHeading(ped, GetHeadingFromVector_2d(zone.center.x - pos.x, zone.center.y - pos.y))
+    end
 
     SetEntityHealth(ped, GetEntityMaxHealth(ped))
     SetPedArmour(ped, Config.Game.SpawnArmour) -- colete grátis vestido logo ao nascer
