@@ -143,6 +143,7 @@ Config.Storm = {
 
 Config.Game = {
     Mode = 'storm',        -- 'storm' ou 'arena' (ver Config.Storm)
+    InfiniteStamina = true, -- stamina infinita para todos (lobby e partida): client/stamina.lua repõe-na a cada 250 ms
     RadioChannelBase = 60000, -- rádio do pma-voice de cada equipa = base + id da partida * 2 + (1 atacantes / 2 defensores)
     BucketOffset = 1000000, -- cada partida corre no routing bucket BucketOffset + id (longe dos do lobby, que crescem com os ids dos jogadores)
     RoundsToWin = 4,       -- a primeira equipa a chegar a 4 rondas ganha (sem prolongamento; no máximo 7 rondas)
@@ -183,7 +184,7 @@ Config.Game = {
         HeadshotDistance = {
             WEAPON_SNSPISTOL_MK2 = 40.0,
             WEAPON_PISTOL_MK2 = 40.0,
-            WEAPON_PISTOL50 = 150.0,
+            WEAPON_PISTOL50 = math.huge, -- infinito (pedido do Antonio 18/12)
             WEAPON_COMBATPDW = 70.0,
             WEAPON_APPISTOL = 50.0,
             WEAPON_MACHINEPISTOL = 60.0,
