@@ -69,10 +69,20 @@ function Matches.Payload(match, src)
         teams[side] = list
     end
 
+    -- Votos da equipa da vez: só os colegas dessa equipa os veem (a outra equipa vê só que estão a votar).
+    local showVotes = match.phase == 'veto' and match.side[src] == match.turn
     local maps = {}
     for _, id in ipairs(match.maps) do
         local def = Maps.ById[id]
-        maps[#maps + 1] = { id = id, label = def.label, description = def.description, color = def.color, bannedBy = match.bans[id] }
+        local voters
+        if showVotes then
+            voters = {}
+            for voter, picks in pairs(match.votes or {}) do
+                if picks[id] then voters[#voters + 1] = voter end
+            end
+            table.sort(voters)
+        end
+        maps[#maps + 1] = { id = id, label = def.label, description = def.description, color = def.color, bannedBy = match.bans[id], votes = voters }
     end
 
     local accepted, total = 0, 0
@@ -92,6 +102,7 @@ function Matches.Payload(match, src)
         myTeam = match.side[src],
         turn = match.turn,
         firstBan = match.firstBan,
+        votesPerPlayer = Config.Veto.VotesPerPlayer,
         timeLeft = math.max(0, match.deadline - os.time()),
         maps = maps,
         map = match.map,
@@ -146,6 +157,7 @@ end
 
 local function ban(match, mapId, side)
     match.bans[mapId] = side
+    match.votes = {} -- a vez seguinte começa sem votos
     local remaining = remainingMaps(match)
     if #remaining <= 1 then
         match.phase, match.turn, match.map = 'ready', nil, remaining[1]
@@ -237,21 +249,70 @@ lib.callback.register('pvp:match:decline', function(src)
     return { ok = true }
 end)
 
+--- Fim da vez: bane o mapa mais votado pela equipa da vez (empate: sorteio entre os empatados; sem votos: aleatório).
+function Matches.VoteWinner(options, votes)
+    local count, best, top = {}, 0, {}
+    for _, picks in pairs(votes or {}) do
+        for id in pairs(picks) do count[id] = (count[id] or 0) + 1 end
+    end
+    for _, id in ipairs(options) do
+        local n = count[id] or 0
+        if n > best then best, top = n, { id } elseif n == best then top[#top + 1] = id end
+    end
+    return top[math.random(#top)]
+end
+
+local function resolveVotes(match)
+    ban(match, Matches.VoteWinner(remainingMaps(match), match.votes), match.turn)
+end
+
+-- Voto da equipa: cada jogador da equipa da vez marca até Config.Veto.VotesPerPlayer mapas (clicar outra vez desmarca).
 lib.callback.register('pvp:match:ban', function(src, data)
     local match = matches[playerMatch[src]]
     if not match or match.phase ~= 'veto' then return fail(T.NotInMatch) end
     if match.side[src] ~= match.turn then return fail(T.NotYourTurn) end
 
     local mapId = type(data) == 'table' and data.map
+    local options = remainingMaps(match)
     local valid = false
-    for _, id in ipairs(remainingMaps(match)) do
+    for _, id in ipairs(options) do
         if id == mapId then valid = true end
     end
     if not valid then return fail(T.InvalidMap) end
 
-    ban(match, mapId, match.turn)
+    match.votes = match.votes or {}
+    local picks = match.votes[src] or {}
+    match.votes[src] = picks
+    if picks[mapId] then
+        picks[mapId] = nil
+    else
+        local used = 0
+        for _ in pairs(picks) do used = used + 1 end
+        if used >= Config.Veto.VotesPerPlayer then return fail(T.VetoVotesUsed) end
+        picks[mapId] = true
+    end
+
+    -- Todos os da equipa já usaram os votos (ou os que há para usar): bane já, sem esperar pelo tempo.
+    local maxVotes = math.min(Config.Veto.VotesPerPlayer, #options - 1)
+    local all = true
+    for _, id in ipairs(match.teams[match.turn]) do
+        local used = 0
+        for _ in pairs(match.votes[id] or {}) do used = used + 1 end
+        if used < maxVotes then all = false end
+    end
+    if all then resolveVotes(match) else push(match) end
     return { ok = true }
 end)
+
+do -- Autoverificação do voto (só aviso se falhar)
+    local ok, err = pcall(function()
+        assert(Matches.VoteWinner({ 'a', 'b', 'c' }, { [1] = { a = true, b = true }, [2] = { b = true } }) == 'b')
+        local w = Matches.VoteWinner({ 'a', 'b' }, { [1] = { a = true }, [2] = { b = true } })
+        assert(w == 'a' or w == 'b')
+        assert(Matches.VoteWinner({ 'c' }, {}) == 'c')
+    end)
+    if not ok then print('^3[pvp] autoverificação do voto de mapas falhou: ' .. tostring(err) .. '^7') end
+end
 
 -- Tempo limite: banimento automático aleatório e passagem para a gameplay.
 CreateThread(function()
@@ -267,8 +328,7 @@ CreateThread(function()
                     match.deadline = now + Config.Veto.BanTime
                     push(match)
                 elseif match.phase == 'veto' then
-                    local options = remainingMaps(match)
-                    ban(match, options[math.random(#options)], match.turn)
+                    resolveVotes(match)
                 elseif match.phase == 'ready' then
                     Matches.Start(match)
                 end

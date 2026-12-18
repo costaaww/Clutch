@@ -59,9 +59,10 @@ Config.Matchmaking = {
 }
 
 Config.Veto = {
-    MapsOffered = 3,
+    MapsOffered = 5,       -- as equipas banem à vez até sobrar 1 (com 5 mapas: 4 banimentos)
+    VotesPerPlayer = 2,    -- cada jogador da equipa da vez vota em até 2 mapas; o mais votado é banido (empate = sorteio)
     DrawTime = 5,          -- segundos a mostrar o sorteio da equipa que bane primeiro
-    BanTime = 30,          -- segundos por banimento; ao expirar é banido um mapa aleatório
+    BanTime = 20,          -- segundos por banimento; ao expirar é banido o mais votado (sem votos: aleatório)
     ResultTime = 5,        -- segundos a mostrar o mapa escolhido
 }
 
@@ -768,6 +769,7 @@ Config.Text = {
     PartySplit = 'A tua party foi separada para a partida começar. No fim voltam a estar juntos no lobby.',
     NotInMatch = 'Não estás numa fase de escolha de mapa.',
     NotYourTurn = 'Não é a vez da tua equipa.',
+    VetoVotesUsed = 'Já usaste os teus 2 votos. Clica num mapa votado para tirar o voto.',
     InvalidMap = 'Mapa inválido.',
     MatchCancelledLeft = '%s saiu. Partida cancelada.',
     MatchRequeued = 'Nem todos aceitaram a partida. Voltaste à fila.',

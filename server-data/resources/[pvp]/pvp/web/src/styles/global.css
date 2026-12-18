@@ -2540,3 +2540,10 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 /* Chaves grátis (códigos): no destaque da caixa e no cartão */
 .cp-keys { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #58d878; background: rgba(88, 216, 120, .12); border: 1px solid rgba(88, 216, 120, .35); }
 .cp-card-keys { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #58d878; color: #111; }
+/* Veto por votos: 5 mapas numa linha; o mapa em que votei fica marcado e mostra quantos colegas votaram nele. */
+.veto-maps { grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.veto-steps { flex-wrap: wrap; }
+.map-card.voted { box-shadow: inset 0 0 0 3px rgba(255,200,60,.95), 0 0 24px rgba(255,200,60,.3); }
+.map-votes { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(10,12,16,.82); border: 1px solid rgba(255,200,60,.6); font-size: 11px; font-weight: 700; text-align: left; animation: veto-banner-in .25s cubic-bezier(.2,.8,.2,1) both; }
+.map-votes b { font-size: 18px; color: #ffd36b; }
+.map-votes span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255,255,255,.85); }

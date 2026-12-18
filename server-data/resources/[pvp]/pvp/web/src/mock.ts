@@ -248,16 +248,27 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
   } else if (event === 'mm:cancel') {
     emitNui('party:update', data.party)
   } else if (event === 'match:ban') {
-    const maps = mockMatch.maps.map(m => (m.id === payload.map ? { ...m, bannedBy: mockMatch.myTeam } : m))
-    mockMatch = { ...mockMatch, maps, turn: 'defenders', timeLeft: 20 }
+    // Voto (até 2 por jogador); um colega (id 4) vota no mesmo. Com 2 votos meus, bane o mais votado e a outra equipa bane.
+    const me = 1
+    let maps = mockMatch.maps.map(m => {
+      if (m.id !== payload.map) return m
+      const votes = m.votes ?? []
+      return { ...m, votes: votes.includes(me) ? votes.filter(v => v !== me) : [...votes, me, ...(votes.includes(4) ? [] : [4])] }
+    })
+    const used = maps.filter(m => m.votes?.includes(me)).length
+    if (used > 2) return { ok: false, error: 'Já usaste os teus 2 votos.' }
+    mockMatch = { ...mockMatch, maps }
     emitNui('match:update', mockMatch)
-    setTimeout(() => {
-      const rest = mockMatch.maps.filter(m => !m.bannedBy)
-      const maps2 = mockMatch.maps.map(m => (m.id === rest[0].id ? { ...m, bannedBy: 'defenders' as const } : m))
-      mockMatch = { ...mockMatch, maps: maps2, phase: 'ready', turn: undefined, map: rest[1].id, timeLeft: 6 }
+    if (used === 2) setTimeout(() => {
+      const top = [...mockMatch.maps].filter(m => !m.bannedBy).sort((a, b) => (b.votes?.length ?? 0) - (a.votes?.length ?? 0))[0]
+      maps = mockMatch.maps.map(m => ({ ...m, votes: undefined, bannedBy: m.id === top.id ? mockMatch.myTeam : m.bannedBy }))
+      const rest = maps.filter(m => !m.bannedBy)
+      if (rest.length > 1) maps = maps.map(m => (m.id === rest[0].id ? { ...m, bannedBy: 'defenders' as const } : m))
+      const left = maps.filter(m => !m.bannedBy)
+      mockMatch = left.length > 1 ? { ...mockMatch, maps, turn: 'attackers', timeLeft: 20 } : { ...mockMatch, maps, phase: 'ready', turn: undefined, map: left[0].id, timeLeft: 6 }
       emitNui('match:update', mockMatch)
-      setTimeout(startMockGame, 6000)
-    }, 2500)
+      if (left.length <= 1) setTimeout(startMockGame, 6000)
+    }, 1200)
   } else if (event === 'ranking:get') {
     const names = ['Nyx', 'Vortex', 'Kaze', 'Sara', 'Duarte', 'Miguel', 'Rafa', 'Inês', 'Leo', 'Bruno', 'Marta', 'Zé', 'Hugo', 'Rita']
     const top = names.map((name, i) => {
@@ -547,7 +558,10 @@ export function loadMock() {
       { id: 'docks', label: 'Porto', color: '#2f6f9f', description: 'Contentores e gruas no porto de Los Santos. Linhas longas e flancos apertados.' },
       { id: 'refinery', label: 'Refinaria', color: '#b5652b', description: 'Tubagens, tanques e passadiços em vários níveis.' },
       { id: 'quarry', label: 'Pedreira', color: '#8a7356', description: 'Terreno irregular com cobertura natural e terraços.' },
+      { id: 'post', label: 'Post OP', color: '#7a5a2f', description: 'Telhados e armazéns dos correios.' },
+      { id: 'farm', label: 'Quinta', color: '#4f7a3a', description: 'Celeiros, campos abertos e silos.' },
     ],
+    votesPerPlayer: 2,
     teams: {
       attackers: [...members, { id: 4, name: 'Kaze', rank: members[0].rank }, { id: 20, name: 'Leo', rank: members[2].rank }],
       defenders: ['Nyx', 'Vortex', 'Duarte', 'Sara', 'Miguel'].map((name, i) => ({ id: 30 + i, name, rank: members[i % 3].rank })),

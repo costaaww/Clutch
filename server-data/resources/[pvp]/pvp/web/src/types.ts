@@ -124,6 +124,8 @@ export interface MatchMap {
   description: string
   color: string
   bannedBy?: Side
+  /** Na vez da minha equipa: ids dos colegas que votaram para banir este mapa. */
+  votes?: number[]
 }
 
 export interface Match {
@@ -138,6 +140,8 @@ export interface Match {
   myTeam: Side
   turn?: Side
   firstBan: Side
+  /** Votos de cada jogador por vez (o mais votado da equipa é banido). */
+  votesPerPlayer?: number
   timeLeft: number
   /** Calculado na NUI ao receber. */
   deadline: number
