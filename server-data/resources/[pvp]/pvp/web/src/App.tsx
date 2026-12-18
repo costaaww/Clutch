@@ -19,6 +19,7 @@ import { setBinds } from './binds'
 import { loadMock, mockRun, MOCK_MAPS } from './mock'
 import { MapManager, type MapManagerState } from './components/MapManager'
 import { processClothingPhoto } from './clothingPhoto'
+import { shrinkScreen } from './screenShrink'
 import { PlayPage } from './pages/PlayPage'
 import { LoadoutPage } from './pages/LoadoutPage'
 import { PassPage } from './pages/PassPage'
@@ -140,6 +141,7 @@ export default function App() {
   useNuiEvent<GameResult>('game:result', setResult)
   useNuiEvent<MatchDrop[]>('game:drops', d => { if (Array.isArray(d) && d.length) setDrops(d) }) // /pvpdrop (admin)
   useNuiEvent('clothing:photo', processClothingPhoto) // /pvpfotos (admin)
+  useNuiEvent('screens:shrink', shrinkScreen) // painel da staff (client/screens.lua)
   const [mapsState, setMapsState] = useState<MapManagerState | null>(null) // gestor de mapas (/pvpmapas)
   useNuiEvent<MapManagerState | null>('maps:open', data => setMapsState(data && Array.isArray(data.maps) ? data : (isBrowser ? (MOCK_MAPS as MapManagerState) : null)))
   useNuiEvent('maps:close', () => setMapsState(null))

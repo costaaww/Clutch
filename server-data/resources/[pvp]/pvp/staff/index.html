@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Clutch · Painel da staff</title>
+<style>
+  :root { --bg: #0b0d12; --panel: #12151c; --line: #222733; --text: #e8eaef; --dim: #8a90a0; --accent: #ff4f5e; --ok: #3ddc84; --warn: #ffb84d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 12px 20px; background: rgba(11,13,18,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .brand { font-weight: 800; letter-spacing: .12em; }
+  .brand b { color: var(--accent); }
+  .count { color: var(--dim); }
+  header .grow { flex: 1; }
+  input, select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--w, 300px), 1fr)); gap: 14px; padding: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .shot { position: relative; aspect-ratio: 16 / 9; background: #07080b center / cover no-repeat; }
+  .shot .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 12px; }
+  .shot .age { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.65); padding: 1px 6px; border-radius: 4px; font-size: 11px; color: var(--dim); }
+  .shot .age.old { color: var(--warn); }
+  .meta { display: flex; gap: 8px; align-items: center; padding: 8px 10px; }
+  .meta .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #1c2029; color: var(--dim); white-space: nowrap; }
+  .tag.in_match { background: rgba(255,79,94,.15); color: var(--accent); }
+  .tag.searching { background: rgba(255,184,77,.15); color: var(--warn); }
+  .tag.staff { background: rgba(61,220,132,.12); color: var(--ok); }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  #login { min-height: 100vh; display: grid; place-items: center; }
+  #login form { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 28px; width: min(360px, 92vw); display: grid; gap: 12px; }
+  #login h1 { margin: 0; font-size: 18px; letter-spacing: .1em; }
+  #login p { margin: 0; color: var(--dim); }
+  #code { font-size: 28px; letter-spacing: .4em; text-align: center; font-family: ui-monospace, Consolas, monospace; }
+  .error { color: var(--accent); min-height: 1.4em; }
+  #live { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.9); display: none; flex-direction: column; }
+  #live.open { display: flex; }
+  #live .bar { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  #live .bar .grow { flex: 1; }
+  #live .view { flex: 1; display: grid; place-items: center; padding: 12px; min-height: 0; }
+  #live img { max-width: 100%; max-height: 100%; border-radius: 6px; background: #000; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .empty { padding: 60px 20px; text-align: center; color: var(--dim); }
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <form id="loginForm" autocomplete="off">
+    <h1>CLUTCH · <span style="color:var(--accent)">STAFF</span></h1>
+    <p>Escreve <b>/painel</b> no jogo e põe aqui o código de 6 dígitos.</p>
+    <input id="code" inputmode="numeric" maxlength="6" placeholder="000000" required>
+    <button class="primary" type="submit">Entrar</button>
+    <div class="error" id="loginError"></div>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <div class="brand">CLUTCH <b>STAFF</b></div>
+    <span class="count" id="count"></span>
+    <div class="grow"></div>
+    <input id="search" placeholder="Procurar nome ou ID">
+    <select id="filter">
+      <option value="">Todos</option>
+      <option value="in_match">Em partida</option>
+      <option value="searching">Na fila</option>
+      <option value="available">No lobby</option>
+    </select>
+    <input id="size" type="range" min="200" max="560" value="300" title="Tamanho">
+    <span class="count" id="me"></span>
+    <button id="logout">Sair</button>
+  </header>
+  <div id="grid"></div>
+  <div class="empty" id="empty" hidden>Ninguém ligado.</div>
+</div>
+
+<div id="live">
+  <div class="bar">
+    <div class="dot"></div>
+    <b id="liveName"></b>
+    <span class="count mono" id="liveInfo"></span>
+    <div class="grow"></div>
+    <button id="liveFull">Ecrã inteiro</button>
+    <button id="liveClose">Fechar (Esc)</button>
+  </div>
+  <div class="view"><img id="liveImg" alt=""></div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id)
+  const STATUS = { in_match: 'Em partida', searching: 'Na fila', available: 'No lobby' }
+  let token = localStorage.getItem('clutchStaffToken') || ''
+  let players = new Map() // id -> { ...dados, img }
+  let since = 0, timer = null, liveId = null, liveSeq = 0, liveFrames = []
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Token': token, ...(opts.headers || {}) } })
+    const data = await res.json().catch(() => ({}))
+    if (res.status === 401 && path !== 'api/login') { logout(); throw new Error(data.error || 'Sessão terminada') }
+    if (!res.ok) throw new Error(data.error || ('Erro ' + res.status))
+    return data
+  }
+
+  function showLogin() { $('app').hidden = true; $('login').hidden = false; $('code').focus() }
+  function showApp() { $('login').hidden = true; $('app').hidden = false; poll() }
+  function logout() { token = ''; localStorage.removeItem('clutchStaffToken'); clearTimeout(timer); closeLive(); players.clear(); since = 0; $('grid').innerHTML = ''; showLogin() }
+
+  $('loginForm').addEventListener('submit', async e => {
+    e.preventDefault()
+    $('loginError').textContent = ''
+    try {
+      const data = await api('api/login', { method: 'POST', body: JSON.stringify({ code: $('code').value }) })
+      token = data.token
+      localStorage.setItem('clutchStaffToken', token)
+      $('code').value = ''
+      showApp()
+    } catch (err) { $('loginError').textContent = err.message }
+  })
+  $('logout').addEventListener('click', logout)
+
+  async function poll() {
+    clearTimeout(timer)
+    try {
+      const data = await api('api/players?since=' + since)
+      $('me').textContent = data.name
+      const seen = new Set()
+      for (const p of data.players) {
+        seen.add(p.id)
+        const old = players.get(p.id)
+        players.set(p.id, { ...p, img: p.img || (old && old.img) || null })
+        if (p.seq > since) since = Math.max(since, p.seq)
+      }
+      for (const id of [...players.keys()]) if (!seen.has(id)) players.delete(id)
+      render(data.now, data.every)
+    } catch (err) { if (!token) return }
+    if (token) timer = setTimeout(poll, 2000)
+  }
+
+  function card(p) {
+    let el = document.querySelector(`.card[data-id="${p.id}"]`)
+    if (!el) {
+      el = document.createElement('div')
+      el.className = 'card'
+      el.dataset.id = p.id
+      el.innerHTML = '<div class="shot"><div class="none">À espera da captura…</div><span class="age mono"></span></div><div class="meta"><span class="name"></span><span class="tag mono pid"></span><span class="tag st"></span></div>'
+      el.addEventListener('click', () => openLive(Number(el.dataset.id)))
+    }
+    return el
+  }
+
+  function render(now, every) {
+    const q = $('search').value.trim().toLowerCase()
+    const f = $('filter').value
+    const list = [...players.values()].filter(p => (!f || p.status === f) && (!q || String(p.name).toLowerCase().includes(q) || String(p.pid) === q.replace('#', '') || String(p.id) === q))
+    const grid = $('grid')
+    const keep = new Set()
+    list.forEach((p, i) => {
+      const el = card(p)
+      keep.add(el)
+      const shot = el.querySelector('.shot')
+      if (p.img && shot.dataset.img !== String(p.seq)) {
+        shot.style.backgroundImage = `url("${p.img}")`
+        shot.dataset.img = String(p.seq)
+        shot.querySelector('.none').hidden = true
+      }
+      const age = el.querySelector('.age')
+      const secs = p.at ? Math.max(0, now - p.at) : null
+      age.textContent = secs === null ? '' : (secs < 2 ? 'agora' : 'há ' + secs + ' s') + ' · ' + p.ping + ' ms'
+      age.classList.toggle('old', secs !== null && secs > every * 3)
+      el.querySelector('.name').textContent = p.name
+      el.querySelector('.pid').textContent = '#' + p.pid
+      const st = el.querySelector('.st')
+      st.textContent = p.staff ? 'Staff' : (STATUS[p.status] || p.status) + (p.match ? ' ' + p.match : '')
+      st.className = 'tag st ' + (p.staff ? 'staff' : p.status)
+      if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] || null)
+    })
+    for (const el of [...grid.children]) if (!keep.has(el)) el.remove()
+    $('count').textContent = players.size + (players.size === 1 ? ' jogador' : ' jogadores')
+    $('empty').hidden = list.length > 0
+    if (liveId !== null) {
+      const p = players.get(liveId)
+      if (p) $('liveName').textContent = `${p.name} #${p.pid}`
+    }
+  }
+  $('search').addEventListener('input', () => render(Date.now() / 1000, 5))
+  $('filter').addEventListener('change', () => render(Date.now() / 1000, 5))
+  $('size').addEventListener('input', e => document.documentElement.style.setProperty('--w', e.target.value + 'px'))
+
+  async function liveLoop(id) {
+    while (liveId === id) {
+      const started = performance.now()
+      try {
+        const data = await api('api/live?id=' + id + '&after=' + liveSeq)
+        if (liveId !== id) break
+        if (data.img) {
+          $('liveImg').src = data.img
+          liveSeq = data.seq
+          liveFrames.push(performance.now())
+        }
+      } catch (err) {
+        if (liveId === id) $('liveInfo').textContent = err.message
+        await new Promise(r => setTimeout(r, 1500))
+        continue
+      }
+      const t = performance.now()
+      liveFrames = liveFrames.filter(x => t - x < 3000)
+      $('liveInfo').textContent = (liveFrames.length / 3).toFixed(1) + ' imagens/s'
+      await new Promise(r => setTimeout(r, Math.max(60, 120 - (performance.now() - started))))
+    }
+  }
+  function openLive(id) {
+    const p = players.get(id)
+    liveId = id; liveSeq = 0; liveFrames = []
+    $('liveImg').src = (p && p.img) || ''
+    $('liveName').textContent = p ? `${p.name} #${p.pid}` : '#' + id
+    $('liveInfo').textContent = 'A ligar…'
+    $('live').classList.add('open')
+    liveLoop(id)
+  }
+  function closeLive() {
+    liveId = null
+    $('live').classList.remove('open')
+    if (document.fullscreenElement) document.exitFullscreen()
+  }
+  $('liveClose').addEventListener('click', closeLive)
+  $('liveFull').addEventListener('click', () => $('live').requestFullscreen && $('live').requestFullscreen())
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLive() })
+
+  token ? showApp() : showLogin()
+})()
+</script>
+</body>
+</html>

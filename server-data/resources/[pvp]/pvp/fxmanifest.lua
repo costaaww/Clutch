@@ -47,6 +47,7 @@ server_scripts {
     'server/whitelist.lua',
     'server/admin.lua',
     'server/anticheat.lua',
+    'server/screens.lua',
 }
 
 client_scripts {
@@ -67,6 +68,7 @@ client_scripts {
     'client/weaponskins.lua',
     'client/admin.lua',
     'client/anticheat.lua',
+    'client/screens.lua',
 }
 
 -- A NUI é compilada (web/ → npm run build) para web/dist.
@@ -80,6 +82,7 @@ files {
     'clothes/*.webp',     -- fotos das peças (geradas pelo /pvpfotos; aparecem depois de "restart pvp")
     'maps/*.webp',        -- imagens dos mapas (tiradas com /pvpmapa)
 }
+-- staff/index.html (painel dos ecrãs) NÃO vai para os jogadores: o servidor lê-o com LoadResourceFile.
 
 -- Skins de armas: os modelos em stream/ são enviados automaticamente; o .ytyp regista-os no jogo.
 data_file 'DLC_ITYP_REQUEST' 'stream/skinforge.ytyp'

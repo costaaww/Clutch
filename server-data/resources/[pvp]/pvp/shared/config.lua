@@ -988,3 +988,20 @@ Config.Anticheat = {
         'pvp:admin:giveCoins', 'pvp:giveMoney', 'pvp:server:addCoins', 'pvp:setAdmin',
     },
 }
+
+-- Painel da staff para ver os ecrãs (server/screens.lua, client/screens.lua, staff/index.html).
+-- Site: http://<ip-do-servidor>:30120/pvp/painel/ (ou o endereço do convar pvp_painel_url). Entrada com um código de
+-- 6 dígitos que a staff recebe em jogo com /painel (válido 2 min, uma vez). A sessão no browser dura SessionHours.
+-- Só se pedem capturas enquanto houver alguém com o painel aberto.
+Config.Screens = {
+    Enabled = true,
+    ThumbEvery = 5,        -- segundos entre capturas de cada jogador (miniaturas)
+    ThumbWidth = 384,      -- largura da miniatura em px (a altura segue o ecrã)
+    ThumbQuality = 0.5,    -- 0-1 (webp)
+    LiveWidth = 960,       -- largura no vídeo ao vivo
+    LiveQuality = 0.55,
+    LiveMaxFps = 6,        -- imagens por segundo no vídeo ao vivo (no máximo; depende da internet do jogador)
+    MaxLive = 2,           -- jogadores em vídeo ao vivo ao mesmo tempo (no servidor todo)
+    SessionHours = 12,
+    MaxImageKB = 400,      -- imagem maior que isto é recusada
+}
