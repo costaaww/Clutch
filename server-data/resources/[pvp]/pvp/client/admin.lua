@@ -1,5 +1,5 @@
 -- Aba Admin (client): só reencaminha para o servidor, que verifica a permissão em cada ação.
-for _, name in ipairs({ 'get', 'kick', 'ban', 'unban', 'endMatch', 'spectate', 'closeReport', 'store' }) do
+for _, name in ipairs({ 'get', 'kick', 'ban', 'unban', 'endMatch', 'spectate', 'closeReport', 'store', 'warn' }) do
     PVP.Forward('admin:' .. name, 'pvp:admin:' .. name)
 end
 
@@ -8,6 +8,13 @@ RegisterNUICallback('admin:leaveLobby', function(_, cb)
     local res = PVP.Localize(lib.callback.await('pvp:admin:leaveLobby', false))
     cb(res)
     if res.ok then PVP.CloseLobby() end
+end)
+
+-- Aviso da staff a todos (/aviso ou aba Admin > Aviso): faixa no topo do ecrã + som, no lobby e em jogo.
+RegisterNetEvent('pvp:warning', function(text)
+    if type(text) ~= 'string' or text == '' then return end
+    PlaySoundFrontend(-1, 'TIMER_STOP', 'HUD_MINI_GAME_SOUNDSET', true)
+    PVP.SendUI('warning', { text = text })
 end)
 
 -- Passou a admin / deixou de ser (/pvpgrupo): a NUI mostra ou esconde a aba Admin.

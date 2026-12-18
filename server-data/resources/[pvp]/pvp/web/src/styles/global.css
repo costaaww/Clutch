@@ -1096,7 +1096,7 @@ body.weapon-view .lobby.covered .vignette::after { background: radial-gradient(e
 .chat-msg b { margin-right: 6px; color: #4fb3ff; }
 .chat-msg.self b { color: var(--accent); }
 .chat-input { display: flex; gap: 6px; margin-top: 10px; }
-.chat-input input, .friend-add input, .report textarea, .report select, .adm-form input {
+.chat-input input, .friend-add input, .report textarea, .report select, .adm-form input, .adm-form textarea {
   flex: 1; min-width: 0; padding: 8px 10px; color: var(--text); font: inherit; font-size: 13px;
   background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: var(--radius); outline: none;
 }
@@ -2547,3 +2547,17 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .map-votes { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(10,12,16,.82); border: 1px solid rgba(255,200,60,.6); font-size: 11px; font-weight: 700; text-align: left; animation: veto-banner-in .25s cubic-bezier(.2,.8,.2,1) both; }
 .map-votes b { font-size: 18px; color: #ffd36b; }
 .map-votes span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255,255,255,.85); }
+
+/* Aviso da staff a todos (/aviso): faixa no topo, por cima do lobby e do HUD. Fixas em px (CEF antigo). */
+.adm-form textarea { resize: none; font-family: inherit; }
+.warning-banner {
+  position: fixed; top: 28px; left: 50%; transform: translateX(-50%); z-index: 80;
+  width: 560px; max-width: calc(100vw - 48px); padding: 14px 20px 16px;
+  background: rgba(18, 21, 28, .92); border: 1px solid rgba(245, 185, 66, .35); border-top: 3px solid var(--warn);
+  border-radius: 6px; box-shadow: 0 16px 40px rgba(0, 0, 0, .4); backdrop-filter: blur(10px);
+  text-align: center; cursor: pointer; pointer-events: auto;
+  animation: warning-in .4s cubic-bezier(.2,.8,.2,1) both;
+}
+.warning-title { display: block; font-size: 11px; font-weight: 800; letter-spacing: .22em; text-transform: uppercase; color: var(--warn); margin-bottom: 6px; }
+.warning-text { font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--text); word-wrap: break-word; overflow-wrap: break-word; white-space: pre-wrap; }
+@keyframes warning-in { from { opacity: 0; transform: translate(-50%, -14px); } to { opacity: 1; transform: translate(-50%, 0); } }

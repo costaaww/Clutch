@@ -24,7 +24,7 @@ interface AdminReport {
 interface AdminData extends Result {
   players?: AdminPlayer[]; matches?: AdminMatch[]; bans?: AdminBan[]; reports?: AdminReport[]; openReports?: number
 }
-type Side = 'reports' | 'bans' | 'ban'
+type Side = 'reports' | 'bans' | 'ban' | 'warn'
 
 const list = <T,>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : [])
 const has = (text: string | number | undefined, q: string) => String(text ?? '').toLowerCase().includes(q)
@@ -80,6 +80,7 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
   const [data, setData] = useState<AdminData | null>(null)
   const [confirm, setConfirm] = useState<string | null>(null)
   const [side, setSide] = useState<Side>('reports')
+  const [warning, setWarning] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [qPlayers, setQPlayers] = useState('')
   const [qMatches, setQMatches] = useState('')
@@ -113,6 +114,11 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
   const ban = async () => {
     const res = await act('ban', 'admin:ban', { pid: Number(pid), reason, hours })
     if (res?.ok) { setPid(''); setReason(''); setSide('bans') }
+  }
+
+  const sendWarning = async () => {
+    const res = await act('warn', 'admin:warn', { text: warning })
+    if (res?.ok) setWarning('')
   }
 
   const prefillBan = (targetPid: number, why = '') => {
@@ -208,6 +214,7 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
           </button>
           <button className={side === 'bans' ? 'active' : ''} onClick={() => setSide('bans')}>{t('Bans')}</button>
           <button className={side === 'ban' ? 'active' : ''} onClick={() => setSide('ban')}>{t('Banir jogador')}</button>
+          <button className={side === 'warn' ? 'active' : ''} onClick={() => setSide('warn')}>{t('Aviso')}</button>
         </div>
 
         {side === 'reports' && (
@@ -326,6 +333,19 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
             <p className="adm-hint">{t('Banir resolve os reports abertos contra o jogador.')}</p>
             <button className={`btn ${confirm === 'ban' ? '' : 'ghost'}`} disabled={!pid} onClick={ban}>
               {confirm === 'ban' ? t('Confirmar ban') : t('Banir')}
+            </button>
+          </div>
+        )}
+
+        {side === 'warn' && (
+          <div className="adm-form">
+            <label className="report-field">
+              <span>{t('Mensagem')}</span>
+              <textarea value={warning} maxLength={200} rows={3} onChange={e => setWarning(e.target.value)} />
+            </label>
+            <p className="adm-hint">{t('Aparece no topo do ecrã de todos os jogadores ligados, no lobby e nas partidas. Também dá com /aviso <mensagem>.')}</p>
+            <button className={`btn ${confirm === 'warn' ? '' : 'ghost'}`} disabled={!warning.trim()} onClick={sendWarning}>
+              {confirm === 'warn' ? t('Confirmar envio') : t('Enviar aviso')}
             </button>
           </div>
         )}

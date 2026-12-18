@@ -386,6 +386,32 @@ lib.callback.register('pvp:admin:leaveLobby', function(src)
     return { ok = true }
 end)
 
+-- Aviso a todos os jogadores ligados (aparece no ecrã, no lobby e nas partidas).
+-- Staff (moderador ou admin) ou a consola: /aviso <mensagem>, ou a aba Admin > Aviso. Máx. 200 caracteres.
+local function broadcastWarning(text, by)
+    text = Reports.Clean(text, 200)
+    if text == '' then return nil end
+    TriggerClientEvent('pvp:warning', -1, text)
+    print(('[pvp] aviso de %s: %s'):format(by, text))
+    return text
+end
+
+RegisterCommand('aviso', function(src, _, raw)
+    local function reply(text)
+        if src == 0 then print('[pvp] ' .. text) else PVP.Notify(src, 'info', text) end
+    end
+    if src ~= 0 and not Admin.IsMod(src) then return reply(T.NoPermission) end
+    local by = src == 0 and 'consola' or (GetPlayerName(src) .. ' [' .. src .. ']')
+    if not broadcastWarning((raw or ''):gsub('^%S+%s*', ''), by) then return reply(T.WarningUsage) end
+end, false)
+
+lib.callback.register('pvp:admin:warn', function(src, data)
+    local p, err = guard(src, 'warn')
+    if not p then return err end
+    if not broadcastWarning(type(data) == 'table' and data.text, p.name) then return fail(T.WarningEmpty) end
+    return { ok = true, message = T.WarningSent }
+end)
+
 -- Autoverificação
 do
     local r, h = Admin.ValidateBan({ reason = '  batota\n', hours = 24 })

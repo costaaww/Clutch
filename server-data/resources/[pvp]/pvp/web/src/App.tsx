@@ -8,6 +8,7 @@ import { Nameplates } from './components/Nameplates'
 import { ResultScreen } from './components/ResultScreen'
 import { DropScreen } from './components/DropScreen'
 import { Toasts } from './components/Toasts'
+import { WarningBanner, type Warning } from './components/WarningBanner'
 import { TopBar } from './components/TopBar'
 import { VetoScreen } from './components/VetoScreen'
 import { MatchFound } from './components/MatchFound'
@@ -112,6 +113,14 @@ export default function App() {
   useNuiEvent<SpectateLoadout | false>('game:spectateHud', data => setSpecLoadout(data || null))
   // Aviso "Zona a fechar" (o client manda quando uma fase da tempestade começa a encolher); some ao fim de 4 s.
   const [closing, setClosing] = useState(0)
+  // Aviso da staff a todos: fica 12 s no ecrã (um novo substitui o anterior e reinicia o tempo).
+  const [warning, setWarning] = useState<Warning | null>(null)
+  useNuiEvent<{ text: string }>('warning', d => { if (d && typeof d.text === 'string' && d.text) setWarning({ text: d.text, key: Date.now() }) })
+  useEffect(() => {
+    if (!warning) return
+    const id = setTimeout(() => setWarning(null), 12000)
+    return () => clearTimeout(id)
+  }, [warning])
   useNuiEvent('game:stormClosing', () => setClosing(Date.now()))
   useNuiEvent('game:end', () => {
     setGame(null)
@@ -255,6 +264,7 @@ export default function App() {
         {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
           : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} closing={closing} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
         {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
+        <WarningBanner warning={warning} onClose={() => setWarning(null)} />
         <Toasts toasts={toasts} />
       </>
     )
@@ -352,6 +362,7 @@ export default function App() {
         <button className="esc-hint" onClick={() => { if (!goBack()) setTab('play') }}><kbd>ESC</kbd> {t('Voltar')}</button>
       )}
       {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
+      <WarningBanner warning={warning} onClose={() => setWarning(null)} />
       <Toasts toasts={toasts} />
     </div>
   )
