@@ -11,6 +11,7 @@ import { Toasts } from './components/Toasts'
 import { TopBar } from './components/TopBar'
 import { VetoScreen } from './components/VetoScreen'
 import { MatchFound } from './components/MatchFound'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { fetchNui, isBrowser, useNuiEvent } from './hooks/useNui'
 import { useToasts } from './hooks/useToasts'
 import { setBinds } from './binds'
@@ -275,6 +276,7 @@ export default function App() {
       )}
 
       <main className="page" key={tab}>
+        <ErrorBoundary>
         {tab === 'play' && (
           <PlayPage modes={lobby.modes} party={party} counts={counts} selfId={lobby.selfId} messages={messages} onInvite={() => setInviteOpen(true)} run={run} />
         )}
@@ -327,6 +329,7 @@ export default function App() {
         )}
         {tab === 'admin' && (lobby.admin || lobby.staff) && <AdminPage run={run} full={!!lobby.admin} />}
         {tab === 'ranking' && <RankingPage profile={lobby.profile} ranks={lobby.ranks} run={run} />}
+        </ErrorBoundary>
       </main>
 
       {coinsOpen && <CoinsModal packages={Array.isArray(lobby.coinPackages) ? lobby.coinPackages : []} onClose={() => setCoinsOpen(false)} />}

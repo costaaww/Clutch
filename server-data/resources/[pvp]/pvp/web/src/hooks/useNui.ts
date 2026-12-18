@@ -14,12 +14,19 @@ export const isBrowser = !window.invokeNative
 export async function fetchNui<T = unknown>(event: string, data: unknown = {}, mock?: T): Promise<T> {
   if (isBrowser) return mock as T
   const resource = window.GetParentResourceName ? window.GetParentResourceName() : 'pvp'
-  const res = await fetch(`https://${resource}/${event}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-    body: JSON.stringify(data),
-  })
-  return res.json()
+  try {
+    const res = await fetch(`https://${resource}/${event}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify(data),
+    })
+    const text = await res.text()
+    return (text ? JSON.parse(text) : undefined) as T
+  } catch (err) {
+    // Callback que não existe no Lua ou resposta inválida: quem chama recebe undefined em vez de uma exceção.
+    console.error(`[pvp] NUI callback ${event} falhou:`, err)
+    return undefined as T
+  }
 }
 
 /** Ouve mensagens SendNUIMessage({ action, data }) enviadas pelo Lua. */

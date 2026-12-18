@@ -25,6 +25,8 @@ export function t(text: string, ...args: (string | number)[]): string {
 const en: Record<string, string> = {
   // Barra de cima
   'Jogar': 'Play',
+  'Esta página teve um erro. Muda de aba e volta a abrir.': 'This page hit an error. Switch tabs and open it again.',
+  'Tentar de novo': 'Try again',
   'Loadout': 'Loadout',
 
   // Loadout
