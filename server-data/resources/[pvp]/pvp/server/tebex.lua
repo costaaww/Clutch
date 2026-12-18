@@ -212,9 +212,10 @@ end
 lib.callback.register('pvp:tebex:redeem', function(src, data)
     local p = PVP.Players[src]
     if not p then return { ok = false, error = T.NotLoaded } end
-    if not redeemAllowed(src) then return { ok = false, error = T.TooFast } end
     local tx = Tebex.ParseCode(type(data) == 'table' and data.code)
-    if not tx then return { ok = false, error = T.TebexBadCode } end
+    -- Não é tbx-…: é um código do servidor (ex. ABERTURA) → mesma lógica e mensagens do campo Código (server/admin.lua).
+    if not tx then return Store.RedeemCode(src, data) end
+    if not redeemAllowed(src) then return { ok = false, error = T.TooFast } end
 
     local row = MySQL.single.await('SELECT coins, status FROM pvp_tebex_transactions WHERE transaction_id = ?', { tx })
     if not row then

@@ -43,7 +43,8 @@ function RedeemCode({ run, onCoins }: { run: Run; onCoins: (coins: number) => vo
   const [code, setCode] = useState('')
   const [state, setState] = useState<{ kind: 'idle' | 'busy' | 'ok' | 'error'; text?: string }>({ kind: 'idle' })
   const clean = code.trim().toLowerCase()
-  const valid = /^tbx-[a-z0-9-]+$/.test(clean)
+  // tbx-… = Tebex; outro texto = código do servidor (ex. ABERTURA). Quem decide é o servidor.
+  const valid = /^[a-z0-9_-]+$/.test(clean)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -60,17 +61,17 @@ function RedeemCode({ run, onCoins }: { run: Run; onCoins: (coins: number) => vo
   return (
     <form className="coin-redeem" onSubmit={submit}>
       <div className="coin-redeem-head">
-        <b>{t('Resgatar código Tebex')}</b>
-        <span className="muted small">{t('As Coins não chegaram ou estão a demorar? Cola aqui o ID da transação (começa por tbx-), que está no email ou no recibo da Tebex.')}</span>
+        <b>{t('Resgatar código')}</b>
+        <span className="muted small">{t('Código do servidor (ex. de um evento) ou, se as Coins não chegaram, o ID da transação Tebex (começa por tbx-), que está no email ou no recibo.')}</span>
       </div>
       <div className="coin-redeem-row">
-        <input className="coin-redeem-input" placeholder="tbx-10635126a12290-4b95de" value={code} spellCheck={false} maxLength={64}
+        <input className="coin-redeem-input" placeholder={t('Código Tebex ou código do servidor')} value={code} spellCheck={false} maxLength={64}
           onChange={e => { setCode(e.target.value); if (state.kind !== 'busy') setState({ kind: 'idle' }) }} />
         <button className="btn" type="submit" disabled={!valid || state.kind === 'busy'}>
           {state.kind === 'busy' ? t('A verificar…') : t('Resgatar código')}
         </button>
       </div>
-      {code.trim() !== '' && !valid && state.kind === 'idle' && <span className="coin-redeem-msg error">{t('O código tem de começar por tbx-')}</span>}
+      {code.trim() !== '' && !valid && state.kind === 'idle' && <span className="coin-redeem-msg error">{t('O código só pode ter letras, números e -')}</span>}
       {state.kind === 'ok' && <span className="coin-redeem-msg ok">✓ {state.text}</span>}
       {state.kind === 'error' && <span className="coin-redeem-msg error">{state.text}</span>}
     </form>

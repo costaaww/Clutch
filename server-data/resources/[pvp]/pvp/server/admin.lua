@@ -644,7 +644,8 @@ do -- autoverificação (código de teste temporário: não depende do que está
     assert(#Store.BoxIds({}, 'amberforge', 5) == 5)
 end
 
-lib.callback.register('pvp:code:redeem', function(src, data)
+--- Usa um código do servidor (Config.Codes). Também chamado pelo resgate Tebex quando o código não é tbx-….
+function Store.RedeemCode(src, data)
     local p = PVP.Players[src]
     if not p then return { ok = false, error = T.NotLoaded } end
     if buying[src] or not Utils.Throttle(src, 'code:redeem', 2000) then return { ok = false, error = T.TooFast } end
@@ -669,7 +670,8 @@ lib.callback.register('pvp:code:redeem', function(src, data)
     for _, id in ipairs(ids) do p.inventory[id] = os.time() end
     print(('[pvp] código %s usado por %s (pid %s): %dx %s + %d chaves'):format(code, GetPlayerName(src) or '?', tostring(p.pid), boxes, crate.id, keys))
     return { ok = true, message = T.CodeRedeemed:format(boxes, crate.label, keys), crate = crate.id }
-end)
+end
+lib.callback.register('pvp:code:redeem', Store.RedeemCode)
 
 --- Recompensas que ainda podem sair a este jogador: { id, ... }. items vazio = todas as peças de roupa pagas.
 function Store.Drops(crate, sex, inventory)
