@@ -1068,10 +1068,33 @@ RegisterNetEvent('pvp:game:kill', function(feed)
     end
 end)
 
--- Partida terminada por um admin: sem ecrã de resultado.
-RegisterNetEvent('pvp:game:cancelled', function()
+--- Aviso grande no meio do ecrã (o mesmo estilo do "WASTED" do GTA Online) durante ms milissegundos.
+local function bigMessage(title, text, ms)
+    local sf = RequestScaleformMovie('MP_BIG_MESSAGE_FREEMODE')
+    local timeout = GetGameTimer() + 2000
+    while not HasScaleformMovieLoaded(sf) and GetGameTimer() < timeout do Wait(0) end
+    if not HasScaleformMovieLoaded(sf) then return end
+    BeginScaleformMovieMethod(sf, 'SHOW_SHARD_WASTED_MP_MESSAGE')
+    ScaleformMovieMethodAddParamTextureNameString(title)
+    ScaleformMovieMethodAddParamTextureNameString(text)
+    ScaleformMovieMethodAddParamInt(5)
+    EndScaleformMovieMethod()
+    local untilAt = GetGameTimer() + ms
+    while GetGameTimer() < untilAt do
+        DrawScaleformMovieFullscreen(sf, 255, 255, 255, 255, 0)
+        Wait(0)
+    end
+    SetScaleformMovieAsNoLongerNeeded(sf)
+end
+
+-- Partida cancelada (por um admin ou pelo anti-batota): sem ecrã de resultado; o motivo aparece em grande
+-- no meio do ecrã antes de voltar ao lobby.
+RegisterNetEvent('pvp:game:cancelled', function(text)
     if not Game.active then return end
     stop()
+    if type(text) == 'string' and text ~= '' then
+        bigMessage(PVP.T(Config.Text.MatchCancelledTitle), PVP.T(text), 6000)
+    end
     PVP.OpenLobby()
 end)
 

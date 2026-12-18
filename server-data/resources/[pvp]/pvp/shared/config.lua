@@ -835,6 +835,8 @@ Config.Text = {
     -- Admin
     NoPermission = 'Não tens permissão.',
     MatchCancelled = 'A partida foi terminada por um administrador. Não conta para o rank.',
+    MatchCancelledCheater = 'Havia um jogador com batota nesta partida. Foi cancelada e não conta para o rank.',
+    MatchCancelledTitle = 'PARTIDA CANCELADA',
     MatchNotFound = 'Essa partida já não está a decorrer.',
     AdminMatchEnded = 'Partida terminada.',
     AdminKicked = '%s foi expulso do servidor.',

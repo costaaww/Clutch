@@ -79,6 +79,13 @@ function Anticheat.Detect(src, kind, detail)
         player = { name = name, pid = p and p.pid, identifier = p and p.identifier },
     }
 
+    -- Expulso/banido a meio de uma partida: a partida é cancelada para todos (não conta para o rank) e cada
+    -- jogador vê no ecrã que foi por haver um jogador com batota.
+    if action ~= 'log' then
+        local matchId = Game.MatchOf(src)
+        if matchId then pcall(Game.Cancel, matchId, T.MatchCancelledCheater) end
+    end
+
     if action == 'ban' then
         punished[src] = true
         info.banId = Admin.AutoBan(src, ('Anti-batota: %s'):format(d.label), C.BanHours)

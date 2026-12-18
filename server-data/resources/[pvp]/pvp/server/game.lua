@@ -1548,7 +1548,8 @@ function Game.MatchOf(src)
 end
 
 --- Termina uma partida sem vencedor: ninguém ganha nem perde MMR, desafios ou XP. Devolve true se existia.
-function Game.Cancel(matchId)
+--- text = aviso mostrado a todos (por defeito: terminada por um administrador).
+function Game.Cancel(matchId, text)
     local game = games[matchId]
     if not game or game.phase == 'over' then return false end
     game.phase = 'over'
@@ -1565,11 +1566,11 @@ function Game.Cancel(matchId)
                 RemoveAllPedWeapons(ped, true)
                 SetPedArmour(ped, 0)
             end
-            TriggerClientEvent('pvp:game:cancelled', src)
+            TriggerClientEvent('pvp:game:cancelled', src, text or T.MatchCancelled)
         end
     end
     for src in pairs(game.spectators) do releaseSpectator(src, game) end
-    Matches.Finish(game.match, T.MatchCancelled)
+    Matches.Finish(game.match, text or T.MatchCancelled)
     return true
 end
 
@@ -1795,6 +1796,7 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     if Anticheat then
         local held = hashOf(GetSelectedPedWeapon(GetPlayerPed(sender)))
         if held and held ~= hash then Anticheat.KillMenu(sender, hash, held) end
+        if game.phase == 'over' then return CancelEvent() end -- o anti-batota cancelou a partida
     end
 
     local s = wstat(pl, weapon.id)
@@ -1922,6 +1924,7 @@ CreateThread(function()
 
             if checkWeapons and game.phase == 'live' then
                 for _, src in ipairs(active(game)) do
+                    if game.phase ~= 'live' then break end -- o anti-batota cancelou a partida a meio da verificação
                     local pl = game.players[src]
                     local ped = GetPlayerPed(src)
                     if pl.alive and ped ~= 0 then
