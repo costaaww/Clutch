@@ -180,6 +180,9 @@ Config.Game = {
     -- Aplicado no jogo de quem leva o tiro; nunca entre colegas de equipa. Arma sem entrada = dano normal do GTA.
     AntiTank = {
         Enabled = true,
+        -- Ossos que contam como cabeça: 31086 = SKEL_Head, 12844 = IK_Head (o GTA às vezes dá este num tiro na cara).
+        -- O pescoço (39317) fica de fora de propósito: um tiro no pescoço não é headshot.
+        Bones = { 31086, 12844 },
         -- 18/12: todas as distâncias dobradas (pedido do Antonio).
         HeadshotDistance = {
             WEAPON_SNSPISTOL_MK2 = 40.0,

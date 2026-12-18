@@ -114,6 +114,11 @@ local function isDead(ped)
     return IsEntityDead(ped) or IsPedFatallyInjured(ped)
 end
 
+-- Ossos que contam como cabeça (Config.Game.AntiTank.Bones): o antitank e o headshot do killfeed.
+local HEAD_BONES = {}
+for _, b in ipairs((Config.Game.AntiTank or {}).Bones or { 31086, 12844 }) do HEAD_BONES[b] = true end
+local function isHeadBone(bone) return bone ~= nil and HEAD_BONES[bone] == true end
+
 local function resurrect(pos)
     NetworkResurrectLocalPlayer(pos.x, pos.y, pos.z, 0.0, 0, false)
     TriggerEvent('esx:onPlayerSpawn') -- o ESX volta a marcar o jogador como vivo
@@ -170,7 +175,7 @@ local function reportDeath(ped)
         killerId = GetPlayerServerId(NetworkGetPlayerIndexFromPed(source))
     end
     local hit, bone = GetPedLastDamageBone(ped)
-    local weapon, headshot = GetPedCauseOfDeath(ped), hit and bone == 31086
+    local weapon, headshot = GetPedCauseOfDeath(ped), hit and isHeadBone(bone)
     -- Morte pelo antitank: o GTA pode não saber quem matou (foi o meu jogo a aplicar o dano).
     if headKill and GetGameTimer() - headKill.at < 3000 then
         killerId, weapon, headshot = killerId or headKill.attacker, headKill.weapon, true
@@ -975,6 +980,11 @@ local function gameLoop()
         drawTeammateNames()
 
         if alive and isDead(ped) then reportDeath(ped) end
+        if alive and (Config.Game.AntiTank or {}).Enabled then
+            -- Capacetes da loja não protegem da bala na cabeça (flag 438 = DisableHelmetArmor) e há sempre críticos.
+            SetPedConfigFlag(ped, 438, true)
+            SetPedSuffersCriticalHits(ped, true)
+        end
 
         if spectating then
             if IsControlJustPressed(0, 24) then cycleSpectate(1) -- clique esquerdo: seguinte
@@ -1323,21 +1333,27 @@ for name, dist in pairs((Config.Game.AntiTank or {}).HeadshotDistance or {}) do 
 
 AddEventHandler('entityDamaged', function(victim, attacker, weapon)
     if not Game.active or not alive or not (Config.Game.AntiTank or {}).Enabled then return end
-    if not Game.state or Game.state.phase ~= 'live' then return end
+    if not Game.state or Game.state.phase ~= 'live' or not Game.state.myTeam then return end -- sem equipa conhecida: não arrisca
     local me = PlayerPedId()
-    if victim ~= me or not attacker or attacker == me or not DoesEntityExist(attacker) or not IsEntityAPed(attacker) or not IsPedAPlayer(attacker) then return end
+    if victim ~= me or not attacker or attacker == me or not DoesEntityExist(attacker) then return end
+    -- Quem dispara de dentro de um carro pode chegar como o veículo: usa quem vai ao volante.
+    if IsEntityAVehicle(attacker) then attacker = GetPedInVehicleSeat(attacker, -1) end
+    if not attacker or attacker == 0 or not IsEntityAPed(attacker) or not IsPedAPlayer(attacker) then return end
     local hash = (tonumber(weapon) or 0) & 0xFFFFFFFF
     local maxDist = ANTITANK[hash]
     if not maxDist then return end
     local attackerId = GetPlayerServerId(NetworkGetPlayerIndexFromPed(attacker))
-    if teammateIds()[attackerId] then return end -- mesma equipa: não se aplica
-    local _, bone = GetPedLastDamageBone(victim)
-    ClearPedLastDamageBone(victim) -- o próximo tiro lê o seu próprio osso
-    if bone ~= 31086 then return end
-    if #(GetEntityCoords(me) - GetEntityCoords(attacker)) > maxDist then return end
+    if not attackerId or attackerId <= 0 or teammateIds()[attackerId] then return end -- mesma equipa: não se aplica
+    -- O osso já não se apaga (ClearPedLastDamageBone): o reportDeath também o lê para o headshot do killfeed,
+    -- e cada tiro novo escreve o seu próprio osso.
+    local hit, bone = GetPedLastDamageBone(victim)
+    if not hit or not isHeadBone(bone) then return end
+    if #(GetPedBoneCoords(me, bone, 0.0, 0.0, 0.0) - GetEntityCoords(attacker)) > maxDist then return end
     headKill = { attacker = attackerId, weapon = hash, at = GetGameTimer() }
+    -- Morte garantida: tira o colete e põe a vida a 0 (o ApplyDamageToPed de 400 podia não chegar).
+    -- Vida a descer não é sinalizada pelo anti-batota (só vida acima do máximo ou a subir sozinha).
     SetPedArmour(victim, 0)
-    ApplyDamageToPed(victim, 400, true)
+    SetEntityHealth(victim, 0)
 end)
 
 -- Quem me acerta conta para as assistências (só a vítima precisa de saber).
