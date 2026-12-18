@@ -80,10 +80,12 @@ Config.Matchmaking = {
 }
 
 Config.Veto = {
-    MapsOffered = 5,       -- as equipas banem à vez até sobrar 1 (com 5 mapas: 4 banimentos)
-    VotesPerPlayer = 2,    -- cada jogador da equipa da vez vota em até 2 mapas; o mais votado é banido (empate = sorteio)
+    MapsOffered = 5,       -- mapas sorteados para o veto; no fim sobra 1
+    Turns = 2,             -- rondas de banimento: uma por equipa (a sorteada e depois a outra)
+    VotesPerPlayer = 2,    -- cada jogador da equipa da vez vota em até 2 mapas; os mais votados são banidos (empate = sorteio)
+                           -- com 5 mapas e 2 rondas, cada equipa bane 2 mapas e sobra 1
     DrawTime = 5,          -- segundos a mostrar o sorteio da equipa que bane primeiro
-    BanTime = 20,          -- segundos por banimento; ao expirar é banido o mais votado (sem votos: aleatório)
+    BanTime = 20,          -- segundos por ronda de banimento; ao expirar são banidos os mais votados (sem votos: aleatório)
     ResultTime = 5,        -- segundos a mostrar o mapa escolhido
 }
 

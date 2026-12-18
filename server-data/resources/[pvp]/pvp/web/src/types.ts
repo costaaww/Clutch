@@ -155,8 +155,12 @@ export interface Match {
   myTeam: Side
   turn?: Side
   firstBan: Side
-  /** Votos de cada jogador por vez (o mais votado da equipa é banido). */
+  /** Votos de cada jogador por ronda (os mais votados da equipa são banidos). */
   votesPerPlayer?: number
+  /** Rondas de banimento (uma por equipa), rondas já feitas e quantos mapas a ronda atual bane. */
+  turns?: number
+  turnsDone?: number
+  bansThisTurn?: number
   timeLeft: number
   /** Calculado na NUI ao receber. */
   deadline: number

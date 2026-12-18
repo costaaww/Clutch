@@ -219,6 +219,8 @@ const en: Record<string, string> = {
   'Partida encontrada · {0}': 'Match found · {0}',
   '{0}.º': '{0}.',
   'Banimento · {0}': 'Ban · {0}',
+  'Ronda de banimento · {0}': 'Ban round · {0}',
+  'Vota em até {0} mapas · os {2} mais votados são banidos · {1} / {0} votos usados': 'Vote for up to {0} maps · the {2} most voted get banned · {1} / {0} votes used',
   ' (tu)': ' (you)',
   'Banido · {0}': 'Banned · {0}',
   'A jogar': 'Playing',

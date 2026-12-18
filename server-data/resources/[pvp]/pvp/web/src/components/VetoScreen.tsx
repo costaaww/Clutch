@@ -33,8 +33,8 @@ function turnPing() {
   } catch { /* sem áudio: fica só o visual */ }
 }
 
-/** Escolha de mapa: 5 mapas; as equipas banem à vez até sobrar 1. Em cada vez, cada jogador da equipa vota em até
- *  2 mapas e o mais votado é banido (empate: sorteio). */
+/** Escolha de mapa: 5 mapas e 2 rondas de banimento, uma por equipa. Em cada ronda, cada jogador da equipa vota em até
+ *  2 mapas e os 2 mais votados são banidos (empate: sorteio). Sobra 1 mapa. */
 export function VetoScreen({ match, modes, selfId, run }: Props) {
   const now = useNow()
   const left = match.deadline - now
@@ -50,14 +50,15 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
   else if (myTurn) headline = t('A tua equipa vota para banir')
   else headline = t('{0} a banir', SIDE_LABEL[match.turn!])
 
-  // Turnos: as equipas alternam a partir da sorteada até sobrar 1 mapa.
-  const bans = match.maps.filter(m => m.bannedBy).length
+  // Rondas: uma por equipa, a começar pela sorteada.
+  const done = match.turnsDone ?? 0
   const second: Side = match.firstBan === 'attackers' ? 'defenders' : 'attackers'
-  const order: Side[] = Array.from({ length: Math.max(1, match.maps.length - 1) }, (_, i) => (i % 2 === 0 ? match.firstBan : second))
+  const order: Side[] = Array.from({ length: Math.max(1, match.turns ?? 2) }, (_, i) => (i % 2 === 0 ? match.firstBan : second))
   const perPlayer = match.votesPerPlayer ?? 2
+  const banCount = match.bansThisTurn ?? 2
   const myVotes = match.maps.filter(m => m.votes?.includes(selfId)).length
   const names = new Map(match.teams[match.myTeam].map(p => [p.id, p.name]))
-  const stepState = (i: number) => (i < bans ? 'done' : i === bans && match.phase === 'veto' ? 'active' : '')
+  const stepState = (i: number) => (i < done || match.phase === 'ready' ? 'done' : i === done && match.phase === 'veto' ? 'active' : '')
 
   const team = (side: Side) => (
     <div className={`veto-team ${side} ${side === match.myTeam ? 'mine' : ''} ${match.turn === side ? 'turn' : ''}`}>
@@ -83,7 +84,7 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
           <div key={turnState} className={`veto-banner ${turnState}`}>
             <span className="veto-banner-text">{turnState === 'mine' ? t('A tua equipa está a banir') : t('A equipa adversária está a banir…')}</span>
             <span className={`veto-banner-clock mono ${left < 5000 ? 'urgent' : ''}`}>{formatClock(left)}</span>
-            {turnState === 'mine' && <span className="veto-banner-hint">{t('Vota em até {0} mapas para banir · {1} / {0} votos usados', perPlayer, myVotes)}</span>}
+            {turnState === 'mine' && <span className="veto-banner-hint">{t('Vota em até {0} mapas · os {2} mais votados são banidos · {1} / {0} votos usados', perPlayer, myVotes, banCount)}</span>}
           </div>
         ) : (
           <>
@@ -94,7 +95,7 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
         <div className={`veto-steps ${match.phase === 'draw' ? 'drawing' : ''}`}>
           {order.map((side, i) => (
             <div key={i} className={`veto-step ${side} ${stepState(i)}`}>
-              <span className="mono">{t('{0}.º', i + 1)}</span> {t('Banimento · {0}', SIDE_LABEL[side])}
+              <span className="mono">{t('{0}.º', i + 1)}</span> {t('Ronda de banimento · {0}', SIDE_LABEL[side])}
               {side === match.myTeam && t(' (tu)')}
             </div>
           ))}

@@ -260,12 +260,13 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     mockMatch = { ...mockMatch, maps }
     emitNui('match:update', mockMatch)
     if (used === 2) setTimeout(() => {
-      const top = [...mockMatch.maps].filter(m => !m.bannedBy).sort((a, b) => (b.votes?.length ?? 0) - (a.votes?.length ?? 0))[0]
-      maps = mockMatch.maps.map(m => ({ ...m, votes: undefined, bannedBy: m.id === top.id ? mockMatch.myTeam : m.bannedBy }))
-      const rest = maps.filter(m => !m.bannedBy)
-      if (rest.length > 1) maps = maps.map(m => (m.id === rest[0].id ? { ...m, bannedBy: 'defenders' as const } : m))
+      // A minha equipa bane os 2 mais votados; a outra ronda (adversária) bane mais 2 e sobra 1.
+      const top = [...mockMatch.maps].filter(m => !m.bannedBy).sort((a, b) => (b.votes?.length ?? 0) - (a.votes?.length ?? 0)).slice(0, 2).map(m => m.id)
+      maps = mockMatch.maps.map(m => ({ ...m, votes: undefined, bannedBy: top.includes(m.id) ? mockMatch.myTeam : m.bannedBy }))
+      const rest = maps.filter(m => !m.bannedBy).slice(0, 2).map(m => m.id)
+      maps = maps.map(m => (rest.includes(m.id) ? { ...m, bannedBy: 'defenders' as const } : m))
       const left = maps.filter(m => !m.bannedBy)
-      mockMatch = left.length > 1 ? { ...mockMatch, maps, turn: 'attackers', timeLeft: 20 } : { ...mockMatch, maps, phase: 'ready', turn: undefined, map: left[0].id, timeLeft: 6 }
+      mockMatch = { ...mockMatch, maps, phase: 'ready', turn: undefined, map: left[0].id, timeLeft: 6, turnsDone: 2 }
       emitNui('match:update', mockMatch)
       if (left.length <= 1) setTimeout(startMockGame, 6000)
     }, 1200)
