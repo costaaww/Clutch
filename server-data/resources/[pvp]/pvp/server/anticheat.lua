@@ -31,6 +31,22 @@ local punished = {}  -- [src] = true: já expulso/banido (não repete)
 local lastLog = {}   -- [src..kind] = os.time() do último aviso só de registo
 local heartbeat = {} -- [src] = GetGameTimer() do último sinal de vida
 local restarted = {} -- [resource] = GetGameTimer() do último start/stop no servidor
+local blasts = {}    -- explosões recentes { x, y, z, at }: quem estiver perto pode ser projetado (não é NoClip)
+local BLAST_RADIUS, BLAST_GRACE, VEHICLE_GRACE = 40.0, 6000, 4000
+
+--- Houve uma explosão perto desta posição nos últimos BLAST_GRACE ms?
+local function nearBlast(pos, now)
+    for i = #blasts, 1, -1 do
+        local b = blasts[i]
+        if now - b.at > BLAST_GRACE then
+            table.remove(blasts, i)
+        else
+            local dx, dy, dz = pos.x - b.x, pos.y - b.y, pos.z - b.z
+            if dx * dx + dy * dy + dz * dz < BLAST_RADIUS * BLAST_RADIUS then return true end
+        end
+    end
+    return false
+end
 
 local function srcOf(v)
     local n = math.tointeger(tonumber(v))
@@ -123,6 +139,8 @@ end
 AddEventHandler('explosionEvent', function(sender, ev)
     CancelEvent()
     if type(ev) ~= 'table' then return end
+    local bx, by, bz = tonumber(ev.posX), tonumber(ev.posY), tonumber(ev.posZ)
+    if bx and by and bz and #blasts < 200 then blasts[#blasts + 1] = { x = bx, y = by, z = bz, at = GetGameTimer() } end
     local kind = math.tointeger(tonumber(ev.explosionType)) or -1
     if AMBIENT_EXPLOSION[kind] and not ev.isInvisible then return end
     Anticheat.Detect(sender, 'explosion', ('tipo %d%s%s, dano %.1f'):format(kind, ev.isInvisible and ', invisível' or '',
@@ -235,9 +253,12 @@ local function checkLive(src, pl, ped, now)
 
     local pos = GetEntityCoords(ped)
     local inVehicle = GetVehiclePedIsIn(ped, false) ~= 0
+    if inVehicle then pl.acVehicleAt = now end
     local last = pl.acPos
     pl.acPos = { x = pos.x, y = pos.y, z = pos.z, at = now, vehicle = inVehicle }
     if not last then return end
+    -- Projetado por uma explosão (bomba de gasolina, carro) ou por um carro/ao saltar de um: não é batota.
+    if nearBlast(pos, now) or nearBlast(last, now) then return end
     local dt = (now - last.at) / 1000
     if dt < 0.5 or dt > 3.0 then return end
     local dx, dy, dz = pos.x - last.x, pos.y - last.y, pos.z - last.z
@@ -248,7 +269,7 @@ local function checkLive(src, pl, ped, now)
     if dist > limit then
         return Anticheat.Detect(src, 'teleport', ('%.0f m em %.1f s'):format(dist, dt))
     end
-    if inVehicle or last.vehicle then return end -- a pé nas duas leituras
+    if inVehicle or last.vehicle or now - (pl.acVehicleAt or 0) < VEHICLE_GRACE then return end -- a pé há uns segundos
     if flat / dt > L.FootSpeed then
         Anticheat.Detect(src, 'speed', ('%.1f m/s a pé'):format(flat / dt))
     end
