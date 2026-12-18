@@ -506,7 +506,7 @@ local function protectFixedVehicle(veh)
     SetVehicleEngineCanDegrade(veh, false)
     SetVehicleEngineOn(veh, false, true, true)
     SetVehicleUndriveable(veh, true)
-    SetDontProcessVehicleGlass(veh, true)
+    if SetDontProcessVehicleGlass then SetDontProcessVehicleGlass(veh, true) end -- não existe em todas as versões do jogo
     SetVehicleDoorsLocked(veh, 2)
     SetVehicleDoorsLockedForAllPlayers(veh, true)
     FreezeEntityPosition(veh, true)
@@ -632,12 +632,123 @@ local function placeDots(k, z, alpha)
     end
 end
 
+-- Modo 'thick': o anel é uma linha grossa feita de discos opacos pequenos (opacos, por isso sobrepostos não ficam
+-- manchados) e o lado de fora da zona atual é pintado com quadrados (blips de área, sem sobreposição) até Fill.Depth.
+local thick = { now = {}, next = {} }   -- discos da linha de cada anel
+local fillCells, fillKey = {}, nil      -- [chave do quadrado] = blip
+
+local function clearThick(k)
+    for _, b in ipairs(thick[k]) do if DoesBlipExist(b) then RemoveBlip(b) end end
+    thick[k] = {}
+end
+
+local function clearFill()
+    for _, b in pairs(fillCells) do if DoesBlipExist(b) then RemoveBlip(b) end end
+    fillCells, fillKey = {}, nil
+end
+
+--- Linha grossa do anel k no círculo z: cria os discos uma vez (quantos o primeiro raio pede) e depois só os move.
+local function placeThickRing(k, z, alpha)
+    local M = SC.Minimap
+    local w = M.RingWidth or 9.0
+    local list = thick[k]
+    if #list == 0 then
+        local n = math.max(24, math.min(360, math.ceil(2 * math.pi * z.r / (w * 0.7))))
+        for i = 1, n do
+            local b = AddBlipForRadius(z.x, z.y, 0.0, w / 2)
+            SetBlipColour(b, Config.Storm.ZoneBlipColour)
+            SetBlipAlpha(b, alpha)
+            list[i] = b
+        end
+    end
+    local n = #list
+    for i, b in ipairs(list) do
+        local a = (i - 1) / n * 2 * math.pi
+        SetBlipCoords(b, z.x + math.cos(a) * z.r, z.y + math.sin(a) * z.r, 0.0)
+    end
+end
+
+--- Quadrados que pintam o anel exterior [r, r + Depth] do círculo z (quadtree: grandes longe do anel, pequenos junto
+--- dele; os que cruzam o anel ficam escondidos debaixo da linha). Devolve { [chave] = { x, y, tamanho } }.
+function Game.FillCells(z, F, lineWidth)
+    local cells = {}
+    local inner, outer = z.r + (lineWidth or 0) * 0.25, z.r + F.Depth
+    local minCell, maxCell = F.Cell, F.MaxCell
+    local function visit(x0, y0, size)
+        local nx = math.max(x0, math.min(z.x, x0 + size)) - z.x
+        local ny = math.max(y0, math.min(z.y, y0 + size)) - z.y
+        local near = math.sqrt(nx * nx + ny * ny)
+        local fx = math.max(math.abs(x0 - z.x), math.abs(x0 + size - z.x))
+        local fy = math.max(math.abs(y0 - z.y), math.abs(y0 + size - z.y))
+        local far = math.sqrt(fx * fx + fy * fy)
+        if far <= inner or near >= outer then return end -- todo dentro da zona ou longe demais
+        if near >= inner and size <= maxCell then
+            cells[('%d:%d:%d'):format(math.floor(x0), math.floor(y0), math.floor(size))] = { x0 + size / 2, y0 + size / 2, size }
+        elseif size <= minCell then -- cruza o anel: fica se o centro estiver fora
+            local cx, cy = x0 + size / 2 - z.x, y0 + size / 2 - z.y
+            if math.sqrt(cx * cx + cy * cy) >= inner then
+                cells[('%d:%d:%d'):format(math.floor(x0), math.floor(y0), math.floor(size))] = { x0 + size / 2, y0 + size / 2, size }
+            end
+        else
+            local h = size / 2
+            visit(x0, y0, h); visit(x0 + h, y0, h); visit(x0, y0 + h, h); visit(x0 + h, y0 + h, h)
+        end
+    end
+    -- Grelha alinhada ao mundo (múltiplos de minCell × 2^k): ao encolher, só mudam os quadrados junto ao anel.
+    local top = minCell
+    while top < maxCell do top = top * 2 end
+    local x0 = math.floor((z.x - outer) / top) * top
+    local y0 = math.floor((z.y - outer) / top) * top
+    for x = x0, z.x + outer, top do
+        for y = y0, z.y + outer, top do visit(x, y, top) end
+    end
+    return cells
+end
+do -- nada dentro da zona, nada longe demais, e há quadrados junto ao anel
+    local F = { Depth = 100.0, Cell = 10.0, MaxCell = 80.0 }
+    local cells, n = Game.FillCells({ x = 0.0, y = 0.0, r = 100.0 }, F, 8.0), 0
+    for _, c in pairs(cells) do
+        n = n + 1
+        local d = math.sqrt(c[1] * c[1] + c[2] * c[2])
+        assert(d + c[3] > 100.0 and d - c[3] * 0.75 < 200.0)
+    end
+    assert(n > 20 and n < 800)
+end
+
+--- Pinta o lado de fora da zona atual (só refaz quando o anel muda Step metros; só cria/apaga os quadrados que mudam).
+local function placeFill(z)
+    local F, M = SC.Minimap.Fill, SC.Minimap
+    if not F then return end
+    local step = F.Step or 8.0
+    local key = ('%d:%d:%d'):format(math.floor(z.x / step), math.floor(z.y / step), math.floor(z.r / step))
+    if key == fillKey then return end
+    fillKey = key
+    local wanted = Game.FillCells(z, F, M.RingWidth or 9.0)
+    for k, b in pairs(fillCells) do
+        if not wanted[k] then
+            if DoesBlipExist(b) then RemoveBlip(b) end
+            fillCells[k] = nil
+        end
+    end
+    for k, c in pairs(wanted) do
+        if not fillCells[k] then
+            local b = AddBlipForArea(c[1], c[2], 0.0, c[3], c[3])
+            SetBlipColour(b, F.Colour or 27)
+            SetBlipAlpha(b, F.Alpha or 120)
+            SetBlipAsShortRange(b, false)
+            fillCells[k] = b
+        end
+    end
+end
+
 local function clearZoneBlips()
     for _, k in ipairs({ 'now', 'next' }) do
         if zoneBlips[k] and DoesBlipExist(zoneBlips[k]) then RemoveBlip(zoneBlips[k]) end
         zoneBlips[k], zoneBlips[k .. 'Key'] = nil, nil
         clearDots(k)
+        clearThick(k)
     end
+    clearFill()
 end
 
 --- O anel atual acompanha o fecho (atualizado quando muda ~2 m), o próximo fica fixo.
@@ -651,10 +762,16 @@ local function updateZoneBlips(s)
             if zoneBlips[k] and DoesBlipExist(zoneBlips[k]) then RemoveBlip(zoneBlips[k]) end
             zoneBlips[k] = nil
             local alpha = k == 'now' and SC.ZoneBlipAlpha[1] or SC.ZoneBlipAlpha[2]
-            if z and mode == 'dots' then
+            if z and mode == 'thick' then
+                local a = SC.Minimap.RingAlpha or { 235, 150 }
+                placeThickRing(k, z, k == 'now' and a[1] or a[2])
+                if k == 'now' then placeFill(z) end
+            elseif z and mode == 'dots' then
                 placeDots(k, z, k == 'now' and 255 or 140)
             else
                 clearDots(k)
+                clearThick(k)
+                if k == 'now' then clearFill() end
                 if z and mode == 'edge' then zoneBlips[k] = makeZoneBlip(z, alpha) end
             end
         end
@@ -1189,10 +1306,10 @@ AddEventHandler('pma-voice:radioActive', function(on)
     end)
 end)
 
--- /pvpradar anel dots|edge|off | zoom <n> | reset: muda o anel da zona e o zoom do radar (só o teu, para testar).
+-- /pvpradar anel thick|dots|edge|off | zoom <n> | reset: muda o anel da zona e o zoom do radar (só o teu, para testar).
 RegisterCommand('pvpradar', function(_, args)
     local action = args[1]
-    if (action == 'anel' or action == 'ring') and (args[2] == 'dots' or args[2] == 'edge' or args[2] == 'off') then
+    if (action == 'anel' or action == 'ring') and (args[2] == 'thick' or args[2] == 'dots' or args[2] == 'edge' or args[2] == 'off') then
         radarOpts.ring = args[2]
         clearZoneBlips()
         print(('[pvp] radar: anel da zona = %s'):format(radarOpts.ring))
@@ -1209,7 +1326,7 @@ RegisterCommand('pvpradar', function(_, args)
         SetRadarZoom(radarOpts.zoom)
         print('[pvp] radar: valores da config')
     else
-        print('[pvp] uso: /pvpradar anel dots|edge|off | zoom <0-1400> | refresh | reset')
+        print('[pvp] uso: /pvpradar anel thick|dots|edge|off | zoom <0-1400> | refresh | reset')
     end
 end, false)
 

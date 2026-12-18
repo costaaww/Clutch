@@ -108,7 +108,14 @@ Config.Storm = {
     -- Para testar em jogo: /pvpradar anel dots|edge|off | zoom <n> | reset (só muda o teu radar).
     Minimap = {
         Zoom = 0,        -- zoom do radar (0-1400; maior = vê-se mais longe); 0 = o do GTA
-        Ring = 'edge',   -- anel da zona: 'edge' (contorno do GTA), 'dots' (pontos) ou 'off'
+        Ring = 'thick',  -- anel da zona: 'thick' (linha grossa + fora da zona pintado), 'edge' (contorno fino do GTA),
+                         -- 'dots' (pontos) ou 'off'
+        RingWidth = 9.0, -- 'thick': grossura da linha do anel, em metros do mapa
+        RingAlpha = { 235, 150 }, -- 'thick': opacidade da linha da zona atual e da seguinte
+        -- 'thick': fora da zona atual fica pintado até Depth metros para lá do anel (o que se vê no radar). Colour é
+        -- uma cor de blip do GTA (27 = roxo); Cell/MaxCell = tamanho dos quadrados que pintam (menor = borda mais lisa,
+        -- mas mais blips); Step = de quantos em quantos metros de fecho a pintura é refeita.
+        Fill = { Depth = 220.0, Colour = 27, Alpha = 120, Cell = 12.0, MaxCell = 96.0, Step = 8.0 },
         RingDots = 56,   -- nº de pontos de cada anel
         Refresh = true,  -- no início da partida e em cada ronda refaz o radar (senão podia ficar cinzento até abrir o mapa)
     },

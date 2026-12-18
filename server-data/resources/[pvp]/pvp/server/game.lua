@@ -11,6 +11,7 @@ local SIDES = { 'attackers', 'defenders' }
 local OTHER = { attackers = 'defenders', defenders = 'attackers' }
 local games = {}      -- [matchId] = game
 local playerGame = {} -- [src] = game
+local resyncAll        -- definida mais abaixo (usada antes, em startRound)
 local spectating = {} -- [src] = game (admins a assistir; ver Game.Spectate)
 
 local UNARMED = GetHashKey('WEAPON_UNARMED') & 0xFFFFFFFF
@@ -1203,7 +1204,7 @@ local function resyncPlayer(game, src)
     return true
 end
 
-local function resyncAll(game)
+function resyncAll(game) -- a local declarada no topo
     for _, src in ipairs(active(game)) do resyncPlayer(game, src) end
 end
 
