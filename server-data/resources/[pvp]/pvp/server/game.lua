@@ -1588,7 +1588,8 @@ function Game.Start(match)
     spawnFixedVehicles(game)
     for _, src in ipairs(active(game)) do
         SetPlayerRoutingBucket(src, game.bucket)
-        TriggerClientEvent('pvp:game:start', src, { center = STORM and Storm.Center(map) or map.center, radius = game.stormRadius or map.radius, map = map.label, storm = STORM })
+        TriggerClientEvent('pvp:game:start', src, { center = STORM and Storm.Center(map) or map.center, radius = game.stormRadius or map.radius, map = map.label, storm = STORM,
+            skin = PVP.WithDefaultClothes(PVP.Players[src] and PVP.Players[src].skin) }) -- a roupa do lobby também em partida
     end
 
     startRadio(game)

@@ -1088,8 +1088,26 @@ local function stop()
     clearFarBlips()
 end
 
+--- Veste o próprio PED com a skin do lobby (vinda do servidor). O ESX aplica a skin gravada ao entrar, mas num jogador
+--- novo ela ainda não existia nesse momento e o PED ficava com a roupa base do GTA (tudo 0) durante a partida.
+local function wearOwnSkin(skin)
+    if type(skin) ~= 'table' then return end
+    local model = Appearance.ModelFor(skin)
+    if GetEntityModel(PlayerPedId()) ~= model then
+        RequestModel(model)
+        local untilT = GetGameTimer() + 5000
+        while not HasModelLoaded(model) and GetGameTimer() < untilT do Wait(0) end
+        if HasModelLoaded(model) then
+            SetPlayerModel(PlayerId(), model)
+            SetModelAsNoLongerNeeded(model)
+        end
+    end
+    Appearance.Apply(PlayerPedId(), skin)
+end
+
 RegisterNetEvent('pvp:game:start', function(data)
     zone = { center = data.center, radius = data.radius }
+    CreateThread(function() wearOwnSkin(data.skin) end)
     storm = nil
     Game.active = true
     PVP.match = nil

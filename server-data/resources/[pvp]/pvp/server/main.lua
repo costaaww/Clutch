@@ -124,7 +124,19 @@ local function ensureSkin(src, identifier)
     exports.esx_skin:SaveSkin(src, DEFAULT_SKIN, function(success, reason) done:resolve({ success, reason }) end)
     local result = Citizen.Await(done)
     if not result[1] then print(('[pvp] Aparência por defeito falhou (%s): %s'):format(src, tostring(result[2]))) end
-    return DB.GetSkin(identifier)
+    return DB.GetSkin(identifier) or PVP.WithDefaultClothes({ sex = 0 })
+end
+
+--- Skin com a roupa inicial (Config.Clothing.Default) nas peças que faltam. Sem isto um jogador novo cuja skin ainda
+--- não estava gravada quando o ESX o carregou ficava em partida com a roupa base do GTA (tudo 0).
+function PVP.WithDefaultClothes(skin)
+    local out = {}
+    for k, v in pairs(type(skin) == 'table' and skin or {}) do out[k] = v end
+    if out.sex ~= 0 and out.sex ~= 1 then out.sex = 0 end
+    for key, n in pairs(Config.Clothing.Default[out.sex == 1 and 'f' or 'm'] or {}) do
+        if out[key] == nil then out[key] = n end
+    end
+    return out
 end
 
 local function loadPlayer(src, xPlayer)

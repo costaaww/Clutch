@@ -1,3 +1,4 @@
 b2k-minimap (https://github.com/Bitou2k/b2k-minimap, Bitou2k): hud_reticle.gfx tira o retículo vermelho do GTA
-(fica sempre branco ao apontar a alguém) e minimap.gfx tira as barras de vida/colete do radar.
+(fica sempre branco ao apontar a alguém). O minimap.gfx do b2k saiu (18/12): a meio da partida o radar deslocava-se
+para a direita; as barras de vida/colete do radar escondem-se por script (hideRadarBars em client/game.lua).
 O repositório não tem licença declarada; usado a pedido do dono do servidor.
