@@ -73,7 +73,7 @@ const mockPass: PassData = {
     const item = level % 5 === 0 ? skin('pistol', 'Pistola', 'gala', 'Winter Gala', 'Lendária', '#ffb938', 8000) : null
     return {
       level, freeClaimed: level <= 2, premiumClaimed: false,
-      free: level === 3 ? { crate: true, crateId: 'amberforge', label: 'Caixa Amberforge' } : level === 6 ? { item: 'sound:beep', label: 'Bip', sound: 'beep' } : level === 4 ? { item: 'cloth:m:pants_1:87', clothing: true, label: 'Blue Digital Cargo', slot: 'Calças', icon: '../../clothes/m_pants_1_87.webp', color: '#b9bec7', rarity: 'Comum' } : { coins: level % 5 === 0 ? 150 : 50 },
+      free: level === 3 ? { crate: true, crateId: 'amberforge', label: 'Caixa Amberforge' } : level === 6 ? { item: 'sound:beep', label: 'Bip', sound: 'beep' } : level === 4 ? { item: 'cloth:m:pants_1:87', clothing: true, label: 'Blue Digital Cargo', slot: 'Calças', icon: '../../clothes/m_pants_1_87.webp', color: '#b9bec7', rarity: 'Comum' } : { coins: level === 20 ? 100 : level % 5 === 0 ? 75 : 25 },
       premium: level === 14 ? { item: 'cloth:m:torso_1:361', clothing: true, label: 'Panther Tour Jacket', slot: 'Casaco', icon: '../../clothes/m_torso_1_361.webp', color: '#bd7bff', rarity: 'Épica' } : item ? { item: item.id, label: item.label, weapon: item.weaponLabel, weaponId: item.weapon, model: item.model, icon: item.icon, color: item.color, rarity: item.rarity } : { coins: 100 },
     }
   }),

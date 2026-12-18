@@ -607,6 +607,7 @@ do
     -- Premium: caixas nos níveis 3/7/11/13/18 (alternadas), roupa nos 2/10/14/19 e 120 Coins nos outros 6 níveis (720 Coins).
     local crates = { [3] = 'amberforge', [7] = 'candyrush', [11] = 'amberforge', [13] = 'candyrush', [18] = 'amberforge' }
     local skins = { [5] = 'skin:pistol:gala', [15] = 'skin:combatpdw:gala', [20] = 'skin:advancedrifle:gala' }
+    -- Grátis: 25 Coins nos níveis 1/2/7/9/14/17/19, 75 nos 5/10/15 e 100 no 20 = 500 Coins no total.
     -- Sons de kill (Config.Settings.KillSounds): grátis nos níveis 6 e 12, premium nos 9 e 17.
     local sounds = { free = { [6] = 'sound:beep', [12] = 'sound:bell' }, premium = { [9] = 'sound:success', [17] = 'sound:mission' } }
     -- Roupa (unissexo: a peça de homem dá também a equivalente de mulher, Config.Clothing.Twins / SameNumber).
@@ -618,13 +619,17 @@ do
     }
     for level = 1, 20 do
         Config.BattlePass.Levels[level] = {
-            free = sounds.free[level] and { item = sounds.free[level] } or clothes.free[level] and { item = clothes.free[level] } or level % 5 == 3 and { crate = true } or { coins = level % 5 == 0 and 150 or 50 }, -- caixas nos níveis 3, 8, 13, 18
+            free = sounds.free[level] and { item = sounds.free[level] } or clothes.free[level] and { item = clothes.free[level] } or level % 5 == 3 and { crate = true } or { coins = level == 20 and 100 or level % 5 == 0 and 75 or 25 }, -- caixas nos níveis 3, 8, 13, 18
             premium = sounds.premium[level] and { item = sounds.premium[level] } or clothes.premium[level] and { item = clothes.premium[level] } or skins[level] and { item = skins[level] } or crates[level] and { crate = crates[level] } or { coins = 120 },
         }
     end
-    local premiumCoins = 0
-    for _, l in ipairs(Config.BattlePass.Levels) do premiumCoins = premiumCoins + (l.premium.coins or 0) end
+    local premiumCoins, freeCoins = 0, 0
+    for _, l in ipairs(Config.BattlePass.Levels) do
+        premiumCoins = premiumCoins + (l.premium.coins or 0)
+        freeCoins = freeCoins + (l.free.coins or 0)
+    end
     assert(premiumCoins <= 1200, 'BattlePass: o premium dá mais de 1200 Coins')
+    assert(freeCoins == 500, 'BattlePass: a linha grátis tem de dar 500 Coins (dá ' .. freeCoins .. ')')
 end
 
 -- Reports de jogadores e alertas anti-batota: enviados para um webhook do Discord.
