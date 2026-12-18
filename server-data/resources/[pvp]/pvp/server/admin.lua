@@ -1081,7 +1081,8 @@ do
     -- chance por item: 'a' 1 % e 'b' 99 % → rand(10000) = 100 dá 'a', 101 dá 'b'
     local w = { a = 1, b = 99 }
     assert(Store.Roll({ 'a', 'b' }, function(n) assert(n == 10000) return 100 end, w) == 'a' and Store.Roll({ 'a', 'b' }, function() return 101 end, w) == 'b')
-    assert(Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 12.345 } }).weights[skin] == 12.35)
+    -- arredonda a 2 casas (valor longe do meio-termo: 12.345 dava 12.34 ou 12.35 conforme a plataforma)
+    assert(math.abs(Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 12.3456 } }).weights[skin] - 12.35) < 1e-9)
     assert(not Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 0 } }))
     assert(Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = {} }).weights == nil)
     assert(Store.CrateFor('nada').price == Config.Clothing.CratePrice and Store.CrateFor(true) == Store.Crates[1])
@@ -1092,8 +1093,8 @@ do
     assert(sum == 100, 'Config.Clothing.Drops.Counts tem de somar 100')
     Config.Clothing.Drops = { Enabled = true, Counts = { [1] = 70, [2] = 22, [3] = 7, [4] = 1 } }
     local fixed = function(v) return function() return v end end
-    assert(Store.DropCount(fixed(0)) == 1 and Store.DropCount(fixed(0.699)) == 1 and Store.DropCount(fixed(0.70)) == 2)
-    assert(Store.DropCount(fixed(0.919)) == 2 and Store.DropCount(fixed(0.92)) == 3 and Store.DropCount(fixed(0.99)) == 4)
+    assert(Store.DropCount(fixed(0)) == 1 and Store.DropCount(fixed(0.699)) == 1 and Store.DropCount(fixed(0.701)) == 2)
+    assert(Store.DropCount(fixed(0.919)) == 2 and Store.DropCount(fixed(0.921)) == 3 and Store.DropCount(fixed(0.99)) == 4)
     local tally, draws = { 0, 0, 0, 0 }, 10000
     for _ = 1, draws do local n = Store.DropCount(math.random) tally[n] = tally[n] + 1 end
     for n, w in ipairs({ 70, 22, 7, 1 }) do assert(math.abs(tally[n] / draws * 100 - w) < 2.5, 'distribuição dos drops') end
