@@ -640,6 +640,8 @@ do -- autoverificação (código de teste temporário: não depende do que está
     assert(select(2, Store.CheckCode('__teste', codeTime('2026-12-19 00:00:00'))) == T.CodeExpired)
     assert(select(2, Store.CheckCode('__teste', codeTime('2026-12-17 23:59:59'))) == T.CodeNotStarted)
     assert(select(2, Store.CheckCode('nada', noon)) == T.CodeInvalid and select(2, Store.CheckCode(nil, noon)) == T.CodeInvalid)
+    Config.Codes.__teste = { crate = 'x' } -- sem datas = sempre ativo
+    assert(Store.CheckCode('__teste', 0) == '__teste' and Store.CheckCode('__teste', noon * 2) == '__teste')
     Config.Codes.__teste = nil
     assert(#Store.BoxIds({}, 'amberforge', 5) == 5)
 end
@@ -669,7 +671,7 @@ function Store.RedeemCode(src, data)
     if PVP.Players[src] ~= p then return { ok = false } end
     for _, id in ipairs(ids) do p.inventory[id] = os.time() end
     print(('[pvp] código %s usado por %s (pid %s): %dx %s + %d chaves'):format(code, GetPlayerName(src) or '?', tostring(p.pid), boxes, crate.id, keys))
-    return { ok = true, message = T.CodeRedeemed:format(boxes, crate.label, keys), crate = crate.id }
+    return { ok = true, message = keys > 0 and T.CodeRedeemed:format(boxes, crate.label, keys) or T.CodeRedeemedBoxes:format(boxes, crate.label), crate = crate.id }
 end
 lib.callback.register('pvp:code:redeem', Store.RedeemCode)
 

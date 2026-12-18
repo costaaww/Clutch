@@ -169,6 +169,7 @@ Lang.en = {
     ['Este código já expirou.'] = 'This code has expired.',
     ['Já usaste este código.'] = 'You have already used this code.',
     ['Código ativado: recebeste %d caixas (%s) e %d chaves grátis.'] = 'Code activated: you got %d crates (%s) and %d free keys.',
+    ['Código ativado: recebeste %d caixas (%s).'] = 'Code activated: you got %d crates (%s).',
     ['Recebeste %d caixas: %s. Abre-as no Inventário.'] = 'You received %d crates: %s. Open them in the Inventory.',
     ['Essa caixa não existe.'] = 'That crate does not exist.',
     ['Usa: /pvpdrop <id único do jogador> [1-4]'] = 'Usage: /pvpdrop <player unique id> [1-4]',

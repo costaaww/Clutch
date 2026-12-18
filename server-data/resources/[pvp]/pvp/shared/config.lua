@@ -291,6 +291,7 @@ Config.Crates = {
 -- servidor (Lisboa). crate/boxes = caixas dadas; keys = chaves grátis dessa caixa (abrem-na sem pagar Coins).
 Config.Codes = {
     abertura = { starts = '2026-12-18 00:00:00', ends = '2026-12-18 23:59:59', crate = 'amberforge', boxes = 5, keys = 5 },
+    samurai = { crate = 'candyrush', boxes = 3, keys = 0 }, -- sem datas = sempre ativo (uma vez por jogador)
 }
 
 Config.Clothing = {
@@ -850,6 +851,7 @@ Config.Text = {
     CodeExpired = 'Este código já expirou.',
     CodeUsed = 'Já usaste este código.',
     CodeRedeemed = 'Código ativado: recebeste %d caixas (%s) e %d chaves grátis.',
+    CodeRedeemedBoxes = 'Código ativado: recebeste %d caixas (%s).',
     StoreInvalid = 'Dados inválidos: verifica o id (letras, números, _ ou -), o nome, o preço, a data e as peças.',
     StoreLastBundle = 'Tem de ficar pelo menos um pacote de skins.',
     StoreSaveFailed = 'Não foi possível gravar data/shop.json.',
