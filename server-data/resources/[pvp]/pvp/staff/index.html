@@ -33,10 +33,11 @@
   .tag.staff { background: rgba(61,220,132,.12); color: var(--ok); }
   .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
   #login { min-height: 100vh; display: grid; place-items: center; }
-  #login form { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 28px; width: min(360px, 92vw); display: grid; gap: 12px; }
+  #login .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 28px; width: min(360px, 92vw); display: grid; gap: 12px; }
   #login h1 { margin: 0; font-size: 18px; letter-spacing: .1em; }
   #login p { margin: 0; color: var(--dim); }
-  #code { font-size: 28px; letter-spacing: .4em; text-align: center; font-family: ui-monospace, Consolas, monospace; }
+  .discord { display: block; text-align: center; padding: 11px; border-radius: 6px; background: #5865f2; color: #fff; font-weight: 700; text-decoration: none; }
+  .discord:hover { background: #4752c4; }
   .error { color: var(--accent); min-height: 1.4em; }
   #live { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.9); display: none; flex-direction: column; }
   #live.open { display: flex; }
@@ -51,13 +52,12 @@
 </head>
 <body>
 <div id="login" hidden>
-  <form id="loginForm" autocomplete="off">
+  <div class="box">
     <h1>CLUTCH · <span style="color:var(--accent)">STAFF</span></h1>
-    <p>Escreve <b>/painel</b> no jogo e põe aqui o código de 6 dígitos.</p>
-    <input id="code" inputmode="numeric" maxlength="6" placeholder="000000" required>
-    <button class="primary" type="submit">Entrar</button>
+    <p>Entra com a tua conta do Discord. Só quem tem o cargo de Staff ou Owner no Discord do Clutch consegue ver os ecrãs.</p>
+    <a class="discord" href="api/discord">Entrar com o Discord</a>
     <div class="error" id="loginError"></div>
-  </form>
+  </div>
 </div>
 
 <div id="app" hidden>
@@ -110,30 +110,16 @@
     catch (e) { throw new Error('O servidor não respondeu. Tenta outra vez.') }
     finally { clearTimeout(timeout) }
     const data = await res.json().catch(() => ({}))
-    if (res.status === 401 && !path.startsWith('api/login')) { logout(data.error || 'Sessão terminada. Escreve /painel em jogo.'); throw new Error('401') }
+    if (res.status === 401 && !path.startsWith('api/login')) { logout(data.error || 'Sessão terminada. Entra outra vez com o Discord.'); throw new Error('401') }
     if (!res.ok) throw new Error(data.error || ('Erro ' + res.status))
     return data
   }
 
-  function showLogin() { $('app').hidden = true; $('login').hidden = false; $('code').focus() }
+  function showLogin() { $('app').hidden = true; $('login').hidden = false }
   function showApp() { $('login').hidden = true; $('app').hidden = false; poll() }
   function logout(msg) { token = ''; localStorage.removeItem('clutchStaffToken'); clearTimeout(timer); closeLive(); players.clear(); since = 0; $('grid').innerHTML = ''; showLogin(); $('loginError').textContent = typeof msg === 'string' ? msg : '' }
 
-  $('loginForm').addEventListener('submit', async e => {
-    e.preventDefault()
-    $('loginError').textContent = ''
-    try {
-      $('loginError').textContent = 'A entrar…'
-      const data = await api('api/login?code=' + encodeURIComponent($('code').value.replace(/\D/g, '')))
-      if (!data.token) throw new Error('Resposta inesperada do servidor.')
-      token = data.token
-      localStorage.setItem('clutchStaffToken', token)
-      $('code').value = ''
-      showApp()
-      $('loginError').textContent = ''
-    } catch (err) { $('loginError').textContent = err.message }
-  })
-  $('logout').addEventListener('click', () => logout())
+  $('logout').addEventListener('click', () => { fetch('api/logout?t=' + encodeURIComponent(token)).catch(() => {}); logout() })
 
   async function poll() {
     clearTimeout(timer)
@@ -243,7 +229,12 @@
   $('liveFull').addEventListener('click', () => $('live').requestFullscreen && $('live').requestFullscreen())
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLive() })
 
-  token ? showApp() : showLogin()
+  // Volta do login do Discord: o servidor põe #t=<sessão> ou #erro=<mensagem> no endereço.
+  const hash = new URLSearchParams(location.hash.slice(1))
+  if (location.hash) history.replaceState(null, '', location.pathname)
+  if (hash.get('t')) { token = hash.get('t'); localStorage.setItem('clutchStaffToken', token) }
+  if (token) showApp()
+  else { showLogin(); if (hash.get('erro')) $('loginError').textContent = hash.get('erro') }
 })()
 </script>
 </body>

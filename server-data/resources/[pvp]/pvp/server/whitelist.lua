@@ -61,6 +61,8 @@ function Whitelist.Check(src, identifier)
     return 'Tens de te verificar no nosso Discord para entrar no Clutch PvP.'
 end
 
+Whitelist.FetchRoles = fetchRoles -- também usado pelo painel da staff (server/screens.lua)
+
 function Whitelist.IsOwner(identifier)
     return Whitelist.Owners[identifier] == true
 end

@@ -992,8 +992,8 @@ Config.Anticheat = {
 }
 
 -- Painel da staff para ver os ecrãs (server/screens.lua, client/screens.lua, staff/index.html).
--- Site: http://<ip-do-servidor>:30120/pvp/painel/ (ou o endereço do convar pvp_painel_url). Entrada com um código de
--- 6 dígitos que a staff recebe em jogo com /painel (válido 2 min, uma vez). A sessão no browser dura SessionHours.
+-- Site: http://<ip-do-servidor>:30120/pvp/painel/ (ou o endereço do convar pvp_painel_url). Entrada com o Discord:
+-- só quem tem um dos cargos de Roles no Discord do Clutch. A sessão no browser dura SessionHours.
 -- Só se pedem capturas enquanto houver alguém com o painel aberto.
 Config.Screens = {
     Enabled = true,
@@ -1005,5 +1005,6 @@ Config.Screens = {
     LiveMaxFps = 6,        -- imagens por segundo no vídeo ao vivo (no máximo; depende da internet do jogador)
     MaxLive = 2,           -- jogadores em vídeo ao vivo ao mesmo tempo (no servidor todo)
     SessionHours = 12,
+    Roles = { '1582440647976288366', '1582530441448263802' }, -- Owner, Staff (cargos do Discord)
     MaxImageKB = 400,      -- imagem maior que isto é recusada
 }

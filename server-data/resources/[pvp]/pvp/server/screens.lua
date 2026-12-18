@@ -1,16 +1,17 @@
 -- Painel da staff para ver os ecrãs dos jogadores (site servido pelo próprio FXServer, sem porta nova).
 --   Miniaturas: enquanto há um painel aberto, cada jogador manda uma captura pequena a cada Config.Screens.ThumbEvery s.
 --   Ao vivo: a staff carrega num jogador e esse jogador passa a mandar capturas maiores seguidas (até LiveMaxFps).
---   Entrada: /painel em jogo (staff) ou na consola dá um código de 6 dígitos para pôr no site.
+--   Entrada: login com o Discord; só entra quem tem um dos cargos de Config.Screens.Roles no servidor do Discord
+--   (lidos com o bot da whitelist). Convars: pvp_painel_discord_id (ID da aplicação) e pvp_painel_discord_secret (segredo,
+--   só no cfg privado). Na aplicação do Discord, Redirects: <pvp_painel_url>api/callback
 -- As capturas só existem em memória (nada é gravado) e só chegam ao servidor quando ele as pede.
 Screens = {}
 
 local C = Config.Screens
 local RES = GetCurrentResourceName()
 
-local codes = {}    -- [código] = { name, expires }
+local states = {}   -- [state do OAuth] = expira
 local sessions = {} -- [token] = { name, expires, seen }
-local tries = {}    -- [ip] = { count, reset }
 local thumbs = {}   -- [src] = { img, at, seq }
 local live = {}     -- [src] = { seen (último pedido do browser), img, seq }
 local asked = {}    -- [src] = { thumb = os.clock() do pedido, live = bool }
@@ -30,20 +31,13 @@ end
 
 function Screens.SiteUrl()
     local custom = GetConvar('pvp_painel_url', '')
-    if custom ~= '' then return custom end
+    if custom ~= '' then return custom:match('/$') and custom or custom .. '/' end
     local base = GetConvar('web_baseUrl', '')
     if base ~= '' then return ('https://%s/%s/painel/'):format(base, RES) end
     return ('http://<ip-do-servidor>:30120/%s/painel/'):format(RES)
 end
 
---- Novo código de entrada (6 dígitos, 2 min, uma vez).
-function Screens.NewCode(name)
-    for k, v in pairs(codes) do if v.expires < now() then codes[k] = nil end end
-    local code
-    repeat code = ('%06d'):format(math.random(0, 999999)) until not codes[code]
-    codes[code] = { name = name, expires = now() + 120 }
-    return code
-end
+local allowedRoles -- definida mais abaixo
 
 local function viewerActive() return now() - lastViewer <= 10 end
 
@@ -62,6 +56,17 @@ local function auth(req, query)
     if s.expires < now() then sessions[token] = nil return nil end
     s.seen = now()
     lastViewer = now()
+    -- De 10 em 10 min volta a ver os cargos: quem perder o cargo de staff no Discord sai do painel.
+    if s.discord and now() - (s.checked or 0) > 600 then
+        s.checked = now()
+        CreateThread(function()
+            local roles, err = Whitelist.FetchRoles(s.discord)
+            if (roles and not allowedRoles(roles)) or err == 404 then
+                sessions[token] = nil
+                print(('[pvp] painel da staff: %s perdeu o acesso (cargos do Discord)'):format(s.name))
+            end
+        end)
+    end
     return s
 end
 
@@ -86,28 +91,83 @@ end
 
 local routes = {}
 
-routes['POST /api/login'] = function(req, res, body, query)
-    local ip = (req.address or ''):match('^[^:]+') or '?'
-    local t = tries[ip]
-    if not t or t.reset < now() then t = { count = 0, reset = now() + 60 } tries[ip] = t end
-    t.count = t.count + 1
-    if t.count > 5 then return reply(res, 429, { error = 'Demasiadas tentativas. Espera um minuto.' }) end
-    local ok, data = pcall(json.decode, body or '')
-    if not ok or type(data) ~= 'table' then data = {} end
-    local code = tostring(data.code or (query and query.code) or ''):gsub('%D', '')
-    local c = codes[code]
-    if not c or c.expires < now() then
-        print(('[pvp] painel da staff: código recusado (%s) de %s'):format(code, ip))
-        return reply(res, 401, { error = 'Código errado ou expirado. Escreve /painel em jogo para teres outro.' })
-    end
-    codes[code] = nil
-    local token = randomToken(40)
-    sessions[token] = { name = c.name, expires = now() + C.SessionHours * 3600, seen = now() }
-    print(('[pvp] painel da staff: entrou %s'):format(c.name))
-    reply(res, 200, { token = token, name = c.name })
+local function urlencode(v)
+    return (tostring(v):gsub('[^%w%-_%.~]', function(c) return ('%%%02X'):format(c:byte()) end))
 end
 
-routes['GET /api/login'] = function(req, res, _, query) return routes['POST /api/login'](req, res, nil, query) end
+local function discordConfig()
+    local id, secret = GetConvar('pvp_painel_discord_id', ''), GetConvar('pvp_painel_discord_secret', '')
+    if id == '' or secret == '' then return nil end
+    return id, secret, Screens.SiteUrl() .. 'api/callback'
+end
+
+local function redirect(res, url)
+    res.writeHead(302, { Location = url, ['Cache-Control'] = 'no-store' })
+    res.send('')
+end
+
+--- Volta ao site com o resultado no "#" do endereço (não fica nos logs nem no histórico do servidor).
+local function backToSite(res, params) redirect(res, Screens.SiteUrl() .. '#' .. params) end
+local function loginError(res, text) backToSite(res, 'erro=' .. urlencode(text)) end
+
+function allowedRoles(roles)
+    for _, r in ipairs(roles or {}) do
+        for _, want in ipairs(C.Roles) do if r == want then return true end end
+    end
+    return false
+end
+
+routes['GET /api/discord'] = function(_, res)
+    local id, _, uri = discordConfig()
+    if not id then return loginError(res, 'O login com o Discord ainda não está configurado no servidor.') end
+    for k, v in pairs(states) do if v < now() then states[k] = nil end end
+    local state = randomToken(24)
+    states[state] = now() + 300
+    redirect(res, ('https://discord.com/oauth2/authorize?client_id=%s&response_type=code&scope=identify&redirect_uri=%s&state=%s')
+        :format(urlencode(id), urlencode(uri), state))
+end
+
+routes['GET /api/callback'] = function(_, res, _, query)
+    local id, secret, uri = discordConfig()
+    local state = query.state or ''
+    if not id or not states[state] or states[state] < now() then return loginError(res, 'O login expirou. Tenta outra vez.') end
+    states[state] = nil
+    if (query.code or '') == '' then return loginError(res, 'Login cancelado no Discord.') end
+    local form = ('client_id=%s&client_secret=%s&grant_type=authorization_code&code=%s&redirect_uri=%s')
+        :format(urlencode(id), urlencode(secret), urlencode(query.code), urlencode(uri))
+    PerformHttpRequest('https://discord.com/api/v10/oauth2/token', function(status, body)
+        local ok, tok = pcall(json.decode, body or '')
+        if status ~= 200 or not ok or type(tok) ~= 'table' or not tok.access_token then
+            print(('^1[pvp] painel da staff: o Discord recusou o login (HTTP %s)^7'):format(tostring(status)))
+            return loginError(res, 'O Discord recusou o login. Tenta outra vez.')
+        end
+        PerformHttpRequest('https://discord.com/api/v10/users/@me', function(status2, body2)
+            local ok2, user = pcall(json.decode, body2 or '')
+            if status2 ~= 200 or not ok2 or type(user) ~= 'table' or not user.id then
+                return loginError(res, 'Não consegui ler a tua conta do Discord.')
+            end
+            CreateThread(function()
+                local roles = Whitelist.FetchRoles(user.id)
+                local name = user.global_name or user.username or tostring(user.id)
+                if not allowedRoles(roles) then
+                    print(('[pvp] painel da staff: recusado %s (Discord %s), sem cargo de staff'):format(name, user.id))
+                    return loginError(res, roles and 'A tua conta do Discord não tem o cargo de Staff nem de Owner.'
+                        or 'Não consegui ler os teus cargos no Discord do Clutch (tens de estar no servidor).')
+                end
+                local token = randomToken(40)
+                sessions[token] = { name = name, discord = user.id, expires = now() + C.SessionHours * 3600, seen = now(), checked = now() }
+                print(('[pvp] painel da staff: entrou %s (Discord %s)'):format(name, user.id))
+                backToSite(res, 't=' .. token)
+            end)
+        end, 'GET', '', { Authorization = 'Bearer ' .. tok.access_token })
+    end, 'POST', form, { ['Content-Type'] = 'application/x-www-form-urlencoded' })
+end
+
+routes['GET /api/logout'] = function(req, res, _, query)
+    local token = query.t or ''
+    if sessions[token] then sessions[token] = nil end
+    reply(res, 200, {})
+end
 
 routes['GET /api/players'] = function(req, res, _, query)
     local s = auth(req, query)
@@ -192,15 +252,13 @@ end)
 
 local function command(src)
     if src ~= 0 and not Admin.IsMod(src) then return PVP.Notify(src, 'error', Config.Text.NoPermission) end
-    local name = src == 0 and 'consola' or (GetPlayerName(src) .. ' [' .. src .. ']')
-    local code = Screens.NewCode(name)
-    local text = ('Painel dos ecrãs: abre %s e escreve o código %s (válido 2 minutos).'):format(Screens.SiteUrl(), code)
+    local text = ('Painel dos ecrãs: abre %s e entra com o Discord (precisas do cargo de Staff ou Owner).'):format(Screens.SiteUrl())
     if src == 0 then return print('[pvp] ' .. text) end
     PVP.Notify(src, 'info', text)
     TriggerClientEvent('chat:addMessage', src, { args = { 'Painel', text } })
 end
 RegisterCommand('painel', command, false)
-print(('[pvp] painel da staff ativo: %s'):format(Screens.SiteUrl()))
+print(('[pvp] painel da staff ativo: %s%s'):format(Screens.SiteUrl(), discordConfig() and '' or ' (falta pvp_painel_discord_id/pvp_painel_discord_secret)'))
 
 -- Pedidos de capturas: as miniaturas só enquanto há painel aberto, espalhadas no tempo; o ao vivo fecha-se sozinho
 -- 6 s depois de o browser deixar de pedir.
@@ -243,7 +301,6 @@ do
     local q = parseQuery('since=12&id=3')
     assert(q.since == '12' and q.id == '3')
     assert(#randomToken(40) == 40)
-    local c = Screens.NewCode('teste')
-    assert(#c == 6 and codes[c])
-    codes[c] = nil
+    assert(urlencode('a b/é') == 'a%20b%2F%C3%A9')
+    assert(allowedRoles({ 'x', C.Roles[1] }) and not allowedRoles({ 'x' }) and not allowedRoles(nil))
 end
