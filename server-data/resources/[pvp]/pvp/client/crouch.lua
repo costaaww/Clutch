@@ -1,6 +1,8 @@
 -- Agachar (script do Antonio, adaptado ao pvp). A tecla é a das Definições (por defeito Ctrl esquerdo), lida em
 -- client/settings.lua, que chama Game.ToggleCrouch. Funciona em partida e fora dela com o lobby fechado (staff a testar):
--- Game.CrouchAllowed(). Apontar, disparar, correr, morrer, entrar num veículo ou abrir o lobby voltam a pôr de pé.
+-- Game.CrouchAllowed(). Apontar, disparar, morrer, entrar num veículo ou abrir o lobby voltam a pôr de pé.
+-- A correr/sprintar também se agacha: o sprint pára e o ped entra agachado. Continuar a segurar Shift mantém-no
+-- agachado (anda depressa agachado); carregar outra vez em Shift (toque novo) põe de pé.
 local CROUCH_TRANSITION_SPEED = 0.25
 local UNCROUCH_TRANSITION_SPEED = 0.25
 local isCrouched = false
@@ -47,7 +49,7 @@ end
 local function crouchedLoop(ped)
     while isCrouched do
         DisableControlAction(0, 36, true) -- sem o modo stealth do GTA
-        if IsControlPressed(0, 25) or IsControlPressed(0, 24) or IsPedRunning(ped) or IsPedSprinting(ped)
+        if IsControlPressed(0, 25) or IsControlPressed(0, 24) or IsControlJustPressed(0, 21)
             or ped ~= PlayerPedId() or not canCrouch(ped) then
             uncrouch(ped)
             break
@@ -72,10 +74,6 @@ local function handleCrouch()
     end
 
     local ped = cache.ped
-
-    if IsPedRunning(ped) or IsPedSprinting(ped) then
-        return
-    end
 
     -- Em vez de invOpen/phoneOpen: as regras do pvp (partida ou staff fora do lobby; vivo, a pé, no chão).
     if not isCrouched and not canCrouch(ped) then

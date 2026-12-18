@@ -2401,23 +2401,26 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .cp-odds-eye { font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); opacity: 0; transition: opacity .15s var(--ease); }
 .cp-odds-item.clickable:hover .cp-odds-eye { opacity: 1; }
 .pass-preview-reset { align-self: flex-start; margin-top: 6px; }
-/* Menu de compra: hierarquia mais clara (dinheiro em destaque, preço legível), estados evidentes e atalhos 1–9. */
-.buy-head h2 { color: var(--text); }
-.buy-help { display: inline-flex; align-items: center; gap: 4px; }
-.buy-help kbd, .buy-key { font-family: var(--mono, monospace); font-size: 10px; font-weight: 700; line-height: 1; padding: 3px 5px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .05); color: var(--muted); }
-.buy-key { position: absolute; top: 8px; left: 8px; transition: color .15s ease, border-color .15s ease; }
-.buy-card:hover .buy-key { color: var(--text); border-color: rgba(255, 255, 255, .4); }
-.buy-card .buy-price { font-size: 13px; margin-top: 3px; }
-.buy-card .buy-price small { font-size: 10px; font-weight: 600; opacity: .8; margin-left: 4px; }
-.buy-card.expensive { opacity: .5; filter: saturate(.4); }
-.buy-card.expensive:hover { transform: none; border-color: rgba(255, 120, 130, .45); background-color: rgba(255, 255, 255, .03); }
-.buy-card.expensive .buy-price { color: rgba(255, 130, 140, .95); }
-.buy-card.selected .buy-price { color: var(--accent); }
-.buy-card.selected .buy-key { border-color: var(--accent); color: var(--accent); }
-.buy-card.sellable .buy-price { color: var(--text); }
 /* Loadout: a faca fica por baixo das armas principais (linha própria, cartão do mesmo tamanho que os outros). */
 .lo-melee { grid-column: 1 / span 1; }
 /* Gestor de mapas → Carros: escolher o modelo do carro fixo. */
 .mm-fixed { margin-top: 4px; }
 .mm-model { width: 130px; height: 28px; padding: 0 8px; font: inherit; font-size: 12px; color: var(--text); background: rgba(255, 255, 255, .04); border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .mm-model:focus { outline: none; border-color: rgba(255, 255, 255, .35); }
+
+/* Menu de compra: animações suaves (só opacity/transform) e o emblema da logo em marca d’água, como no fundo do lobby. */
+.buy-menu { animation: buy-bg-in .26s cubic-bezier(.2,.8,.2,1) both; }
+.buy-menu.leaving { animation: buy-bg-out .24s cubic-bezier(.4,0,.2,1) forwards; }
+.buy-panel { position: relative; overflow: hidden; animation: buy-panel-in .3s cubic-bezier(.2,.8,.2,1) both; }
+.buy-menu.leaving .buy-panel { animation: buy-panel-out .24s cubic-bezier(.4,0,.2,1) forwards; }
+.buy-panel > *:not(.buy-watermark) { position: relative; z-index: 1; }
+.buy-card { animation: buy-card-in .3s cubic-bezier(.2,.8,.2,1) both; transition: transform .22s cubic-bezier(.2,.8,.2,1), border-color .22s ease, background-color .22s ease, opacity .22s ease, box-shadow .22s ease; }
+.buy-card:hover { transform: translateY(-2px) scale(1.015); }
+.buy-card:active { transform: scale(.98); transition-duration: .1s; }
+.buy-card.selected::after { animation: buy-flash .6s cubic-bezier(.2,.8,.2,1); }
+@keyframes buy-panel-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes buy-panel-out { to { opacity: 0; transform: translateY(6px) scale(.98); } }
+@keyframes buy-card-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+.buy-watermark { position: absolute; right: -20px; bottom: -30px; width: 340px; height: 312px; overflow: hidden; opacity: .06; pointer-events: none; z-index: 0; }
+.buy-watermark img { position: absolute; width: 2412px; max-width: none; left: -258px; top: -222px; }
+@media (prefers-reduced-motion: reduce) { .buy-menu, .buy-panel, .buy-card { animation-duration: .01s; } }
