@@ -526,6 +526,9 @@ Config.Settings = {
 -- Comprar Coins (janela que abre ao carregar nas Coins no topo do lobby). Cada botão abre o link na Tebex,
 -- onde o pagamento é feito; as Coins só entram pelo comando da Tebex no servidor, nunca pela NUI.
 -- url: link do pacote na tua loja Tebex. bonus: Coins extra (só para mostrar). tag: etiqueta opcional.
+-- Na Tebex, cada pacote corre na consola "clutch_coins {id} <coins + bonus> {transaction}" ao comprar e
+-- "clutch_coins_revoke {id} <coins + bonus> {transaction}" em refund/chargeback (server/tebex.lua).
+Config.TebexStore = 'https://a-tua-loja.tebex.io' -- URL base da loja Tebex
 Config.CoinPackages = {
     { id = 'c500',   coins = 500,   bonus = 0,    price = '4,99 €',  url = 'https://a-tua-loja.tebex.io/package/0000001' },
     { id = 'c1100',  coins = 1000,  bonus = 100,  price = '9,99 €',  url = 'https://a-tua-loja.tebex.io/package/0000002' },
@@ -772,6 +775,7 @@ Config.Text = {
     Purchased = 'Compraste %s.',
     PurchaseFailed = 'A compra falhou. Não foram descontadas Coins.',
     CoinsReceived = 'Recebeste %d Coins.',
+    TebexThanks = 'Recebeste %d Coins, obrigado pelo apoio!',
     NotOwned = 'Não tens este item.',
     Equipped = 'Skin equipada.',
     Unequipped = 'Skin removida.',

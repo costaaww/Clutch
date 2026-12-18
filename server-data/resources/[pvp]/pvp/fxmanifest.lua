@@ -35,6 +35,7 @@ server_scripts {
     'server/ranking.lua',
     'server/settings.lua',
     'server/shop.lua',
+    'server/tebex.lua',
     'server/vip.lua',
     'server/wardrobe.lua',
     'server/clothing.lua',

@@ -162,6 +162,30 @@ function DB.Migrate()
     if not hasColumn('pvp_players', 'avatar') then
         MySQL.query.await('ALTER TABLE pvp_players ADD COLUMN avatar VARCHAR(160) NULL')
     end
+    -- Compras Tebex (server/tebex.lua): as pendentes (conta cfx.re que ainda não entrou) ficam sem identifier.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_tebex_transactions` (
+  `transaction_id` VARCHAR(64) NOT NULL,
+  `identifier` VARCHAR(60) NULL,
+  `fivem_id` VARCHAR(20) NULL,
+  `package_id` VARCHAR(32) NULL,
+  `coins` INT UNSIGNED NOT NULL,
+  `price` DECIMAL(10, 2) NULL,
+  `currency` CHAR(3) NULL,
+  `status` ENUM('pending', 'completed', 'refunded', 'chargeback') NOT NULL DEFAULT 'pending',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`transaction_id`),
+  KEY `idx_player` (`identifier`, `created_at`),
+  KEY `idx_fivem` (`fivem_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    if not hasColumn('pvp_tebex_transactions', 'fivem_id') then
+        MySQL.query.await([[ALTER TABLE `pvp_tebex_transactions`
+            MODIFY `identifier` VARCHAR(60) NULL,
+            MODIFY `package_id` VARCHAR(32) NULL,
+            MODIFY `status` ENUM('pending', 'completed', 'refunded', 'chargeback') NOT NULL DEFAULT 'pending',
+            ADD COLUMN `fivem_id` VARCHAR(20) NULL AFTER `identifier`,
+            ADD KEY `idx_fivem` (`fivem_id`, `status`)]])
+        print('^2[pvp] base de dados: pvp_tebex_transactions pronta para a Tebex (pendentes e fivem_id)^7')
+    end
     -- Ranking por modo → ranking geral. MMR = o do modo com mais partidas; vitórias/derrotas somadas.
     local key = Config.RankingKey
     if (MySQL.scalar.await('SELECT COUNT(*) FROM pvp_ranking WHERE mode <> ?', { key }) or 0) > 0 then

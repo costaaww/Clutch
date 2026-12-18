@@ -170,18 +170,21 @@ CREATE TABLE IF NOT EXISTS `pvp_settings` (
   CONSTRAINT `fk_pvp_settings_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Compras Tebex. transaction_id único impede crédito duplicado do mesmo pagamento.
+-- Compras Tebex (server/tebex.lua). transaction_id único impede crédito duplicado do mesmo pagamento.
+-- pending = a conta cfx.re (fivem_id) ainda não entrou no servidor; é creditada quando entrar.
 CREATE TABLE IF NOT EXISTS `pvp_tebex_transactions` (
   `transaction_id` VARCHAR(64) NOT NULL,
-  `identifier` VARCHAR(60) NOT NULL,
-  `package_id` VARCHAR(32) NOT NULL,
+  `identifier` VARCHAR(60) NULL,
+  `fivem_id` VARCHAR(20) NULL,
+  `package_id` VARCHAR(32) NULL,
   `coins` INT UNSIGNED NOT NULL,
   `price` DECIMAL(10, 2) NULL,
   `currency` CHAR(3) NULL,
-  `status` ENUM('completed', 'refunded', 'chargeback') NOT NULL DEFAULT 'completed',
+  `status` ENUM('pending', 'completed', 'refunded', 'chargeback') NOT NULL DEFAULT 'pending',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`transaction_id`),
-  KEY `idx_player` (`identifier`, `created_at`)
+  KEY `idx_player` (`identifier`, `created_at`),
+  KEY `idx_fivem` (`fivem_id`, `status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Livro de movimentos de Coins (compras Tebex, compras na loja, reembolsos, admin).

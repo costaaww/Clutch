@@ -180,16 +180,25 @@ lib.callback.register('pvp:shop:buy', function(src, data)
 end)
 
 -- Só consola ou admins (ace "command.pvp_givecoins"). Uso: pvp_givecoins <ID fixo do jogador> <quantidade>
+-- Funciona com o jogador fora do servidor (grava na base de dados; vê o saldo novo quando entrar).
 RegisterCommand('pvp_givecoins', function(source, args)
-    local target, amount = PVP.SourceFromPid(tonumber(args[1])), math.tointeger(tonumber(args[2]))
+    local pid, amount = math.tointeger(tonumber(args[1])), math.tointeger(tonumber(args[2]))
+    local target = pid and PVP.SourceFromPid(pid)
     local function reply(text)
         if source == 0 then print(text) else PVP.Notify(source, 'info', text) end
     end
 
-    if not target or not amount or amount == 0 then return reply('Uso: pvp_givecoins <ID fixo> <quantidade>') end
-    if not PVP.Players[target] then return reply(T.PlayerNotFound) end
+    if not pid or not amount or amount == 0 then return reply('Uso: pvp_givecoins <ID fixo> <quantidade>') end
+    local reference = source == 0 and 'console' or ('admin:' .. source)
+    if not target or not PVP.Players[target] then
+        local row = MySQL.single.await('SELECT identifier, nickname FROM pvp_players WHERE pid = ?', { pid })
+        if not row then return reply(T.PlayerNotFound) end
+        local balance = DB.AddCoins(row.identifier, amount, 'admin', reference)
+        if not balance then return reply('Falhou: o saldo não pode ficar negativo.') end
+        return reply(('%s (fora do servidor) tem agora %d Coins.'):format(row.nickname or ('Jogador #' .. pid), balance))
+    end
 
-    local balance = Coins.Add(target, amount, 'admin', source == 0 and 'console' or ('admin:' .. source))
+    local balance = Coins.Add(target, amount, 'admin', reference)
     if not balance then return reply('Falhou: o saldo não pode ficar negativo.') end
     if amount > 0 then PVP.Notify(target, 'success', T.CoinsReceived:format(amount)) end
     reply(('%s tem agora %d Coins.'):format(PVP.Players[target].name, balance))

@@ -177,6 +177,7 @@ local function loadPlayer(src, xPlayer)
     Vip.Enforce(src) -- VIP que acabou enquanto estava fora: tira o que já não pode usar
     Party.OnPlayerLoaded(src)
     PVP.FetchAvatar(src)
+    Tebex.OnPlayerLoaded(src) -- compras Tebex feitas antes de a conta existir (ou com o jogador fora)
     TriggerClientEvent('pvp:client:ready', src, true)
 end
 
