@@ -287,6 +287,43 @@ lib.callback.register('pvp:admin:ban', function(src, data)
     end
     return { ok = true, message = T.AdminBanned:format(target.name, ban.id) }
 end)
+--- Ban automático do anti-batota (server/anticheat.lua): o mesmo que o da aba Admin (todos os identificadores e HWID
+--- da conta, contas alternativas ligadas expulsas), sem admin (banned_by NULL). Devolve o id do ban ou nil.
+function Admin.AutoBan(src, reason, hours)
+    local p = PVP.Players[src]
+    if not p or not p.identifier or Admin.IsMod(src) then return nil end
+    reason = Reports.Clean(reason, 120)
+    hours = BAN_HOURS[hours] and hours or 0
+    remember(p.identifier, Admin.ConnectionIds(src))
+    local saved = MySQL.transaction.await({
+        { query = ('UPDATE pvp_bans SET unbanned_at = NOW() WHERE identifier = ? AND %s'):format(ACTIVE), values = { p.identifier } },
+        { query = 'INSERT INTO pvp_bans (identifier, reason, banned_by, expires_at) VALUES (?, ?, NULL, IF(? = 0, NULL, NOW() + INTERVAL ? HOUR))',
+          values = { p.identifier, reason, hours, hours } },
+        { query = 'INSERT IGNORE INTO pvp_ban_ids (ban_id, value) SELECT LAST_INSERT_ID(), value FROM pvp_player_ids WHERE identifier = ?',
+          values = { p.identifier } },
+    })
+    if not saved then return nil end
+    local ban = MySQL.single.await(('SELECT id, identifier, reason, UNIX_TIMESTAMP(expires_at) AS expires FROM pvp_bans WHERE identifier = ? AND %s ORDER BY id DESC LIMIT 1')
+        :format(ACTIVE), { p.identifier })
+    if not ban then return nil end
+    print(('^1[pvp] anti-batota baniu %s (ban #%d): %s^7'):format(p.name, ban.id, reason))
+    local banned = {}
+    for _, v in ipairs(MySQL.query.await('SELECT value FROM pvp_ban_ids WHERE ban_id = ?', { ban.id }) or {}) do banned[v.value] = true end
+    for other, op in pairs(PVP.Players) do
+        local hit = other == src or op.identifier == p.identifier
+        if not hit and not Admin.IsMod(other) then
+            for _, v in ipairs(Admin.ConnectionIds(other)) do
+                if banned[v] then hit = true break end
+            end
+        end
+        if hit then
+            if other ~= src and op.identifier ~= p.identifier then linkToBan(ban.id, Admin.ConnectionIds(other)) end
+            DropPlayer(tostring(other), banText(ban))
+        end
+    end
+    return ban.id
+end
+
 -- data = { pid }. O ban fica no histórico, marcado como revogado por este admin.
 lib.callback.register('pvp:admin:unban', function(src, data)
     local p, err = guard(src, 'unban')

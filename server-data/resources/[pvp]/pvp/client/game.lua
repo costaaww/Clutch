@@ -107,6 +107,9 @@ local damagers = {}   -- server ids que me acertaram nesta vida (assistências)
 local headKill       -- antitank: { attacker, weapon, at } do headshot que me matou
 local using = false
 
+--- Para o anti-batota (client/anticheat.lua): vivo numa partida e a jogar (não a ver um colega).
+function Game.IsAlive() return Game.active and alive end
+
 local function isDead(ped)
     return IsEntityDead(ped) or IsPedFatallyInjured(ped)
 end

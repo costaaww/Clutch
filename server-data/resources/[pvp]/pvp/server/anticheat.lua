@@ -1,0 +1,357 @@
+-- Anti-batota do servidor (Config.Anticheat). Três camadas:
+--  1. Eventos de rede que só menus de batota usam (explosões, dar/tirar armas, ClearPedTasks, fogo, projéteis,
+--     partículas, ragdoll a outros): são SEMPRE cancelados aqui, por isso não chegam aos outros jogadores.
+--  2. Verificação do estado de cada jogador em partida, lida no próprio servidor (OneSync): godmode, vida/colete,
+--     velocidade, NoClip a subir, teletransporte e armas na mão (server/game.lua já tira as que não entregou).
+--  3. Relatórios do client (client/anticheat.lua) para o que só o jogo vê (colisão desligada, invisível,
+--     multiplicadores de dano, proofs) + sinal de vida (sem sinal = anti-batota parado) + recursos injetados.
+-- Cada deteção soma strikes; ao chegar ao limite aplica o castigo (log/kick/ban). A staff nunca é castigada.
+Anticheat = {}
+
+local C = Config.Anticheat
+local L = C.Limits
+local T = Config.Text
+
+local function h32(v)
+    local n = math.tointeger(tonumber(v))
+    return n and (n & 0xFFFFFFFF)
+end
+
+local UNARMED = h32(GetHashKey('WEAPON_UNARMED'))
+local KNOWN = { [UNARMED] = true } -- armas que existem neste servidor
+for _, w in ipairs(Weapons.List) do KNOWN[h32(w.hashKey)] = w end
+
+-- Explosões que o próprio mapa gera quando alguém dá tiros num carro, bomba de gasolina, botija, barril…
+-- São canceladas na mesma (ninguém leva dano de explosões), mas não contam como batota.
+local AMBIENT_EXPLOSION = {}
+for _, t in ipairs({ 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 23, 24, 26, 27, 28, 31, 34 }) do AMBIENT_EXPLOSION[t] = true end
+
+local strikes = {}   -- [src] = { [kind] = { times = {}, details = {} } }
+local punished = {}  -- [src] = true: já expulso/banido (não repete)
+local lastLog = {}   -- [src..kind] = os.time() do último aviso só de registo
+local heartbeat = {} -- [src] = GetGameTimer() do último sinal de vida
+local restarted = {} -- [resource] = GetGameTimer() do último start/stop no servidor
+
+local function srcOf(v)
+    local n = math.tointeger(tonumber(v))
+    return n and n > 0 and n or nil
+end
+
+local function matchInfo(src)
+    local game = Game.PlayerState(src)
+    if not game then return nil end
+    return { mode = game.match.mode, map = game.map.label, id = game.dbId, round = game.round }
+end
+
+--- Regista uma deteção. Ao chegar aos strikes da deteção (dentro de Window segundos) aplica o castigo.
+function Anticheat.Detect(src, kind, detail)
+    src = srcOf(src)
+    local d = C.Detections[kind]
+    if not C.Enabled or not src or not d or punished[src] or not GetPlayerName(src) then return end
+
+    local now = os.time()
+    strikes[src] = strikes[src] or {}
+    local s = strikes[src][kind] or { times = {}, details = {} }
+    strikes[src][kind] = s
+    local times, details = {}, {}
+    for i, t in ipairs(s.times) do
+        if now - t < C.Window then times[#times + 1], details[#details + 1] = t, s.details[i] end
+    end
+    times[#times + 1], details[#details + 1] = now, Reports.Clean(tostring(detail or d.label), 120)
+    s.times, s.details = times, details
+
+    local p = PVP.Players[src]
+    local name = p and p.name or GetPlayerName(src)
+    print(('^3[pvp] anti-batota: %s (#%d) %s: %s (%d/%d)^7'):format(name, src, kind, details[#details], #times, d.strikes))
+    if #times < d.strikes then return end
+    s.times, s.details = {}, {}
+
+    local staff = Admin.IsMod(src)
+    local action = staff and 'log' or d.action
+    if action == 'log' then -- só avisa, no máximo uma vez por minuto por deteção (não enche o Discord)
+        local key = src .. ':' .. kind
+        if lastLog[key] and now - lastLog[key] < 60 then return end
+        lastLog[key] = now
+    end
+    if staff then table.insert(details, 1, '(staff: sem castigo)') end
+    local info = {
+        label = d.label, action = action, details = details, match = matchInfo(src),
+        player = { name = name, pid = p and p.pid, identifier = p and p.identifier },
+    }
+
+    if action == 'ban' then
+        punished[src] = true
+        info.banId = Admin.AutoBan(src, ('Anti-batota: %s'):format(d.label), C.BanHours)
+        Reports.Detection(src, info)
+        if not info.banId then DropPlayer(tostring(src), T.KickMessage:format('Anti-batota: ' .. d.label)) end
+    elseif action == 'kick' then
+        punished[src] = true
+        Reports.Detection(src, info)
+        print(('^1[pvp] anti-batota expulsou %s: %s^7'):format(name, d.label))
+        DropPlayer(tostring(src), T.KickMessage:format('Anti-batota: ' .. d.label))
+    else
+        Reports.Detection(src, info)
+    end
+end
+
+--- Dono (server id) da entidade de uma rede, ou nil.
+local function ownerOfNet(netId)
+    netId = math.tointeger(tonumber(netId))
+    local ent = netId and NetworkGetEntityFromNetworkId(netId)
+    if not ent or ent == 0 or not DoesEntityExist(ent) then return nil, nil end
+    return NetworkGetEntityOwner(ent), ent
+end
+
+--- O evento mexe num jogador que não é o próprio? (dar/tirar armas, ClearPedTasks…)
+local function targetsOtherPlayer(sender, pedNetId)
+    local owner, ent = ownerOfNet(pedNetId)
+    if not ent then return false end
+    return owner ~= sender and GetEntityType(ent) == 1 and IsPedAPlayer(ent), owner
+end
+
+-- ------------------------------------------------------------------ 1. eventos de rede
+
+-- Explosões: nenhuma arma do servidor explode. Todas são canceladas; as que não vêm do mapa (carro, bomba de
+-- gasolina…) ou são invisíveis/silenciosas (o truque dos menus para matar ou dar ragdoll) contam como batota.
+AddEventHandler('explosionEvent', function(sender, ev)
+    CancelEvent()
+    if type(ev) ~= 'table' then return end
+    local kind = math.tointeger(tonumber(ev.explosionType)) or -1
+    if AMBIENT_EXPLOSION[kind] and not ev.isInvisible then return end
+    Anticheat.Detect(sender, 'explosion', ('tipo %d%s%s, dano %.1f'):format(kind, ev.isInvisible and ', invisível' or '',
+        ev.isAudible == false and ', sem som' or '', tonumber(ev.damageScale) or 0))
+end)
+
+-- Dar/tirar armas a outro ped: o servidor entrega as armas por si (GiveWeaponToPed no servidor não passa aqui).
+AddEventHandler('giveWeaponEvent', function(sender, data)
+    CancelEvent()
+    local other, owner = targetsOtherPlayer(srcOf(sender), type(data) == 'table' and data.pedId)
+    if other then
+        Anticheat.Detect(sender, 'giveweapon', ('deu a arma %s ao jogador #%s'):format(tostring(data.weaponType), tostring(owner)))
+    end
+end)
+
+AddEventHandler('removeWeaponEvent', function(sender, data)
+    CancelEvent()
+    local other, owner = targetsOtherPlayer(srcOf(sender), type(data) == 'table' and data.pedId)
+    if other then Anticheat.Detect(sender, 'giveweapon', ('tirou a arma %s ao jogador #%s'):format(tostring(data.weaponType), tostring(owner))) end
+end)
+
+AddEventHandler('removeAllWeaponsEvent', function(sender, data)
+    CancelEvent()
+    local other, owner = targetsOtherPlayer(srcOf(sender), type(data) == 'table' and data.pedId)
+    if other then Anticheat.Detect(sender, 'giveweapon', ('tirou todas as armas ao jogador #%s'):format(tostring(owner))) end
+end)
+
+-- ClearPedTasks noutro jogador: congela-o, tira-o do carro ou deita-o abaixo. O jogo só o faz no próprio ped.
+AddEventHandler('clearPedTasksEvent', function(sender, data)
+    local other, owner = targetsOtherPlayer(srcOf(sender), type(data) == 'table' and data.pedId)
+    if not other then return end
+    CancelEvent()
+    Anticheat.Detect(sender, 'cleartasks', ('ClearPedTasks%s no jogador #%s'):format(data.immediately and 'Immediately' or '', tostring(owner)))
+end)
+
+-- Pedido de ragdoll a um ped de outro jogador (versões novas do servidor têm este evento; nas outras nunca dispara).
+AddEventHandler('ragdollRequestEvent', function(sender, data)
+    local other, owner = targetsOtherPlayer(srcOf(sender), type(data) == 'table' and (data.pedId or data.entityNetId))
+    if not other then return end
+    CancelEvent()
+    Anticheat.Detect(sender, 'ragdoll', ('pediu ragdoll ao jogador #%s'):format(tostring(owner)))
+end)
+
+-- Projéteis (granadas, rockets, bombas…): nenhuma arma do servidor dispara projéteis.
+AddEventHandler('startProjectileEvent', function(sender, data)
+    CancelEvent()
+    if type(data) ~= 'table' then return end
+    Anticheat.Detect(sender, 'projectile', ('projétil %s da arma %s'):format(tostring(data.projectileHash), tostring(data.weaponHash)))
+end)
+
+-- Fogo em rede (molotov, "fogo nos pés" dos menus). Carros a arder também chegam aqui: só regista.
+AddEventHandler('fireEvent', function(sender)
+    CancelEvent()
+    Anticheat.Detect(sender, 'fire', 'fogo criado em rede')
+end)
+
+-- Partículas em rede: o jogo não usa nenhuma; os menus enchem o ecrã dos outros com elas.
+AddEventHandler('ptFxEvent', function(sender, data)
+    CancelEvent()
+    Anticheat.Detect(sender, 'ptfx', ('efeito %s'):format(type(data) == 'table' and tostring(data.effectHash) or '?'))
+end)
+
+-- Eventos isco: nenhum recurso deste servidor os usa; só um menu de batota os dispara.
+for _, name in ipairs(C.Honeypots or {}) do
+    RegisterNetEvent(name, function()
+        Anticheat.Detect(source, 'honeypot', name)
+    end)
+end
+
+-- ------------------------------------------------------------------ 2. chamadas de server/game.lua
+
+--- Arma na mão que o servidor não entregou (o game.lua já a tirou e devolveu as certas).
+function Anticheat.WrongWeapon(src, hash)
+    hash = h32(hash)
+    if KNOWN[hash] then
+        Anticheat.Detect(src, 'weapon', ('arma %s na mão sem a ter comprado'):format(KNOWN[hash].id or hash))
+    else
+        Anticheat.Detect(src, 'badweapon', ('arma %s na mão (não existe no servidor)'):format(tostring(hash)))
+    end
+end
+
+--- Acerto com uma arma diferente da que está na mão.
+function Anticheat.KillMenu(src, hash, held)
+    if not KNOWN[h32(hash)] or not KNOWN[h32(held)] then
+        return Anticheat.Detect(src, 'badweapon', ('acerto com a arma %s (na mão %s)'):format(tostring(hash), tostring(held)))
+    end
+    Anticheat.Detect(src, 'killmenu', ('acerto com %s mas na mão %s'):format(KNOWN[h32(hash)].id, KNOWN[h32(held)] == true and 'nada' or KNOWN[h32(held)].id))
+end
+
+-- ------------------------------------------------------------------ 3. verificação periódica no servidor
+
+local function call(native, ...)
+    local ok, v = pcall(native, ...)
+    if ok then return v end
+end
+
+--- Verifica um jogador vivo numa ronda ao vivo (uma vez por segundo).
+local function checkLive(src, pl, ped, now)
+    if call(GetPlayerInvincible, src) == true then
+        Anticheat.Detect(src, 'godmode', 'invencível (lido no servidor)')
+    end
+
+    local health, armour = GetEntityHealth(ped), GetPedArmour(ped)
+    if health > L.MaxHealth or armour > L.MaxArmour then
+        Anticheat.Detect(src, 'health', ('vida %d / colete %d'):format(health, armour))
+    elseif pl.acHealth and health > 0 and health - pl.acHealth > L.HealthRegen and now - (pl.usedAt or 0) > 6000 then
+        Anticheat.Detect(src, 'health', ('vida subiu sozinha de %d para %d'):format(pl.acHealth, health))
+    end
+    pl.acHealth = health
+
+    local pos = GetEntityCoords(ped)
+    local inVehicle = GetVehiclePedIsIn(ped, false) ~= 0
+    local last = pl.acPos
+    pl.acPos = { x = pos.x, y = pos.y, z = pos.z, at = now, vehicle = inVehicle }
+    if not last then return end
+    local dt = (now - last.at) / 1000
+    if dt < 0.5 or dt > 3.0 then return end
+    local dx, dy, dz = pos.x - last.x, pos.y - last.y, pos.z - last.z
+    local flat = math.sqrt(dx * dx + dy * dy)
+    local dist = math.sqrt(flat * flat + dz * dz)
+
+    local limit = L.Teleport * dt * ((inVehicle or last.vehicle) and L.VehicleFactor or 1.0)
+    if dist > limit then
+        return Anticheat.Detect(src, 'teleport', ('%.0f m em %.1f s'):format(dist, dt))
+    end
+    if inVehicle or last.vehicle then return end -- a pé nas duas leituras
+    if flat / dt > L.FootSpeed then
+        Anticheat.Detect(src, 'speed', ('%.1f m/s a pé'):format(flat / dt))
+    end
+    if dz / dt > L.RiseSpeed then
+        Anticheat.Detect(src, 'noclip', ('a subir %.1f m/s a pé'):format(dz / dt))
+    end
+end
+
+--- Fora das partidas (lobby) ninguém tem armas: tira-as.
+local function checkLobby(src, ped)
+    local held = h32(GetSelectedPedWeapon(ped))
+    if held and held ~= UNARMED then
+        RemoveAllPedWeapons(ped, true)
+        Anticheat.WrongWeapon(src, held)
+    end
+end
+
+CreateThread(function()
+    while true do
+        Wait(1000)
+        if C.Enabled then
+            local now = GetGameTimer()
+            for src in pairs(PVP.Players) do
+                local ped = GetPlayerPed(src)
+                if ped ~= 0 and DoesEntityExist(ped) and not punished[src] then
+                    local game, pl = Game.PlayerState(src)
+                    if pl and not pl.left then
+                        if game.phase == 'live' and pl.alive then
+                            checkLive(src, pl, ped, now)
+                        else
+                            pl.acHealth, pl.acPos = nil, nil -- a ronda seguinte começa do zero (o spawn teletransporta)
+                        end
+                    elseif not game and not Admin.IsMod(src) then
+                        checkLobby(src, ped)
+                    end
+                end
+                -- Anti-batota do client parado (threads mortas por um executor): sem sinal há demasiado tempo.
+                if heartbeat[src] and now - heartbeat[src] > C.HeartbeatTimeout * 1000 then
+                    heartbeat[src] = nil
+                    Anticheat.Detect(src, 'heartbeat', ('sem sinal há mais de %d s'):format(C.HeartbeatTimeout))
+                end
+            end
+        end
+    end
+end)
+
+-- ------------------------------------------------------------------ relatórios do client
+
+-- O que só o próprio jogo consegue ver. O client é do jogador (pode mentir ou calar-se), por isso tudo o que dá
+-- para ver no servidor é visto lá; isto apanha o resto dos menus comuns.
+local CLIENT_KINDS = { godmode = true, health = true, invisible = true, noclip = true, damage = true, ragdoll = true }
+
+RegisterNetEvent('pvp:ac:report', function(kind, detail)
+    local src = source
+    if type(kind) ~= 'string' or not CLIENT_KINDS[kind] then return end
+    if not Utils.Throttle(src, 'ac:' .. kind, 400) then return end
+    local game, pl = Game.PlayerState(src)
+    if not pl or game.phase ~= 'live' or not pl.alive then return end -- só conta durante a ronda, vivo
+    Anticheat.Detect(src, kind, ('%s (client)'):format(Reports.Clean(tostring(detail), 100)))
+end)
+
+RegisterNetEvent('pvp:ac:hb', function()
+    local src = source
+    if not Utils.Throttle(src, 'ac:hb', 3000) then return end
+    heartbeat[src] = GetGameTimer()
+end)
+
+-- Recursos que o jogo do jogador diz ter: um que o servidor não tem foi injetado por um executor.
+local function isInjected(name)
+    if type(name) ~= 'string' or name == '' or name:sub(1, 5) == '_cfx_' then return false end
+    return GetResourceState(name) == 'missing'
+end
+
+RegisterNetEvent('pvp:ac:resources', function(list)
+    local src = source
+    if type(list) ~= 'table' or not Utils.Throttle(src, 'ac:resources', 5000) then return end
+    for i = 1, math.min(#list, 300) do
+        if isInjected(list[i]) then return Anticheat.Detect(src, 'injection', ('recurso "%s"'):format(tostring(list[i]))) end
+    end
+end)
+
+RegisterNetEvent('pvp:ac:resourceStart', function(name)
+    local src = source
+    if not Utils.Throttle(src, 'ac:resStart', 250) then return end
+    if isInjected(name) then Anticheat.Detect(src, 'injection', ('recurso "%s"'):format(name)) end
+end)
+
+-- Um recurso do servidor parou só no jogo deste jogador (ex.: o pma-voice ou o próprio anti-batota de outro recurso).
+-- Ignora recursos que o servidor parou/reiniciou há pouco (aí param em todos os clients, é normal).
+RegisterNetEvent('pvp:ac:resourceStop', function(name)
+    local src = source
+    if type(name) ~= 'string' or not Utils.Throttle(src, 'ac:resStop', 250) then return end
+    if GetResourceState(name) ~= 'started' then return end
+    if restarted[name] and GetGameTimer() - restarted[name] < 60000 then return end
+    Anticheat.Detect(src, 'resource', ('parou o recurso "%s"'):format(name))
+end)
+
+AddEventHandler('onResourceStop', function(name) restarted[name] = GetGameTimer() end)
+AddEventHandler('onResourceStart', function(name) restarted[name] = GetGameTimer() end)
+
+AddEventHandler('playerDropped', function()
+    local src = source
+    strikes[src], punished[src], heartbeat[src] = nil, nil, nil
+    for key in pairs(lastLog) do
+        if key:match('^(%d+):') == tostring(src) then lastLog[key] = nil end
+    end
+end)
+
+-- Testes puros (correm no arranque como os outros módulos).
+assert(h32(-1) == 0xFFFFFFFF and h32('12') == 12 and h32(nil) == nil)
+assert(AMBIENT_EXPLOSION[7] and not AMBIENT_EXPLOSION[2] and not AMBIENT_EXPLOSION[4])
+assert(KNOWN[h32(GetHashKey('WEAPON_PISTOL'))] and not KNOWN[h32(GetHashKey('WEAPON_RPG'))])
+assert(isInjected(nil) == false and isInjected('_cfx_internal') == false)

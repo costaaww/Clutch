@@ -852,3 +852,63 @@ Config.Text = {
     BanPermanent = 'Ban permanente.',
     BanUntil = 'Termina a %s.',
 }
+
+-- Anti-batota (server/anticheat.lua + client/anticheat.lua). Cada deteção tem um castigo e quantas vezes tem de
+-- acontecer (strikes) dentro de Window segundos até ele ser aplicado. Castigos: 'log' (só aviso na aba Admin e no
+-- Discord), 'kick' (expulsa) ou 'ban' (BanHours; 0 = permanente). A staff (moderadores/admins) nunca é castigada.
+-- O que dá para bloquear no servidor (explosões, dar armas, tirar tarefas, fogo…) é SEMPRE bloqueado, seja qual for o castigo.
+Config.Anticheat = {
+    Enabled = true,
+    BanHours = 0,          -- duração dos bans automáticos (0 = permanente; 1, 24, 168 ou 720 também servem)
+    Window = 60,           -- segundos em que as deteções de um jogador se somam
+    Heartbeat = 15,        -- o client dá sinal de vida a cada N segundos…
+    HeartbeatTimeout = 90, -- …e sem sinal durante isto (depois do primeiro) conta como anti-batota parado
+    Detections = {
+        -- Certezas: o jogo nunca faz isto sozinho
+        honeypot   = { action = 'ban',  strikes = 1, label = 'Evento de menu de batota' },
+        explosion  = { action = 'ban',  strikes = 1, label = 'Explosão criada pelo jogador' },
+        giveweapon = { action = 'ban',  strikes = 1, label = 'Dar/tirar armas a outro jogador' },
+        badweapon  = { action = 'ban',  strikes = 1, label = 'Arma que não existe no servidor' },
+        injection  = { action = 'ban',  strikes = 1, label = 'Recurso injetado no jogo' },
+        cleartasks = { action = 'kick', strikes = 1, label = 'Congelar/derrubar outro jogador (ClearPedTasks)' },
+        fire       = { action = 'log',  strikes = 3, label = 'Fogo criado pelo jogador' }, -- carros a arder também mandam isto
+        projectile = { action = 'kick', strikes = 1, label = 'Projétil de arma não entregue' },
+        -- Estado do próprio jogador durante a partida (lido no servidor e no client)
+        godmode    = { action = 'ban',  strikes = 2, label = 'Godmode (invencível)' },
+        health     = { action = 'kick', strikes = 2, label = 'Vida/colete acima do máximo ou a subir sozinho' },
+        weapon     = { action = 'kick', strikes = 2, label = 'Arma na mão que o servidor não entregou' },
+        damage     = { action = 'ban',  strikes = 2, label = 'Multiplicador de dano alterado' },
+        invisible  = { action = 'kick', strikes = 3, label = 'Invisível em partida' },
+        noclip     = { action = 'kick', strikes = 3, label = 'NoClip / a voar' },
+        speed      = { action = 'kick', strikes = 4, label = 'Velocidade impossível a pé' },
+        teleport   = { action = 'kick', strikes = 3, label = 'Teletransporte' },
+        ragdoll    = { action = 'log',  strikes = 3, label = 'Pedido de ragdoll a outro jogador' },
+        killmenu   = { action = 'kick', strikes = 5, label = 'Tiros com arma que não está na mão (menu de kill)' },
+        ptfx       = { action = 'log',  strikes = 5, label = 'Efeitos de partículas em rede' },
+        heartbeat  = { action = 'kick', strikes = 1, label = 'Anti-batota parado no client' },
+        resource   = { action = 'kick', strikes = 1, label = 'Recurso do servidor parado no client' },
+    },
+    Limits = {
+        MaxHealth = 200,       -- vida máxima de um jogador
+        MaxArmour = 100,
+        HealthRegen = 15,      -- subida de vida aceite entre duas leituras (1 s) sem usar consumível (a adrenalina dá 10)
+        FootSpeed = 14.0,      -- m/s na horizontal a pé (sprint com adrenalina ≈ 9,5)
+        RiseSpeed = 9.0,       -- m/s a subir a pé
+        Teleport = 80.0,       -- metros num segundo a pé; num veículo conta VehicleFactor×
+        VehicleFactor = 2.5,
+        FloatTime = 2500,      -- ms parado no ar (sem cair nem saltar) até contar como NoClip
+        DamageModifier = 1.05, -- multiplicador de dano acima disto = batota (o jogo usa 1,0)
+    },
+    -- Eventos que só menus de batota disparam (de recursos que este servidor NÃO tem). Disparar um = honeypot.
+    -- Nunca pôr aqui eventos de recursos instalados (es_extended, esx_skin, ox_lib, pma-voice…).
+    Honeypots = {
+        'esx_ambulancejob:revive', 'esx_ambulancejob:setDeathStatus', 'esx_policejob:handcuff', 'esx_policejob:drag',
+        'esx_policejob:putInVehicle', 'esx_billing:sendBill', 'esx_society:withdrawMoney', 'esx_society:depositMoney',
+        'esx_vehicleshop:setVehicleOwned', 'esx_dmvschool:addLicense', 'esx_truckerjob:pay', 'esx_garbagejob:pay',
+        'esx_jailer:sendToJail', 'esx_mecanojob:onNPCJobCompleted', 'esx_drugs:startHarvestCoke', 'esx_jobs:startWork',
+        'esx_banksecurity:pay', 'esx_moneywash:washMoney', 'lscustoms:payGarage', 'vrp_slotmachine:server:2',
+        'esx_slotmachine:sv:2', 'esx_blanchisseur:washMoney', 'esx_carthief:pay', 'esx_gopostaljob:pay',
+        'esx_pizza:pay', 'esx_godirtyjob:pay', 'esx_fueldelivery:pay', 'esx-qalle-jail:jailPlayer',
+        'pvp:admin:giveCoins', 'pvp:giveMoney', 'pvp:server:addCoins', 'pvp:setAdmin',
+    },
+}

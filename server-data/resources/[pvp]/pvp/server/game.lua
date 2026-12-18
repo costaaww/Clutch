@@ -1534,6 +1534,13 @@ function Game.List()
     return list
 end
 
+--- Para o anti-batota: a partida e o jogador (ou nil) e se a arma (hash) é uma das que o servidor lhe entregou.
+function Game.PlayerState(src)
+    local game = playerGame[src]
+    return game, game and game.players[src]
+end
+function Game.Carries(pl, hash) return carried(pl, hash) ~= nil end
+
 --- Id da partida em que o jogador está a jogar (ou nil).
 function Game.MatchOf(src)
     local game = playerGame[src]
@@ -1783,6 +1790,13 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
         return flag(game, sender, pl, ('%d acertos num segundo'):format(#times))
     end
 
+    -- Menu de kill: o dano chega com uma arma que não é a que está na mão (só conta; uma troca de arma a meio
+    -- do tiro também dá isto de vez em quando, por isso o castigo só vem com várias seguidas).
+    if Anticheat then
+        local held = hashOf(GetSelectedPedWeapon(GetPlayerPed(sender)))
+        if held and held ~= hash then Anticheat.KillMenu(sender, hash, held) end
+    end
+
     local s = wstat(pl, weapon.id)
     s.hits = s.hits + 1
 
@@ -1859,6 +1873,7 @@ lib.callback.register('pvp:game:use', function(src, data)
     if (pl.items[def.id] or 0) <= 0 then return fail(T.NoItem:format(def.label:lower())) end
 
     pl.items[def.id] = pl.items[def.id] - 1
+    pl.usedAt = GetGameTimer() -- anti-batota: a vida/colete pode subir agora
     if def.armour then SetPedArmour(GetPlayerPed(src), def.armour) end
     push(game, src)
     return { ok = true }
@@ -1914,6 +1929,7 @@ CreateThread(function()
                         if held and held ~= UNARMED and not carried(pl, held) then
                             print(('^3[pvp] arma não autorizada removida: %s (%s)^7'):format(pl.name, held))
                             giveWeapons(src, pl)
+                            if Anticheat then Anticheat.WrongWeapon(src, held) end
                         end
                     end
                 end

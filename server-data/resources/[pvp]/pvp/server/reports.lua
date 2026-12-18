@@ -74,6 +74,32 @@ function Reports.Anticheat(src, pl, reasons, match)
     })
 end
 
+--- Deteção do anti-batota (server/anticheat.lua): fica na aba Admin (reports do tipo anticheat) e vai para o Discord.
+--- action = o que foi feito ('log', 'kick', 'ban'); banId quando houve ban.
+function Reports.Detection(src, info)
+    local p = info.player or PVP.Players[src] or {}
+    local name = p.name or GetPlayerName(src) or ('#' .. tostring(src))
+    local identifier = p.identifier
+    local actions = { log = 'Só registado', kick = 'Expulso', ban = info.banId and ('Banido (ban #%s)'):format(info.banId) or 'Banido' }
+    local lines = {}
+    for i, r in ipairs(info.details or {}) do lines[i] = '• ' .. Reports.Clean(r, 120) end
+    local details = table.concat(lines, '\n')
+    if identifier then
+        store('anticheat', nil, { identifier = identifier, name = name },
+            Utils.Truncate(('Anti-batota: %s'):format(info.label), 60), details, info.match)
+    end
+    send({
+        title = ('🛡️ Anti-batota: %s'):format(Reports.Clean(info.label, 80)),
+        color = info.action == 'ban' and 0xff2d3d or info.action == 'kick' and 0xffa53d or 0xffd84f,
+        fields = {
+            { name = 'Jogador', value = who(name, p.pid, identifier), inline = true },
+            { name = 'Castigo', value = actions[info.action] or info.action, inline = true },
+            matchField(info.match),
+            { name = 'Detalhes', value = details ~= '' and Utils.Truncate(details, 1000) or '-', inline = false },
+        },
+    })
+end
+
 --- Validação pura de um pedido de report. Devolve reason, details ou nil + erro.
 function Reports.Validate(data)
     if type(data) ~= 'table' then return nil, T.ReportInvalid end

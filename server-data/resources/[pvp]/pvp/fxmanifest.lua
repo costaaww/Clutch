@@ -45,6 +45,7 @@ server_scripts {
     'server/progression.lua',
     'server/friends.lua',
     'server/admin.lua',
+    'server/anticheat.lua',
 }
 
 client_scripts {
@@ -63,6 +64,7 @@ client_scripts {
     'client/mapadmin.lua',
     'client/weaponskins.lua',
     'client/admin.lua',
+    'client/anticheat.lua',
 }
 
 -- A NUI é compilada (web/ → npm run build) para web/dist.
