@@ -44,6 +44,7 @@ server_scripts {
     'server/seasons.lua',
     'server/progression.lua',
     'server/friends.lua',
+    'server/whitelist.lua',
     'server/admin.lua',
     'server/anticheat.lua',
 }

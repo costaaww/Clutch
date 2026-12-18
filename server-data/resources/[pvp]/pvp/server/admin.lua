@@ -111,6 +111,15 @@ AddEventHandler('playerConnecting', function(_, _, deferrals)
     -- Mesmo valor que o ESX usa (a license sem o prefixo), lido direto do FiveM: o ESX.GetIdentifier escreve um erro
     -- na consola quando quem se está a ligar ainda não tem license (id temporário durante a ligação).
     local identifier = (GetPlayerIdentifierByType(src, 'license') or ''):match('^license:(.+)$')
+    -- Whitelist do Discord (server/whitelist.lua): cargo de Owner até à abertura, depois o de verificado.
+    deferrals.update('A confirmar o teu Discord...')
+    local wlOk, wlMsg = pcall(Whitelist.Check, src, identifier)
+    if not wlOk then
+        print(('^1[pvp] whitelist: erro %s^7'):format(tostring(wlMsg)))
+        deferrals.done('Não foi possível confirmar o teu Discord. Tenta de novo daqui a pouco.')
+        return
+    end
+    if wlMsg then deferrals.done(wlMsg) return end
     local ids = Admin.ConnectionIds(src)
     local found, ban = false, nil
     -- Admins nunca ficam presos por um identificador partilhado (ex.: o mesmo IP de casa de quem baniram).

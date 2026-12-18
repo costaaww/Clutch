@@ -1,0 +1,71 @@
+-- Whitelist pelo Discord: só entra quem tem o cargo certo no servidor do Discord.
+-- Até Whitelist.OpenAt só entram os Owners; a partir daí entra quem tem o cargo de verificado (ou de Owner).
+-- Precisa das convars do servidor "discord:botToken" (token do bot que está no Discord) e "discord:guildId".
+-- Os Owners ficam com os IDs 1 a 100; os restantes jogadores começam no 101 (ver DB.LoadPlayer).
+Whitelist = {
+    OwnerRole = '1582440647976288366',
+    MemberRole = '1582441196695846922',
+    OpenAt = 1797616800, -- 18/12/2026 18:00 (hora de Portugal = UTC)
+    OwnerIds = 100,
+    Owners = {}, -- identifier (license sem prefixo) => true, preenchido à entrada
+}
+
+local API = 'https://discord.com/api/v10/guilds/%s/members/%s'
+
+local function hasRole(roles, id)
+    for _, r in ipairs(roles or {}) do if r == id then return true end end
+    return false
+end
+
+--- Cargos do membro no Discord. Devolve roles (lista) ou nil e o código HTTP (404 = não está no servidor do Discord).
+local function fetchRoles(discordId)
+    local token, guild = GetConvar('discord:botToken', ''), GetConvar('discord:guildId', '')
+    if token == '' or guild == '' then return nil, 'config' end
+    local p = promise.new()
+    PerformHttpRequest(API:format(guild, discordId), function(status, body)
+        p:resolve({ status = status, body = body })
+    end, 'GET', '', { Authorization = 'Bot ' .. token })
+    local ok, r = pcall(Citizen.Await, p)
+    if not ok or not r then return nil, 0 end
+    if r.status ~= 200 then return nil, r.status end
+    local okJson, data = pcall(json.decode, r.body or '')
+    if not okJson or type(data) ~= 'table' then return nil, r.status end
+    return data.roles or {}
+end
+
+--- Verifica quem se está a ligar. Devolve nil se pode entrar, ou a mensagem a mostrar.
+function Whitelist.Check(src, identifier)
+    local discordId = (GetPlayerIdentifierByType(src, 'discord') or ''):match('^discord:(%d+)$')
+    if not discordId then
+        return 'Tens de ligar o Discord à FiveM e verificar-te no nosso Discord para entrar no Clutch PvP.'
+    end
+    local roles, err = fetchRoles(discordId)
+    if not roles and err ~= 404 then
+        print(('^1[pvp] whitelist: não consegui ler os cargos do Discord (%s)^7'):format(tostring(err)))
+        return 'Não foi possível confirmar o teu Discord. Tenta de novo daqui a pouco.'
+    end
+    local owner = hasRole(roles, Whitelist.OwnerRole)
+    if identifier then Whitelist.Owners[identifier] = owner or nil end
+    if owner then return nil end
+    if os.time() < Whitelist.OpenAt then
+        return 'O Clutch PvP abre hoje às 18:00. Até lá só a equipa pode entrar.'
+    end
+    if hasRole(roles, Whitelist.MemberRole) then return nil end
+    return 'Tens de te verificar no nosso Discord para entrar no Clutch PvP.'
+end
+
+function Whitelist.IsOwner(identifier)
+    return Whitelist.Owners[identifier] == true
+end
+
+-- Os jogadores normais começam no ID 101 (os IDs 1 a 100 ficam para os Owners).
+MySQL.ready(function()
+    local nextId = MySQL.scalar.await([[SELECT AUTO_INCREMENT FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pvp_players']])
+    if nextId and tonumber(nextId) <= Whitelist.OwnerIds then
+        MySQL.query.await(('ALTER TABLE `pvp_players` AUTO_INCREMENT = %d'):format(Whitelist.OwnerIds + 1))
+    end
+    if GetConvar('discord:botToken', '') == '' or GetConvar('discord:guildId', '') == '' then
+        print('^1[pvp] whitelist: faltam as convars discord:botToken e/ou discord:guildId, ninguém consegue entrar^7')
+    end
+end)

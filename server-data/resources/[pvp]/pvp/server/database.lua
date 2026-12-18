@@ -248,7 +248,18 @@ function DB.LoadPlayer(identifier, name)
     if MySQL.scalar.await('SELECT pid FROM pvp_players WHERE identifier = ?', { identifier }) then
         MySQL.prepare.await('UPDATE pvp_players SET name = ?, last_seen = CURRENT_TIMESTAMP WHERE identifier = ?', { name, identifier })
     else
-        MySQL.prepare.await('INSERT IGNORE INTO pvp_players (identifier, name) VALUES (?, ?)', { identifier, name })
+        -- Owners (cargo do Discord, server/whitelist.lua) ficam com o primeiro ID livre de 1 a 100; os outros vêm do AUTO_INCREMENT (101+).
+        local ownerPid
+        if Whitelist and Whitelist.IsOwner(identifier) then
+            local used = {}
+            for _, r in ipairs(MySQL.query.await('SELECT pid FROM pvp_players WHERE pid <= ?', { Whitelist.OwnerIds }) or {}) do used[tonumber(r.pid)] = true end
+            for n = 1, Whitelist.OwnerIds do if not used[n] then ownerPid = n break end end
+        end
+        if ownerPid then
+            MySQL.prepare.await('INSERT IGNORE INTO pvp_players (identifier, name, pid) VALUES (?, ?, ?)', { identifier, name, ownerPid })
+        else
+            MySQL.prepare.await('INSERT IGNORE INTO pvp_players (identifier, name) VALUES (?, ?)', { identifier, name })
+        end
     end
     MySQL.prepare.await('INSERT IGNORE INTO pvp_stats (identifier) VALUES (?)', { identifier })
     MySQL.prepare.await(
