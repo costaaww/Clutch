@@ -1238,6 +1238,21 @@ local function startRound(game)
     end
 end
 
+--- Refaz as cópias dos outros jogadores no jogo de src: sai do bucket da partida e volta 300 ms depois (o FiveM apaga
+--- e volta a criar as cópias). Tira corpos "fantasma" que ficaram mortos só nesse ecrã. Nunca dentro de um carro.
+--- Definida antes do pvp:game:resync que a usa (uma local só existe a partir da linha onde é declarada).
+local function resyncPlayer(game, src)
+    local ped = GetPlayerPed(src)
+    if ped == 0 or GetVehiclePedIsIn(ped, false) ~= 0 then return false end
+    SetPlayerRoutingBucket(src, Config.Lobby.BucketOffset + src)
+    SetTimeout(300, function()
+        if playerGame[src] == game and game.players[src] and not game.players[src].left then
+            SetPlayerRoutingBucket(src, game.bucket)
+        end
+    end)
+    return true
+end
+
 -- O client viu um adversário morto que a partida diz estar vivo: refaz as cópias desse client (no máximo 1 vez a cada 5 s).
 RegisterNetEvent('pvp:game:resync', function()
     local src = source
@@ -1258,20 +1273,6 @@ RegisterCommand('pvpresync', function(src)
     resyncAll(game)
     TriggerClientEvent('chat:addMessage', src, { args = { 'PVP', 'Cópias dos jogadores refeitas.' } })
 end, false)
-
---- Refaz as cópias dos outros jogadores no jogo de src: sai do bucket da partida e volta 300 ms depois (o FiveM apaga
---- e volta a criar as cópias). Tira corpos "fantasma" que ficaram mortos só nesse ecrã. Nunca dentro de um carro.
-local function resyncPlayer(game, src)
-    local ped = GetPlayerPed(src)
-    if ped == 0 or GetVehiclePedIsIn(ped, false) ~= 0 then return false end
-    SetPlayerRoutingBucket(src, Config.Lobby.BucketOffset + src)
-    SetTimeout(300, function()
-        if playerGame[src] == game and game.players[src] and not game.players[src].left then
-            SetPlayerRoutingBucket(src, game.bucket)
-        end
-    end)
-    return true
-end
 
 function resyncAll(game) -- a local declarada no topo
     for _, src in ipairs(active(game)) do resyncPlayer(game, src) end
