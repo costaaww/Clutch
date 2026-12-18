@@ -894,7 +894,7 @@ local function gameLoop()
         for _, control in ipairs(WEAPON_CONTROLS) do
             if not (knifeInHand and MELEE_CONTROLS[control]) then DisableControlAction(0, control, true) end
         end
-        -- Sem modo stealth do GTA (Ctrl): agachar é o client/crouch.lua.
+        -- Sem modo stealth do GTA: o Ctrl (INPUT_DUCK) fica desligado aqui e o client/crouch.lua lê-o para agachar.
         DisableControlAction(0, 36, true)
         if GetPedStealthMovement(ped) then SetPedStealthMovement(ped, false, 'DEFAULT_ACTION') end
         -- O HUD da NUI mostra a arma e a munição; esconde os do GTA.

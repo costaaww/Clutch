@@ -579,7 +579,6 @@ Config.Keys = {
         { id = 'medkit', label = 'Medkit', default = '6' },
         { id = 'scoreboard', label = 'Tabela da partida', default = 'TAB', hold = true },
         { id = 'radio', label = 'Falar na rádio', default = 'LEFTALT', hold = true },
-        { id = 'crouch', label = 'Agachar', default = 'LEFTCTRL' },
     },
 }
 

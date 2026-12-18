@@ -96,7 +96,6 @@ local ACTIONS = {
     medkit = function() Game.Use('medkit') end,
     scoreboard = function(down) PVP.SendUI('game:scoreboard', down and Game.active) end,
     radio = function(down) ExecuteCommand(down and '+radiotalk' or '-radiotalk') end, -- comandos do pma-voice
-    crouch = function() Game.ToggleCrouch() end,
 }
 
 --- Tecla atual de cada ação: { buy = 'B', ... }.
@@ -110,16 +109,7 @@ end
 CreateThread(function()
     while true do
         if not Game.active then
-            -- Fora de partida, com o lobby fechado (staff a testar): só a tecla de agachar funciona.
-            local key = Game.CrouchAllowed and Game.CrouchAllowed() and Config.Keys.Options[PVP.Keys().crouch]
-            if key then
-                DisableControlAction(0, key, true)
-                DisableControlAction(0, 36, true) -- sem o modo stealth do GTA (em partida é o client/game.lua)
-                if IsDisabledControlJustPressed(0, key) then ACTIONS.crouch(true) end
-                Wait(0)
-            else
-                Wait(250)
-            end
+            Wait(250) -- agachar é o client/crouch.lua (Ctrl do GTA, INPUT_DUCK), dentro e fora de partida
         else
             for id, key in pairs(PVP.Keys()) do
                 local control = Config.Keys.Options[key]

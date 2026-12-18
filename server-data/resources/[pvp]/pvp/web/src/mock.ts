@@ -491,7 +491,7 @@ export function loadMock() {
     coinPackages: [{ id: 'c500', coins: 500, price: '4,99 €', url: 'https://example.com' }, { id: 'c1100', coins: 1000, bonus: 100, price: '9,99 €', url: 'https://example.com' }, { id: 'c2400', coins: 2000, bonus: 400, price: '19,99 €', url: 'https://example.com', tag: 'Popular' }],
     keyBinds: [['buy', 'Menu de compra', 'B'], ['primary', 'Arma principal', '1'], ['pistol', 'Arma secundária', '2'], ['knife', 'Faca', '3'],
       ['adrenaline', 'Adrenalina', '4'], ['vest', 'Colete', '5'], ['medkit', 'Medkit', '6'], ['scoreboard', 'Tabela da partida', 'TAB'],
-      ['radio', 'Falar na rádio', 'LEFTALT'], ['crouch', 'Agachar', 'LEFTCTRL']].map(([id, label, d]) => ({ id, label, default: d })),
+      ['radio', 'Falar na rádio', 'LEFTALT']].map(([id, label, d]) => ({ id, label, default: d })),
     keyOptions: Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'B', 'G', 'H', 'K', 'L', 'Y', 'U', 'X', 'Z', 'M', 'Q', 'E', 'C', 'F', 'TAB', 'CAPS', 'LEFTALT', 'LEFTCTRL'].map(k => [k, 0])),    reportReasons: [{ id: 'cheating', label: 'Batota' }, { id: 'toxic', label: 'Comportamento tóxico' }, { id: 'griefing', label: 'Antijogo / sabotagem' }, { id: 'name', label: 'Nome ofensivo' }, { id: 'other', label: 'Outro' }],
     // No jogo vem de shared/lang.lua; aqui só alguns exemplos.
     lang: { en: { Ouro: 'Gold', Prata: 'Silver', Platina: 'Platinum', Perfeito: 'Perfect', 'Duelo direto. Sem equipa, sem desculpas — só a tua mira.': 'Straight duel. No team, no excuses — just your aim.' } },
