@@ -100,30 +100,40 @@
   let players = new Map() // id -> { ...dados, img }
   let since = 0, timer = null, liveId = null, liveSeq = 0, liveFrames = []
 
-  async function api(path, opts = {}) {
-    const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Token': token, ...(opts.headers || {}) } })
+  async function api(path) {
+    // Tudo por GET com o token no endereço: funciona também atrás do proxy da cfx.re (que pode tirar cabeçalhos).
+    const url = path + (path.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(token) + '&_=' + Date.now()
+    const ctrl = new AbortController()
+    const timeout = setTimeout(() => ctrl.abort(), 10000)
+    let res
+    try { res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' }) }
+    catch (e) { throw new Error('O servidor não respondeu. Tenta outra vez.') }
+    finally { clearTimeout(timeout) }
     const data = await res.json().catch(() => ({}))
-    if (res.status === 401 && path !== 'api/login') { logout(); throw new Error(data.error || 'Sessão terminada') }
+    if (res.status === 401 && !path.startsWith('api/login')) { logout(data.error || 'Sessão terminada. Escreve /painel em jogo.'); throw new Error('401') }
     if (!res.ok) throw new Error(data.error || ('Erro ' + res.status))
     return data
   }
 
   function showLogin() { $('app').hidden = true; $('login').hidden = false; $('code').focus() }
   function showApp() { $('login').hidden = true; $('app').hidden = false; poll() }
-  function logout() { token = ''; localStorage.removeItem('clutchStaffToken'); clearTimeout(timer); closeLive(); players.clear(); since = 0; $('grid').innerHTML = ''; showLogin() }
+  function logout(msg) { token = ''; localStorage.removeItem('clutchStaffToken'); clearTimeout(timer); closeLive(); players.clear(); since = 0; $('grid').innerHTML = ''; showLogin(); $('loginError').textContent = typeof msg === 'string' ? msg : '' }
 
   $('loginForm').addEventListener('submit', async e => {
     e.preventDefault()
     $('loginError').textContent = ''
     try {
-      const data = await api('api/login', { method: 'POST', body: JSON.stringify({ code: $('code').value }) })
+      $('loginError').textContent = 'A entrar…'
+      const data = await api('api/login?code=' + encodeURIComponent($('code').value.replace(/\D/g, '')))
+      if (!data.token) throw new Error('Resposta inesperada do servidor.')
       token = data.token
       localStorage.setItem('clutchStaffToken', token)
       $('code').value = ''
       showApp()
+      $('loginError').textContent = ''
     } catch (err) { $('loginError').textContent = err.message }
   })
-  $('logout').addEventListener('click', logout)
+  $('logout').addEventListener('click', () => logout())
 
   async function poll() {
     clearTimeout(timer)
@@ -139,7 +149,7 @@
       }
       for (const id of [...players.keys()]) if (!seen.has(id)) players.delete(id)
       render(data.now, data.every)
-    } catch (err) { if (!token) return }
+    } catch (err) { if (!token) return; $('count').textContent = err.message }
     if (token) timer = setTimeout(poll, 2000)
   }
 

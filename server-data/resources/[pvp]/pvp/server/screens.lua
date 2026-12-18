@@ -47,8 +47,16 @@ end
 
 local function viewerActive() return now() - lastViewer <= 10 end
 
-local function auth(req)
-    local token = req.headers and (req.headers['X-Token'] or req.headers['x-token'])
+local function header(req, name)
+    if type(req.headers) ~= 'table' then return nil end
+    for k, v in pairs(req.headers) do
+        if type(k) == 'string' and k:lower() == name then return v end
+    end
+end
+
+local function auth(req, query)
+    -- O token vem no endereço (?t=) e/ou no cabeçalho X-Token: alguns proxies (cfx.re) tiram cabeçalhos próprios.
+    local token = (query and query.t ~= '' and query.t) or header(req, 'x-token')
     local s = token and sessions[token]
     if not s then return nil end
     if s.expires < now() then sessions[token] = nil return nil end
@@ -78,16 +86,20 @@ end
 
 local routes = {}
 
-routes['POST /api/login'] = function(req, res, body)
+routes['POST /api/login'] = function(req, res, body, query)
     local ip = (req.address or ''):match('^[^:]+') or '?'
     local t = tries[ip]
     if not t or t.reset < now() then t = { count = 0, reset = now() + 60 } tries[ip] = t end
     t.count = t.count + 1
     if t.count > 5 then return reply(res, 429, { error = 'Demasiadas tentativas. Espera um minuto.' }) end
-    local data = body and json.decode(body) or {}
-    local code = type(data) == 'table' and tostring(data.code or ''):gsub('%D', '') or ''
+    local ok, data = pcall(json.decode, body or '')
+    if not ok or type(data) ~= 'table' then data = {} end
+    local code = tostring(data.code or (query and query.code) or ''):gsub('%D', '')
     local c = codes[code]
-    if not c or c.expires < now() then return reply(res, 401, { error = 'Código errado ou expirado. Escreve /painel em jogo para teres outro.' }) end
+    if not c or c.expires < now() then
+        print(('[pvp] painel da staff: código recusado (%s) de %s'):format(code, ip))
+        return reply(res, 401, { error = 'Código errado ou expirado. Escreve /painel em jogo para teres outro.' })
+    end
     codes[code] = nil
     local token = randomToken(40)
     sessions[token] = { name = c.name, expires = now() + C.SessionHours * 3600, seen = now() }
@@ -95,14 +107,16 @@ routes['POST /api/login'] = function(req, res, body)
     reply(res, 200, { token = token, name = c.name })
 end
 
+routes['GET /api/login'] = function(req, res, _, query) return routes['POST /api/login'](req, res, nil, query) end
+
 routes['GET /api/players'] = function(req, res, _, query)
-    local s = auth(req)
+    local s = auth(req, query)
     if not s then return reply(res, 401, { error = 'Sessão terminada.' }) end
     reply(res, 200, { name = s.name, now = now(), every = C.ThumbEvery, players = playerList(tonumber(query.since) or 0), seq = seq })
 end
 
 routes['GET /api/live'] = function(req, res, _, query)
-    local s = auth(req)
+    local s = auth(req, query)
     if not s then return reply(res, 401, { error = 'Sessão terminada.' }) end
     local id = math.tointeger(tonumber(query.id))
     if not id or not PVP.Players[id] then return reply(res, 404, { error = 'O jogador já não está ligado.' }) end
@@ -144,14 +158,17 @@ SetHttpHandler(function(req, res)
         end
         return serveSite(res)
     end
-    local route = routes[(req.method or 'GET') .. ' ' .. path]
+    local route = routes[(req.method or 'GET'):upper() .. ' ' .. path]
     if not route then res.writeHead(404) return res.send('') end
     local query = parseQuery(qs)
-    if req.method == 'POST' then
-        req.setDataHandler(function(body) route(req, res, body, query) end)
-    else
-        route(req, res, nil, query)
+    local function run(body)
+        local ok, err = pcall(route, req, res, body, query)
+        if not ok then
+            print(('^1[pvp] painel da staff: erro em %s %s: %s^7'):format(req.method, path, tostring(err)))
+            pcall(reply, res, 500, { error = 'Erro no servidor: ' .. tostring(err) })
+        end
     end
+    if req.method == 'POST' then req.setDataHandler(run) else run(nil) end
 end)
 
 -- Capturas que chegam dos jogadores (só aceites quando foram pedidas).
@@ -183,6 +200,7 @@ local function command(src)
     TriggerClientEvent('chat:addMessage', src, { args = { 'Painel', text } })
 end
 RegisterCommand('painel', command, false)
+print(('[pvp] painel da staff ativo: %s'):format(Screens.SiteUrl()))
 
 -- Pedidos de capturas: as miniaturas só enquanto há painel aberto, espalhadas no tempo; o ao vivo fecha-se sozinho
 -- 6 s depois de o browser deixar de pedir.
