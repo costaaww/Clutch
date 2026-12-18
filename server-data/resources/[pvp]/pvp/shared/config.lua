@@ -903,7 +903,9 @@ Config.Anticheat = {
     Detections = {
         -- Certezas: o jogo nunca faz isto sozinho
         honeypot   = { action = 'ban',  strikes = 1, label = 'Evento de menu de batota' },
-        explosion  = { action = 'ban',  strikes = 1, label = 'Explosão criada pelo jogador' },
+        -- Explosões: são TODAS canceladas no servidor (ninguém leva dano), por isso só se regista. Dar tiros numa bomba
+        -- de gasolina manda uma explosão do próprio jogador (18/12: dava ban a quem o fazia).
+        explosion  = { action = 'log',  strikes = 3, label = 'Explosão criada pelo jogador' },
         giveweapon = { action = 'ban',  strikes = 1, label = 'Dar/tirar armas a outro jogador' },
         badweapon  = { action = 'ban',  strikes = 1, label = 'Arma que não existe no servidor' },
         injection  = { action = 'ban',  strikes = 1, label = 'Recurso injetado no jogo' },
