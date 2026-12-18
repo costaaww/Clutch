@@ -58,6 +58,7 @@ client_scripts {
     'client/matches.lua',
     'client/game.lua',
     'client/crouch.lua',
+    'client/stamina.lua',
     'client/settings.lua',
     'client/shop.lua',
     'client/wardrobe.lua',
