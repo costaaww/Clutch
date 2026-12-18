@@ -75,3 +75,20 @@ do local n = 0 for _, i in ipairs(Shop.List) do if i.category == 'weapon_skin' t
 for _, item in ipairs(Shop.List) do
     assert(item.price > 0 and math.type(item.price) == 'integer', ('Shop: preço inválido em %s'):format(item.id))
 end
+
+-- VIPs (aba VIPs da Loja): subscrições pagas em Coins. Dão acesso, enquanto estão ativas, a todas as roupas e/ou a
+-- todas as skins de armas (também as das caixas e do passe). Comprar outra vez prolonga `days` a partir do fim atual.
+-- exclude = ids de itens que o VIP não cobre (ex.: 'skin:pistol:gala', 'cloth:m:torso_1:15').
+Shop.Vip = {
+    days = 30,
+    maxDays = 365, -- máximo acumulado
+    tiers = {
+        { id = 'clothes', label = 'Acesso Roupas', price = 2000, clothes = true },
+        { id = 'weapons', label = 'Acesso Armas',  price = 2500, weapons = true },
+        { id = 'all',     label = 'Acesso All',    price = 3000, clothes = true, weapons = true, best = true },
+    },
+    exclude = {},
+}
+Shop.Vip.ById, Shop.Vip.Excluded = {}, {}
+for _, tier in ipairs(Shop.Vip.tiers) do Shop.Vip.ById[tier.id] = tier end
+for _, id in ipairs(Shop.Vip.exclude) do Shop.Vip.Excluded[id] = true end

@@ -220,6 +220,7 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
                     <span className="lo-skin-rarity">{s.rarity ? t(s.rarity) : t('Padrão')}</span>
                     {s.id === skin && <span className="lo-skin-on">✓</span>}
                     {!s.owned && <span className="lo-skin-lock" title={t('Não tens esta skin')}>🔒</span>}
+                    {s.vip && <span className="lo-skin-vip" title={t('Incluído no teu VIP')}>VIP</span>}
                   </button>
                 ))}
               </div>

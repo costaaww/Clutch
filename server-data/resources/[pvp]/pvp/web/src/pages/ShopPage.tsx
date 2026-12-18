@@ -2,7 +2,7 @@ import { formatNumber, t } from '../i18n'
 import { useEffect, useState } from 'react'
 import { CoinIcon } from '../components/Icons'
 import { WeaponStage } from '../components/WeaponStage'
-import type { ClothingData, Result, ShopData, ShopItem, Skin, WardrobeSection } from '../types'
+import type { ClothingData, Result, ShopData, ShopItem, Skin, VipData, WardrobeSection } from '../types'
 import type { WardrobeView } from './WardrobePage'
 import { fetchNui } from '../hooks/useNui'
 import { useBack } from '../back'
@@ -19,8 +19,14 @@ interface Props {
   onView: (view: WardrobeView) => void
 }
 
-type ShopTab = 'weapons' | 'clothes'
-const SHOP_TABS: [ShopTab, string][] = [['weapons', 'Armas'], ['clothes', 'Roupas']]
+type ShopTab = 'weapons' | 'clothes' | 'vip'
+const SHOP_TABS: [ShopTab, string][] = [['weapons', 'Armas'], ['clothes', 'Roupas'], ['vip', 'VIPs']]
+
+/** dd/mm/aaaa de uma data unix do servidor. */
+export const vipDate = (unix: number) => {
+  const d = new Date(unix * 1000)
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}
 
 const fmt = formatNumber
 
@@ -122,6 +128,7 @@ export function ShopPage({ coins, run, onCoins, sections, skin, onView }: Props)
             </div>
             {action(item.id, item.price, !!item.owned, { item: item.id })}
           </div>
+          {!item.owned && item.vip && <div className="muted small">{t('Incluído no teu VIP')}</div>}
           {view.kind === 'bundle' && (
             <div className="stage-buy-row">
               <div>
@@ -148,11 +155,13 @@ export function ShopPage({ coins, run, onCoins, sections, skin, onView }: Props)
       ))}
     </nav>
   )
+  if (tab === 'vip') return <div className="shop">{tabs}<VipShop coins={coins} run={run} onCoins={onCoins} /></div>
   if (tab === 'clothes') return <div className="shop">{tabs}<ClothesShop coins={coins} run={run} onCoins={onCoins} sections={sections} skin={skin} onView={onView} /></div>
 
   return (
     <div className="shop">
       {tabs}
+      {shop.vip?.weapons && <VipNote text={t('Todas as skins de armas estão incluídas no teu VIP até {0}. Comprar fica teu para sempre.', vipDate(shop.vip.weapons))} />}
       <section className="store-hero" style={rarity(hero)}>
         <div className="store-hero-info">
           <span className="store-kicker">{t('Pacote do mês')}</span>
@@ -220,6 +229,7 @@ function OfferCard({ item, coins, action, onOpen }: { item: ShopItem; coins: num
         <img src={item.icon} alt="" draggable={false} />
         <span className="ws-view">{t('Ver em 3D')}</span>
         {item.owned && <span className="ws-owned">✓ {t('Comprado')}</span>}
+        {!item.owned && item.vip && <span className="ws-vip">VIP</span>}
       </div>
       <div className="ws-info">
         <span className="ws-weapon">{t(item.weaponLabel)}</span>
@@ -341,6 +351,7 @@ function ClothesShop({ coins, run, onCoins, sections, skin, onView }: Props) {
   // Mesmo desenho da loja de armas: cada pacote em destaque (como o pacote do mês) e as ofertas diárias em cartões.
   return (
     <>
+      {data.vip && <VipNote text={t('Todas as roupas estão incluídas no teu VIP até {0}. Comprar fica teu para sempre.', vipDate(data.vip))} />}
       {(data.packs ?? []).map(pk => {
         const missing = pk.items.filter(pid => !owned(pid))
         // Comprar em separado as peças que faltam (preço da raridade): o que se poupa com o pacote.
@@ -566,4 +577,77 @@ export function CrateArt({ id }: { id: string }) {
   const [step, setStep] = useState(0) // 0 = webp, 1 = png, 2 = sem imagem
   if (step >= 2) return <>📦</>
   return <img className="crate-img" src={`crates/${id}.${step === 0 ? 'webp' : 'png'}`} alt="" draggable={false} onError={() => setStep(n => n + 1)} />
+}
+
+function VipNote({ text }: { text: string }) {
+  return <div className="vip-note"><span className="vip-chip">VIP</span><span>{text}</span></div>
+}
+
+const VIP_PERKS: Record<string, string[]> = {
+  clothes: ['Todas as roupas do servidor', 'Também as das caixas e do passe'],
+  weapons: ['Todas as skins de armas', 'Também as das caixas e do passe'],
+  all: ['Todas as roupas do servidor', 'Todas as skins de armas', 'O melhor valor'],
+}
+
+/** Aba VIPs: três subscrições de 30 dias pagas em Coins. Preços, datas e compra são do servidor. */
+function VipShop({ coins, run, onCoins }: { coins: number; run: Props['run']; onCoins: (coins: number) => void }) {
+  const [vip, setVip] = useState<VipData | null>(null)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const load = () => run('vip:get').then(res => { if (res.ok) setVip((res as Result & { vip: VipData }).vip) })
+  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const buy = async (tier: string) => {
+    setBusy(true)
+    const res = (await run('vip:buy', { tier })) as Result & { coins?: number; vip?: VipData }
+    setBusy(false)
+    setConfirming(null)
+    if (res.ok && res.coins !== undefined) onCoins(res.coins)
+    if (res.ok && res.vip) setVip(res.vip)
+    else await load()
+  }
+
+  if (!vip) return <div className="center-page"><p className="muted">{t('A carregar a loja…')}</p></div>
+  return (
+    <section className="vip-page">
+      <header className="store-head">
+        <h3>{t('VIPs')}</h3>
+        <span className="muted small">{t('Subscrições de {0} dias pagas em Coins. Dão acesso enquanto estão ativas; comprar outra vez prolonga.', vip.days)}</span>
+      </header>
+      <div className="vip-grid">
+        {vip.tiers.map(tier => {
+          const active = !!tier.ends
+          const short = coins < tier.price
+          return (
+            <div key={tier.id} className={`vip-card vip-${tier.id} ${tier.best ? 'best' : ''} ${active ? 'active' : ''}`}>
+              {tier.best && <span className="vip-ribbon">{t('Melhor valor')}</span>}
+              <span className="vip-kicker">VIP · {t('{0} dias', vip.days)}</span>
+              <h4 className="vip-name">{t(tier.label)}</h4>
+              <ul className="vip-perks">
+                {(VIP_PERKS[tier.id] ?? []).map(p => <li key={p}>{t(p)}</li>)}
+              </ul>
+              <div className="vip-status">
+                {active ? <span className="vip-on">● {t('Ativo até {0}', vipDate(tier.ends!))}</span> : <span className="muted small">{t('Não ativo')}</span>}
+              </div>
+              <div className="vip-buy">
+                <span className={`shop-price big ${short ? 'short' : ''}`}><CoinIcon /> {fmt(tier.price)}</span>
+                {confirming === tier.id ? (
+                  <div className="shop-confirm">
+                    <button className="btn small" disabled={busy} onClick={() => buy(tier.id)}>{t('Confirmar')}</button>
+                    <button className="btn ghost small" disabled={busy} onClick={() => setConfirming(null)}>{t('Cancelar')}</button>
+                  </div>
+                ) : (
+                  <button className="btn small" disabled={short} onClick={() => setConfirming(tier.id)}>
+                    {short ? t('Coins insuficientes') : active ? t('Prolongar {0} dias', vip.days) : t('Comprar')}
+                  </button>
+                )}
+              </div>
+              {confirming === tier.id && <p className="muted small vip-confirm-text">{t('Vais gastar {0} Coins em {1}.', fmt(tier.price), t(tier.label))}</p>}
+            </div>
+          )
+        })}
+      </div>
+      <p className="muted small shop-note">{t('O VIP não te dá os itens para sempre: quando acaba, o que não compraste volta ao padrão. O que comprares na Loja fica sempre teu.')}</p>
+    </section>
+  )
 }

@@ -13,6 +13,17 @@ let data: LobbyOpen
 const skin = (weapon: string, weaponLabel: string, theme: string, label: string, rarity: string, color: string, price: number, owned = false): ShopItem =>
   ({ id: `skin:${weapon}:${theme}`, category: 'weapon_skin', weapon, weaponLabel, label, rarity, color, price, owned, model: `w_vg_${weapon}_${theme}`, icon: `skins/icons/${weapon}_${theme}.webp` })
 
+// VIPs (aba VIPs da Loja): no browser o 'Acesso Roupas' está ativo e os outros dois não.
+const now = Math.floor(Date.now() / 1000)
+const mockVip = {
+  days: 30, maxDays: 365, now, clothes: now + 18 * 86400,
+  tiers: [
+    { id: 'clothes', label: 'Acesso Roupas', price: 2000, clothes: true, weapons: false, best: false, ends: now + 18 * 86400 },
+    { id: 'weapons', label: 'Acesso Armas', price: 2500, clothes: false, weapons: true, best: false },
+    { id: 'all', label: 'Acesso All', price: 3000, clothes: true, weapons: true, best: true },
+  ],
+} as { days: number; maxDays: number; now: number; clothes?: number; weapons?: number; tiers: { id: string; label: string; price: number; clothes: boolean; weapons: boolean; best: boolean; ends?: number }[] }
+
 const mockShop: ShopData = {
   ok: true,
   coins: 0,
@@ -93,7 +104,6 @@ const mockFriends: FriendsData = {
   blocked: [{ pid: 66, name: 'Troll' }],
 }
 
-const now = Math.floor(Date.now() / 1000)
 const mockAdmin = {
   ok: true,
   players: [
@@ -269,7 +279,7 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     for (const s of data.wardrobe) for (const f of s.fields) limits[f.key] = f.kind === 'prop' ? [-1, 20] : f.kind === 'gloves' ? [0, 11] : f.names ? [0, 1] : f.step ? [0, 100] : [0, 30]
     return { ok: true, skin: { ...(payload.skin as object), gloves: (payload.skin as Record<string, number>).gloves ?? 0 }, limits } as Result
   } else if (event === 'clothing:get') {
-    return { ok: true, sex: 'm', packs: [{ id: 'urbano', label: 'Pacote Urbano', price: 250, fullPrice: 300, items: ['cloth:m:torso_1:3', 'cloth:m:pants_1:6', 'cloth:m:torso_1:9'], owned: false }, { id: 'tatico', label: 'Pacote Tático', price: 450, fullPrice: 450, items: ['cloth:m:torso_1:7', 'cloth:m:pants_1:9'], owned: false }], list: { m: { torso_1: [0, 2, 3, 4, 7, 9, 38], pants_1: [0, 5, 6, 9] } }, owned: ['cloth:m:torso_1:3', 'cloth:m:pants_1:5'], daily: ['cloth:m:torso_1:2', 'cloth:m:torso_1:4', 'cloth:m:pants_1:5', 'cloth:f:torso_1:24', 'cloth:m:torso_1:38', 'cloth:m:pants_1:9', 'cloth:m:torso_1:9', 'cloth:m:pants_1:6'], dailyEndsIn: 30000, rarity: { 'cloth:m:torso_1:7': 'Legendary', 'cloth:m:torso_1:4': 'Epic', 'cloth:m:torso_1:2': 'Rare' },
+    return { ok: true, sex: 'm', vip: mockVip.clothes, packs: [{ id: 'urbano', label: 'Pacote Urbano', price: 250, fullPrice: 300, items: ['cloth:m:torso_1:3', 'cloth:m:pants_1:6', 'cloth:m:torso_1:9'], owned: false }, { id: 'tatico', label: 'Pacote Tático', price: 450, fullPrice: 450, items: ['cloth:m:torso_1:7', 'cloth:m:pants_1:9'], owned: false }], list: { m: { torso_1: [0, 2, 3, 4, 7, 9, 38], pants_1: [0, 5, 6, 9] } }, owned: ['cloth:m:torso_1:3', 'cloth:m:pants_1:5'], daily: ['cloth:m:torso_1:2', 'cloth:m:torso_1:4', 'cloth:m:pants_1:5', 'cloth:f:torso_1:24', 'cloth:m:torso_1:38', 'cloth:m:pants_1:9', 'cloth:m:torso_1:9', 'cloth:m:pants_1:6'], dailyEndsIn: 30000, rarity: { 'cloth:m:torso_1:7': 'Legendary', 'cloth:m:torso_1:4': 'Epic', 'cloth:m:torso_1:2': 'Rare' },
       slots: ['torso_1', 'tshirt_1', 'arms', 'pants_1', 'shoes_1', 'mask_1', 'chain_1', 'gloves'].map(key => ({ key, free: key === 'arms' })).concat(['helmet_1', 'glasses_1'].map(key => ({ key, free: false, prop: true }))),
       rarities: [{ id: 'Common', label: 'Comum', color: '#b9bec7', price: 50 }, { id: 'Rare', label: 'Rara', color: '#5b9dff', price: 150 }, { id: 'Epic', label: 'Épica', color: '#bd7bff', price: 400 }, { id: 'Legendary', label: 'Lendária', color: '#ffb938', price: 1000 }] } as Result
   } else if (event === 'clothing:buy') {
@@ -281,6 +291,15 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
   } else if (event === 'clothing:buyCrate') {
     data.profile.coins -= 120
     return { ok: true, result: 'Caixa de roupa: recebeste Casaco 7 (Lendária).', coins: data.profile.coins, id: 'cloth:m:torso_1:7' } as Result
+  } else if (event === 'vip:get') {
+    return { ok: true, vip: mockVip } as Result
+  } else if (event === 'vip:buy') {
+    const tier = mockVip.tiers.find(x => x.id === payload.tier)
+    if (!tier) return { ok: false, error: 'Item não encontrado.' }
+    tier.ends = Math.max(tier.ends ?? now, now) + 30 * 86400
+    if (tier.clothes) mockVip.clothes = Math.max(mockVip.clothes ?? 0, tier.ends)
+    if (tier.weapons) mockVip.weapons = Math.max(mockVip.weapons ?? 0, tier.ends)
+    return { ok: true, message: `${tier.label} ativo.`, vip: mockVip } as Result
   } else if (event === 'shop:get') {
     return mockShop as Result
   } else if (event === 'shop:buy') {

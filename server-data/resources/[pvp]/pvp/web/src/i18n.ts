@@ -603,6 +603,26 @@ const en: Record<string, string> = {
   'desligado no veto': "turned off in veto",
   'fora deste modo': "not in this mode",
   'não existe': "does not exist",
+  // VIPs da Loja
+  'VIPs': "VIPs",
+  'Ativo até {0}': "Active until {0}",
+  'Não ativo': "Not active",
+  'Prolongar {0} dias': "Extend {0} days",
+  'Vais gastar {0} Coins em {1}.': "You will spend {0} Coins on {1}.",
+  'Subscrições de {0} dias pagas em Coins. Dão acesso enquanto estão ativas; comprar outra vez prolonga.': "{0}-day subscriptions paid in Coins. They give access while active; buying again extends them.",
+  'O VIP não te dá os itens para sempre: quando acaba, o que não compraste volta ao padrão. O que comprares na Loja fica sempre teu.': "VIP doesn't give you items forever: when it ends, what you didn't buy goes back to default. What you buy in the Shop is always yours.",
+  'Todas as roupas do servidor': "All server clothing",
+  'Também as das caixas e do passe': "Including crate and pass items",
+  'Todas as skins de armas': "All weapon skins",
+  'O melhor valor': "The best value",
+  'Acesso Roupas': "Clothing Access",
+  'Acesso Armas': "Weapons Access",
+  'Acesso All': "All Access",
+  'Incluído no teu VIP': "Included in your VIP",
+  'Todas as skins de armas estão incluídas no teu VIP até {0}. Comprar fica teu para sempre.': "All weapon skins are included in your VIP until {0}. Buying keeps them forever.",
+  'Todas as roupas estão incluídas no teu VIP até {0}. Comprar fica teu para sempre.': "All clothing is included in your VIP until {0}. Buying keeps it forever.",
+  'VIP ativo até {0}: as skins com VIP podes usar enquanto durar.': "VIP active until {0}: skins marked VIP are yours to use while it lasts.",
+  'VIP ativo até {0}: podes vestir todas as roupas no Vestuário.': "VIP active until {0}: you can wear all clothing in the Wardrobe.",
 }
 
 const DICTS: Record<string, Record<string, string>> = { en }

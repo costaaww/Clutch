@@ -114,7 +114,7 @@ lib.callback.register('pvp:shop:get', function(src)
     local price, _, full = Shop.BundlePrice(bundle, p.inventory)
     -- Cópia do item do catálogo com `owned` para este jogador (o catálogo partilhado não é alterado).
     local function view(item)
-        local copy = { owned = p.inventory[item.id] ~= nil }
+        local copy = { owned = p.inventory[item.id] ~= nil, vip = Vip.Covers(p, item.id) or nil } -- vip: incluído no VIP dele
         for k, v in pairs(item) do copy[k] = v end
         return copy
     end
@@ -129,6 +129,7 @@ lib.callback.register('pvp:shop:get', function(src)
         dailyEndsIn = dayStart(now) + 86400 - now,
         bundle = { id = bundle.id, label = bundle.label, discount = bundle.discount, items = items, price = price, fullPrice = full },
         bundleEndsIn = Shop.BundleEndsIn(now),
+        vip = Vip.Payload(p),
 
     }
 end)

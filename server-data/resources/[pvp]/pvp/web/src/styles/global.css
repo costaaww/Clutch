@@ -2262,3 +2262,32 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .mm-pools .mm-seg { flex: 1; }
 .mm-test { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--accent-dim); border: 1px solid rgba(255,79,94,.35); border-radius: var(--radius); }
 .mm-test-head { display: flex; flex-direction: column; gap: 4px; }
+
+/* ---------------------------------------------------------------- VIPs (aba VIPs da Loja) */
+.vip-page { display: flex; flex-direction: column; gap: 18px; }
+.vip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.vip-card { position: relative; height: 340px; display: flex; flex-direction: column; gap: 14px; padding: 26px 24px 22px; background: linear-gradient(170deg, rgba(255,255,255,.05), rgba(255,255,255,.01) 60%), var(--panel); border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; transition: transform .2s var(--ease), border-color .2s; }
+.vip-card:hover { transform: translateY(-3px); border-color: rgba(255,255,255,.28); }
+.vip-card::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--vip, #8a919e); }
+.vip-clothes { --vip: #5b9dff; }
+.vip-weapons { --vip: #ff7a45; }
+.vip-all { --vip: #ffb938; }
+.vip-card.best { border-color: rgba(255,185,56,.55); box-shadow: 0 0 0 1px rgba(255,185,56,.25), 0 20px 50px rgba(255,185,56,.10); background: linear-gradient(170deg, rgba(255,185,56,.12), rgba(255,185,56,.02) 55%), var(--panel); }
+.vip-card.active { border-color: rgba(61,220,151,.5); }
+.vip-ribbon { position: absolute; top: 24px; right: -42px; width: 170px; height: 24px; line-height: 24px; text-align: center; transform: rotate(35deg); background: #ffb938; color: #1a1306; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.vip-kicker { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--vip); }
+.vip-name { font-size: 28px; font-weight: 800; letter-spacing: .01em; }
+.vip-perks { list-style: none; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.vip-perks li { position: relative; padding-left: 22px; font-size: 14px; color: var(--text); }
+.vip-perks li::before { content: '✓'; position: absolute; left: 0; color: var(--vip); font-weight: 800; }
+.vip-status { height: 22px; display: flex; align-items: center; }
+.vip-on { color: var(--ok); font-size: 13px; font-weight: 700; }
+.vip-buy { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 40px; }
+.vip-confirm-text { position: absolute; left: 24px; right: 24px; bottom: 4px; height: 16px; }
+.vip-note { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px; margin-bottom: 14px; background: rgba(255,185,56,.08); border: 1px solid rgba(255,185,56,.3); border-radius: var(--radius); font-size: 13px; }
+.vip-chip, .ws-vip, .lo-skin-vip, .wd-badge.vip { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; background: #ffb938; color: #1a1306; font-size: 10px; font-weight: 800; letter-spacing: .06em; }
+.ws-vip { position: absolute; top: 8px; left: 8px; z-index: 1; }
+.lo-skin-vip { position: absolute; top: 6px; left: 6px; }
+.wd-badge.vip { left: 5px; bottom: 26px; top: auto; }
+.offer-art { position: relative; }
+.inv-vip { margin-bottom: 10px; }

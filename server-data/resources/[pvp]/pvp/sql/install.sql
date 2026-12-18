@@ -269,3 +269,13 @@ CREATE TABLE IF NOT EXISTS `pvp_blocks` (
   CONSTRAINT `fk_pvp_blocks_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE,
   CONSTRAINT `fk_pvp_blocks_blocked` FOREIGN KEY (`blocked_identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- VIPs da Loja (subscrições em Coins): uma linha por jogador e nível, com a data de fim.
+CREATE TABLE IF NOT EXISTS `pvp_vip` (
+  `identifier` VARCHAR(60) NOT NULL,
+  `tier` VARCHAR(16) NOT NULL,
+  `expires_at` TIMESTAMP NOT NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`identifier`, `tier`),
+  CONSTRAINT `fk_pvp_vip_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

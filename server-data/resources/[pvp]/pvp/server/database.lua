@@ -118,6 +118,15 @@ function DB.Migrate()
   KEY `idx_target` (`target`),
   CONSTRAINT `fk_pvp_reports_target` FOREIGN KEY (`target`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    -- VIPs da Loja (subscrições em Coins): uma linha por jogador e nível, com a data de fim.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_vip` (
+  `identifier` VARCHAR(60) NOT NULL,
+  `tier` VARCHAR(16) NOT NULL,
+  `expires_at` TIMESTAMP NOT NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`identifier`, `tier`),
+  CONSTRAINT `fk_pvp_vip_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_blocks` (
   `identifier` VARCHAR(60) NOT NULL,
   `blocked_identifier` VARCHAR(60) NOT NULL,
@@ -298,6 +307,35 @@ function DB.GetInventory(identifier)
         owned[row.item_id] = math.tointeger(row.t) or 0
     end
     return Clothing.Unisex(owned) -- roupa: ter uma peça dá também a do outro sexo
+end
+
+--- VIPs do jogador: { [tier] = fim (unix) }, só os que ainda não acabaram.
+function DB.GetVip(identifier)
+    local vip = {}
+    for _, row in ipairs(MySQL.query.await('SELECT tier, UNIX_TIMESTAMP(expires_at) AS t FROM pvp_vip WHERE identifier = ? AND expires_at > NOW()', { identifier }) or {}) do
+        vip[row.tier] = math.tointeger(row.t)
+    end
+    return vip
+end
+
+--- Compra/prolonga um VIP: cobra as Coins e grava o novo fim, tudo na mesma transação.
+function DB.BuyVip(identifier, tier, expiresAt, price, balanceAfter)
+    return MySQL.transaction.await({
+        { query = 'UPDATE pvp_players SET coins = coins - ? WHERE identifier = ?', values = { price, identifier } },
+        { query = "INSERT INTO pvp_coin_log (identifier, delta, balance_after, reason, reference) VALUES (?, ?, ?, 'shop', ?)",
+            values = { identifier, -price, balanceAfter, 'vip:' .. tier } },
+        { query = 'INSERT INTO pvp_vip (identifier, tier, expires_at) VALUES (?, ?, FROM_UNIXTIME(?)) ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at)',
+            values = { identifier, tier, expiresAt } },
+    })
+end
+
+--- Admin (/pvp_givevip): grava o fim de um VIP; expiresAt nil apaga-o.
+function DB.SetVip(identifier, tier, expiresAt)
+    if not expiresAt then
+        return MySQL.prepare.await('DELETE FROM pvp_vip WHERE identifier = ? AND tier = ?', { identifier, tier }) ~= nil
+    end
+    return MySQL.prepare.await('INSERT INTO pvp_vip (identifier, tier, expires_at) VALUES (?, ?, FROM_UNIXTIME(?)) ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at)',
+        { identifier, tier, expiresAt }) ~= nil
 end
 
 --- Itens que o jogador tem repetidos: { [item_id] = quantidade } (só os que tem mais de uma vez).

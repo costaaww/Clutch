@@ -159,6 +159,7 @@ local function loadPlayer(src, xPlayer)
         inventory = DB.GetInventory(xPlayer.identifier),
         counts = DB.GetCounts(xPlayer.identifier), -- [item] = quantidade, só os repetidos
         equipped = DB.GetEquipped(xPlayer.identifier),
+        vip = DB.GetVip(xPlayer.identifier), -- { [tier] = fim }: server/vip.lua
         skin = ensureSkin(src, xPlayer.identifier),
         skinRev = (previous and previous.skinRev or 0) + 1,
     }
@@ -173,6 +174,7 @@ local function loadPlayer(src, xPlayer)
 
     PVP.ShareSkins(src, PVP.Players[src].equipped)
     Clothing.Migrate(PVP.Players[src])
+    Vip.Enforce(src) -- VIP que acabou enquanto estava fora: tira o que já não pode usar
     Party.OnPlayerLoaded(src)
     PVP.FetchAvatar(src)
     TriggerClientEvent('pvp:client:ready', src, true)
@@ -209,6 +211,7 @@ end
 
 lib.callback.register('pvp:getLobbyData', function(src)
     local p = PVP.Players[src]
+    if p then CreateThread(function() Vip.Enforce(src) end) end -- ao abrir o lobby
     local party = Party.Get(src) -- ainda sem grupo: loadPlayer está a meio (à espera da BD); o client volta a pedir
     if not p or not party then return end
     return {

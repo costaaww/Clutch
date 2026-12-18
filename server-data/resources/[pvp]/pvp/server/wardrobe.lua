@@ -30,7 +30,9 @@ lib.callback.register('pvp:wardrobe:get', function(src)
     -- Todas as skins (para ver no Loadout), cada uma com `owned`; equipar continua a exigir a compra (wardrobe:equip).
     local skins = {}
     for _, item in ipairs(Shop.List) do
-        local copy = { owned = p.inventory[item.id] ~= nil }
+        local has = p.inventory[item.id] ~= nil
+        local vip = not has and Vip.Covers(p, item.id) -- usável pelo VIP (etiqueta VIP na NUI)
+        local copy = { owned = has or vip, vip = vip or nil }
         for k, v in pairs(item) do copy[k] = v end
         skins[#skins + 1] = copy
     end
@@ -48,7 +50,7 @@ lib.callback.register('pvp:wardrobe:equip', function(src, data)
     if itemId ~= nil then
         local item = Shop.ById[itemId]
         if not item or item.weapon ~= data.weapon then return { ok = false, error = T.ItemNotFound } end
-        if not p.inventory[itemId] then return { ok = false, error = T.NotOwned } end
+        if not Vip.CanUse(p, itemId) then return { ok = false, error = T.NotOwned } end -- tem-na ou o VIP cobre-a
     end
 
     if not DB.SetEquipped(p.identifier, data.weapon, itemId) then return { ok = false, error = T.ServerError } end
@@ -78,7 +80,7 @@ lib.callback.register('pvp:wardrobe:saveSkin', function(src, changes)
     if not Utils.Throttle(src, 'wardrobe:saveSkin', 2000) then return { ok = false, error = T.TooFast } end
 
     local skin = Clothing.Normalize(PVP.MergeSkin(p.skin, changes))
-    if #Clothing.Unowned(skin, p.inventory) > 0 then return { ok = false, error = T.ClothingNotOwned } end
+    if #Clothing.Unowned(skin, Vip.Usable(p)) > 0 then return { ok = false, error = T.ClothingNotOwned } end
     local done = promise.new()
     exports.esx_skin:SaveSkin(src, skin, function(success, reason) done:resolve({ success, reason }) end)
     local result = Citizen.Await(done)

@@ -328,7 +328,13 @@ export interface ShopItem {
   price: number
   /** Só nas respostas de shop:get: o jogador já tem este item. */
   owned?: boolean
+  /** Não o tem, mas o VIP dele dá acesso (pode usá-lo enquanto o VIP durar). */
+  vip?: boolean
 }
+
+/** VIPs da Loja (Shop.Vip): subscrições em Coins. Datas em segundos unix (do servidor). */
+export interface VipTier { id: string; label: string; price: number; clothes: boolean; weapons: boolean; best: boolean; ends?: number }
+export interface VipData { tiers: VipTier[]; days: number; maxDays: number; now: number; clothes?: number; weapons?: number }
 
 export interface ShopBundle {
   id: string
@@ -347,6 +353,7 @@ export interface ShopData extends Result {
   bundle: ShopBundle
   /** Sem valor: o pacote fica até a staff agendar outro. */
   bundleEndsIn?: number
+  vip?: VipData
   /** Caixa de roupa à venda: preço e probabilidade (weight) de cada raridade. */
 }
 
@@ -467,6 +474,8 @@ export interface ClothingRarity {
 
 /** Vestuário: peças que o jogador tem (ids 'cloth:<m|f>:<campo>:<n>') e campos que são roupa. */
 export interface ClothingData extends Result {
+  /** VIP de roupa ativo até (unix): pode vestir todas as peças permitidas. */
+  vip?: number
   /** Sexo da personagem guardada ('m' | 'f'). */
   sex?: string
   /** Pacotes de roupa (Config.Clothing.Packs) com o preço já ajustado pelo servidor. */

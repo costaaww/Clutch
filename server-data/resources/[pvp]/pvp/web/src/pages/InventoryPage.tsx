@@ -1,9 +1,9 @@
 import { t } from '../i18n'
 import { useEffect, useState } from 'react'
-import type { ClothingData, ClothingRarity, Result, Settings, ShopItem, Skin, WardrobeSection } from '../types'
+import type { ClothingData, ClothingRarity, Result, Settings, ShopItem, Skin, VipData, WardrobeSection } from '../types'
 import { fetchNui } from '../hooks/useNui'
 import type { WardrobeView } from './WardrobePage'
-import { ClothesStage, type Crate } from './ShopPage'
+import { ClothesStage, vipDate, type Crate } from './ShopPage'
 import { CratesPage } from './CratesPage'
 import { WeaponStage } from '../components/WeaponStage'
 import { useBack } from '../back'
@@ -11,7 +11,7 @@ import { useBack } from '../back'
 type InvTab = 'weapons' | 'clothes' | 'crates' | 'other'
 const INV_TABS: [InvTab, string][] = [['weapons', 'Armas'], ['clothes', 'Roupas'], ['crates', 'Caixas'], ['other', 'Outros']]
 type SkinView = ShopItem & { rarityId?: string }
-interface InventoryData extends Result { skins: SkinView[]; boxes: Crate[]; catalog: Record<string, SkinView>; rarities: ClothingRarity[]; sounds?: { id: string; label: string }[]; soundId?: string; counts?: Record<string, number> }
+interface InventoryData extends Result { skins: SkinView[]; boxes: Crate[]; catalog: Record<string, SkinView>; rarities: ClothingRarity[]; sounds?: { id: string; label: string }[]; soundId?: string; counts?: Record<string, number>; vip?: VipData }
 
 interface Props {
   coins: number
@@ -107,11 +107,12 @@ export function InventoryPage({ coins, run, onCoins, onSettings, sections, skin,
     return (
       <div className="shop inv">
         {tabs}
+        {inv?.vip?.weapons && <p className="muted small inv-vip">{t('VIP ativo até {0}: as skins com VIP podes usar enquanto durar.', vipDate(inv.vip.weapons))}</p>}
         {inv && skins.length === 0 && <p className="muted inv-empty">{t('Ainda não tens skins de armas.')}</p>}
         <div className="inv-grid">
           {skins.map(s => (
             <div key={s.id} className="offer inv-offer clickable" style={{ '--r': s.color } as React.CSSProperties} onClick={() => setPreview({ kind: 'skin', item: s })} title={t('Ver a arma')}>
-              <div className="offer-art"><img src={s.icon} alt="" draggable={false} />{countBadge(s.id)}</div>
+              <div className="offer-art"><img src={s.icon} alt="" draggable={false} />{countBadge(s.id)}{s.vip && <span className="ws-vip">VIP</span>}</div>
               <div className="offer-info">
                 <span className="offer-rarity">{t(s.rarity)}</span>
                 <b className="offer-name">{t(s.label)}</b>
@@ -154,6 +155,7 @@ export function InventoryPage({ coins, run, onCoins, onSettings, sections, skin,
   return (
     <div className="shop inv">
       {tabs}
+      {clothing?.vip && <p className="muted small inv-vip">{t('VIP ativo até {0}: podes vestir todas as roupas no Vestuário.', vipDate(clothing.vip))}</p>}
       {clothing && owned.length === 0 && <p className="muted inv-empty">{t('Ainda não tens peças de roupa.')}</p>}
       {keys.map(key => (
         <section key={key} className="inv-group">

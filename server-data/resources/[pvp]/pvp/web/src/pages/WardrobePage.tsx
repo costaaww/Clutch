@@ -155,7 +155,7 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
   const active = gridFields.find(f => f.key === slot) ?? gridFields[0]
   const sex = skin.sex === 1 ? 'f' : 'm'
   const pieceId = (key: string, n: number) => `cloth:${sex}:${key}:${n}`
-  const owns = (key: string, n: number) => {
+  const bought = (key: string, n: number) => {
     const s = slots.get(key)
     if (s?.only) return s.only.includes(n)
     if (s?.extraFree?.includes(n) || clothing?.defaults?.[sex]?.[key] === n) return true
@@ -168,6 +168,8 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
     const isDefault = n === (slots.get(key)?.prop ? -1 : 0)
     return (!list || list.includes(n) || isDefault) && (!only || only.includes(n))
   }
+  // Pode vestir: tem a peça ou o VIP de roupa dá acesso a todas as permitidas (o servidor confirma ao gravar).
+  const owns = (key: string, n: number) => bought(key, n) || (!!clothing?.vip && allowed(key, n))
   const pieceName = (label: string, key: string, n: number) =>
     n < 0 ? t('Nenhum') : clothing?.customNames?.[pieceId(key, n)] ?? clothing?.names?.[sex]?.[key]?.[String(n)] ?? `${t(label)} ${n}`
   const rarityOf = (id: string) => clothing?.rarities.find(r => r.id === (clothing.rarity[id] ?? 'Common')) ?? clothing?.rarities[0]
@@ -233,6 +235,7 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
           {values.map(n => {
             const id = pieceId(f.key, n)
             const mine = owns(f.key, n)
+            const viaVip = mine && !bought(f.key, n) // só pelo VIP de roupa
             const r = rarityOf(id)
             const src = photo(n)
             return (
@@ -245,6 +248,7 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
                 <span className="wd-tile-name">{nameOf(n)}</span>
                 {n === worn && <span className="wd-badge on">✓</span>}
                 {!mine && <span className="wd-badge lock"><LockIcon size={10} /> {r?.price}</span>}
+                {viaVip && <span className="wd-badge vip">VIP</span>}
               </button>
             )
           })}

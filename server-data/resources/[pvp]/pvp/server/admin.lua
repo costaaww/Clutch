@@ -639,7 +639,12 @@ lib.callback.register('pvp:inventory:get', function(src)
     local skins, catalog, boxes = {}, {}, {}
     local function view(item) return { id = item.id, weapon = item.weapon, weaponLabel = item.weaponLabel, label = item.label, rarity = item.rarity, rarityId = item.rarityId, color = item.color, icon = item.icon, model = item.model } end
     for _, item in ipairs(Shop.List) do
-        if p.inventory[item.id] then skins[#skins + 1] = view(item) end
+        if p.inventory[item.id] then skins[#skins + 1] = view(item)
+        elseif Vip.Covers(p, item.id) then -- não a tem, mas o VIP de armas dá acesso
+            local v = view(item)
+            v.vip = true
+            skins[#skins + 1] = v
+        end
     end
     for crateId, ids in pairs(Store.Boxes(p.inventory)) do
         local c = Store.CrateFor(crateId)
@@ -665,7 +670,7 @@ lib.callback.register('pvp:inventory:get', function(src)
         if Settings.OwnsSound(p.inventory, s.id) then sounds[#sounds + 1] = { id = s.id, label = s.label } end
     end
     return { ok = true, skins = skins, boxes = boxes, catalog = catalog, rarities = Config.Clothing.Rarities, sounds = sounds, soundId = p.settings.killSoundId,
-        counts = p.counts or {}, howToEarn = Config.Crates.HowToEarn }
+        counts = p.counts or {}, howToEarn = Config.Crates.HowToEarn, vip = Vip.Payload(p) }
 end)
 
 -- data = { id = som }: passa a usar um som de kill que o jogador tem.
