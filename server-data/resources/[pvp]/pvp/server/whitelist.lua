@@ -1,6 +1,7 @@
 -- Whitelist pelo Discord: só entra quem tem o cargo certo no servidor do Discord.
 -- Até Whitelist.OpenAt só entram os Owners; a partir daí entra quem tem o cargo de verificado (ou de Owner).
 -- Precisa das convars do servidor "discord:botToken" (token do bot que está no Discord) e "discord:guildId".
+-- Com a convar pvp_whitelist_staffonly 1 (servidor de testes) só entram Owner e Staff (EarlyRoles).
 -- Os Owners ficam com os IDs 1 a 100; os restantes jogadores começam no 101 (ver DB.LoadPlayer).
 Whitelist = {
     OwnerRole = '1582440647976288366',
@@ -49,6 +50,10 @@ function Whitelist.Check(src, identifier)
     if identifier then Whitelist.Owners[identifier] = owner or nil end
     if owner then return nil end
     for _, r in ipairs(Whitelist.EarlyRoles) do if hasRole(roles, r) then return nil end end
+    -- Servidor de testes: com a convar pvp_whitelist_staffonly 1 só entram Owner e Staff (por defeito 0).
+    if GetConvarInt('pvp_whitelist_staffonly', 0) == 1 then
+        return 'Este é o servidor de testes do Clutch PvP: só a staff pode entrar. Joga no servidor principal.'
+    end
     if os.time() < Whitelist.OpenAt then
         return 'O Clutch PvP abre hoje às 20:00. Até lá só a equipa pode entrar.'
     end
