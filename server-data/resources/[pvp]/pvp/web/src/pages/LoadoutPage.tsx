@@ -138,8 +138,7 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
   const picked = skinList.find(i => i.id === skinPick)
   const skinLocked = !!picked && !picked.owned
 
-  // Grava logo na base de dados. Clicar numa skin que tens equipa-a já: antes era preciso carregar em "Equipar" e
-  // quem saía sem carregar entrava no jogo com a arma de origem.
+  // Clicar numa skin só a mostra na arma; equipa (e grava na base de dados) só com o botão "Equipar".
   const equipSkin = async (id = skinPick) => {
     const item = skinList.find(i => i.id === id)
     if (busy || id === skin || (!!item && !item.owned)) return
@@ -172,7 +171,7 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
         )}
 
         <nav className="lo-tabs">
-          <button className={tab === 'attachments' ? 'active' : ''} onClick={() => setTab('attachments')}>{t('Acessórios')}</button>
+          <button className={tab === 'attachments' ? 'active' : ''} onClick={() => { setTab('attachments'); setSkinPick(skin) }}>{t('Acessórios')}</button>
           <button className={tab === 'skins' ? 'active' : ''} onClick={() => setTab('skins')}>{t('Skins')}</button>
         </nav>
 
@@ -216,12 +215,13 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
                     key={s.id || 'origin'}
                     className={`lo-skin ${s.id === skinPick ? 'picked' : ''} ${s.owned ? '' : 'locked'}`}
                     style={s.color ? ({ '--r': s.color } as React.CSSProperties) : undefined}
-                    onClick={() => { setSkinPick(s.id); if (s.owned) equipSkin(s.id) }}
+                    onClick={() => setSkinPick(s.id)}
                   >
                     <span className="lo-skin-art"><img src={s.icon ?? weaponImage(weapon.id)} alt="" draggable={false} /></span>
                     <span className="lo-opt-name">{t(s.label)}</span>
                     <span className="lo-skin-rarity">{s.rarity ? t(s.rarity) : t('Padrão')}</span>
-                    {s.id === skin && <span className="lo-skin-on">✓</span>}
+                    {s.id === skin && <span className="lo-skin-on">✓ {t('Equipada')}</span>}
+                    {s.id === skinPick && s.id !== skin && <span className="lo-skin-viewing">👁 {t('A ver')}</span>}
                     {!s.owned && <span className="lo-skin-lock" title={t('Não tens esta skin')}>🔒</span>}
                     {s.vip && <span className="lo-skin-vip" title={t('Incluído no teu VIP')}>VIP</span>}
                   </button>
@@ -252,9 +252,9 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
             <>
               <div className="lo-foot-info">
                 <b>{t(picked?.label ?? 'De origem')}</b>
-                <span className="muted small">{skinLocked ? t('Compra na Loja para equipar') : t('Skin')}</span>
+                <span className="muted small">{skinLocked ? t('Compra na Loja para equipar') : skinPick === skin ? t('Equipada nesta arma') : t('Só a ver · carrega em Equipar para a usar no jogo')}</span>
               </div>
-              <button className="btn" disabled={busy || skinPick === skin || skinLocked} onClick={() => equipSkin()}>
+              <button className={`btn ${skinPick !== skin && !skinLocked ? 'lo-equip-cta' : ''}`} disabled={busy || skinPick === skin || skinLocked} onClick={() => equipSkin()}>
                 {skinLocked ? `🔒 ${t('Não comprada')}` : t(skinPick === skin ? 'Equipada' : 'Equipar')}
               </button>
             </>
