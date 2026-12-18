@@ -289,6 +289,10 @@ Config.Clothing = {
         -- Candy Rush
         ['cloth:m:mask_1:36'] = 'Epic', ['cloth:f:mask_1:36'] = 'Epic', ['cloth:m:torso_1:9'] = 'Epic',
         ['cloth:m:shoes_1:7'] = 'Rare', ['cloth:m:pants_1:1'] = 'Rare', ['cloth:f:pants_1:3'] = 'Rare',
+        -- Passe de batalha (roupa dos níveis; Config.BattlePass)
+        ['cloth:m:chain_1:129'] = 'Rare', ['cloth:f:chain_1:99'] = 'Rare',
+        ['cloth:m:torso_1:361'] = 'Epic', ['cloth:f:torso_1:380'] = 'Epic',
+        ['cloth:m:mask_1:177'] = 'Legendary', ['cloth:f:mask_1:177'] = 'Legendary',
     },
     -- Caixas: ganham-se (desafios, passe) e abrem-se no Inventário pagando a chave (Coins). Definem-se no Admin → Loja.
     -- Sem nenhuma caixa definida, a recompensa dá estas Coins.
@@ -588,7 +592,7 @@ Config.Challenges = {
 }
 
 -- Passe de batalha (um por temporada). Nível = XP // XpPerLevel. Cada nível tem recompensa grátis e premium
--- (coins = Coins; item = skin da loja, id de shared/shop.lua; crate = caixa: a primeira de Store.Crates, a Amberforge).
+-- (coins = Coins; item = skin da loja (shared/shop.lua), som de kill ou peça de roupa 'cloth:m:...'; crate = caixa: a primeira de Store.Crates, a Amberforge).
 -- O premium compra-se com Coins.
 Config.BattlePass = {
     XpPerLevel = 1000,
@@ -600,15 +604,22 @@ Config.BattlePass = {
 }
 do
     -- Skins premium (pacote Winter Gala, exclusivo do passe: nunca aparece na loja) nos níveis 5/15/20.
-    -- Premium: caixas nos níveis 3/7/11/13/18 (alternadas) e 120 Coins nos outros 10 níveis = 1200 Coins no total (o preço do passe).
+    -- Premium: caixas nos níveis 3/7/11/13/18 (alternadas), roupa nos 2/10/14/19 e 120 Coins nos outros 6 níveis (720 Coins).
     local crates = { [3] = 'amberforge', [7] = 'candyrush', [11] = 'amberforge', [13] = 'candyrush', [18] = 'amberforge' }
     local skins = { [5] = 'skin:pistol:gala', [15] = 'skin:combatpdw:gala', [20] = 'skin:advancedrifle:gala' }
     -- Sons de kill (Config.Settings.KillSounds): grátis nos níveis 6 e 12, premium nos 9 e 17.
     local sounds = { free = { [6] = 'sound:beep', [12] = 'sound:bell' }, premium = { [9] = 'sound:success', [17] = 'sound:mission' } }
+    -- Roupa (unissexo: a peça de homem dá também a equivalente de mulher, Config.Clothing.Twins / SameNumber).
+    -- Grátis: Calças Cargo (4), Ténis Retro (11), Parka Urbana (16). Premium: Chapéu Boonie (2), Medalhão (10, Rara),
+    -- Casaco Panther (14, Épica), Máscara Cerberus (19, Lendária).
+    local clothes = {
+        free = { [4] = 'cloth:m:pants_1:87', [11] = 'cloth:m:shoes_1:75', [16] = 'cloth:m:torso_1:185' },
+        premium = { [2] = 'cloth:m:helmet_1:104', [10] = 'cloth:m:chain_1:129', [14] = 'cloth:m:torso_1:361', [19] = 'cloth:m:mask_1:177' },
+    }
     for level = 1, 20 do
         Config.BattlePass.Levels[level] = {
-            free = sounds.free[level] and { item = sounds.free[level] } or level % 5 == 3 and { crate = true } or { coins = level % 5 == 0 and 150 or 50 }, -- caixas nos níveis 3, 8, 13, 18
-            premium = sounds.premium[level] and { item = sounds.premium[level] } or skins[level] and { item = skins[level] } or crates[level] and { crate = crates[level] } or { coins = 120 },
+            free = sounds.free[level] and { item = sounds.free[level] } or clothes.free[level] and { item = clothes.free[level] } or level % 5 == 3 and { crate = true } or { coins = level % 5 == 0 and 150 or 50 }, -- caixas nos níveis 3, 8, 13, 18
+            premium = sounds.premium[level] and { item = sounds.premium[level] } or clothes.premium[level] and { item = clothes.premium[level] } or skins[level] and { item = skins[level] } or crates[level] and { crate = crates[level] } or { coins = 120 },
         }
     end
     local premiumCoins = 0

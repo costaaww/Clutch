@@ -514,6 +514,9 @@ export interface PassReward {
   rarity?: string
   /** Som de kill (id em Config.Settings.KillSounds). */
   sound?: string
+  /** Peça de roupa (a versão do sexo do jogador); slot = nome do campo (Casaco, Calças...). */
+  clothing?: boolean
+  slot?: string
 }
 
 export interface PassLevel {

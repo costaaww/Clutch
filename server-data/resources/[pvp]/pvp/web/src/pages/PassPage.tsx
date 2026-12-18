@@ -117,7 +117,7 @@ function Reward({ reward, claimed, locked, premium, busy, onClaim, onView }: { r
     <div className={`pass-reward ${premium ? 'premium' : ''} ${claimed ? 'claimed' : ''} ${locked ? 'locked' : ''} ${reward.weaponId ? 'viewable' : ''}`} style={style}
       onClick={reward.weaponId ? onView : undefined} title={reward.weaponId ? t('Ver a arma') : undefined}>
       {reward.icon ? (
-        <img src={reward.icon} alt="" draggable={false} />
+        <img src={reward.icon} alt="" draggable={false} onError={e => { e.currentTarget.style.visibility = 'hidden' }} />
       ) : reward.crate ? (
         <><span className="pass-crate"><CrateArt id={reward.crateId ?? 'amberforge'} /></span><span className="pass-reward-name">{t(reward.label ?? 'Caixa')}</span></>
       ) : reward.sound ? (
@@ -125,7 +125,7 @@ function Reward({ reward, claimed, locked, premium, busy, onClaim, onView }: { r
       ) : (
         <span className="pass-coins"><CoinIcon size={18} /> {formatNumber(reward.coins ?? 0)}</span>
       )}
-      {reward.icon && <span className="pass-reward-name">{t(reward.label ?? '')}</span>}
+      {reward.icon && <span className="pass-reward-name">{reward.clothing && reward.slot ? `${t(reward.slot)} · ` : ''}{t(reward.label ?? '')}</span>}
       {claimed ? (
         <span className="pass-state">✓</span>
       ) : locked ? (

@@ -11,7 +11,8 @@ local function yes(v) return v == true or v == 1 end
 
 for _, level in ipairs(BP.Levels) do
     for _, reward in pairs(level) do
-        assert(reward.coins or reward.crate or Shop.ById[reward.item] or Settings.SoundItem[reward.item], ('BattlePass: recompensa inválida %s'):format(tostring(reward.item)))
+        local sex, key, n = Clothing.Parse(reward.item)
+        assert(reward.coins or reward.crate or Shop.ById[reward.item] or Settings.SoundItem[reward.item] or (sex and Clothing.Allowed(sex, key, n)), ('BattlePass: recompensa inválida %s'):format(tostring(reward.item)))
     end
 end
 
@@ -120,11 +121,21 @@ function Progression.IsPremium(p)
     return p.passPremium
 end
 
-local function rewardView(r)
+--- sex = 'm' | 'f' do jogador: a roupa mostra a versão do sexo dele (o par unissexo).
+local function rewardView(r, sex)
     if r.coins then return { coins = r.coins } end
     if r.crate then local box = Store.CrateFor(r.crate) return { crate = true, crateId = box.id, label = box.label } end
     local sound = Settings.SoundItem[r.item]
     if sound then return { item = r.item, label = sound.label, sound = sound.id } end
+    local cSex, cKey, cN = Clothing.Parse(r.item)
+    if cSex then
+        local id = r.item
+        if cSex ~= sex and Clothing.Twin[id] then id = Clothing.Twin[id] end
+        cSex, cKey, cN = Clothing.Parse(id)
+        local rarity = Clothing.RarityOf(id)
+        return { item = r.item, clothing = true, label = Clothing.Name(cSex, cKey, cN), slot = Clothing.SlotByKey[cKey].label,
+            icon = ('../../clothes/%s_%s_%d.webp'):format(cSex, cKey, cN), color = rarity.color, rarity = rarity.label }
+    end
     local item = Shop.ById[r.item]
     return { item = item.id, label = item.label, weapon = item.weaponLabel, weaponId = item.weapon, model = item.model, icon = item.icon, color = item.color, rarity = item.rarity }
 end
@@ -198,9 +209,9 @@ lib.callback.register('pvp:pass:get', function(src)
         { p.identifier, Config.Season }) or {}) do
         claimed[c.level .. ':' .. c.track] = true
     end
-    local levels = {}
+    local levels, sex = {}, Clothing.Sex(p.skin and p.skin.sex)
     for i, l in ipairs(BP.Levels) do
-        levels[i] = { level = i, free = rewardView(l.free), premium = rewardView(l.premium),
+        levels[i] = { level = i, free = rewardView(l.free, sex), premium = rewardView(l.premium, sex),
             freeClaimed = claimed[i .. ':free'] or false, premiumClaimed = claimed[i .. ':premium'] or false }
     end
 
