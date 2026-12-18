@@ -2487,3 +2487,11 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .pass-v2 .pass-crate .crate-img { width: 72px; height: 72px; }
 .pass-v2 .pass-reward-name { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .pass-getnow, .pass-getnow::after { animation: none; } }
+/* Vez de banir em todo o ecrã: na nossa vez as bordas do ecrã brilham na cor da equipa; na vez deles o ecrã escurece. */
+.veto.turn-mine::after, .veto.turn-theirs::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+.veto.turn-mine::after { box-shadow: inset 0 0 0 4px rgba(255,79,94,.9), inset 0 0 120px rgba(255,79,94,.35); animation: veto-glow 1.8s ease-in-out infinite; }
+.veto.turn-mine.my-defenders::after { box-shadow: inset 0 0 0 4px rgba(79,179,255,.9), inset 0 0 120px rgba(79,179,255,.35); }
+.veto.turn-theirs::after { background: rgba(0,0,0,.28); }
+.veto.turn-theirs .veto-banner { position: relative; z-index: 6; }
+.veto-banner.mine .veto-banner-text { font-size: 36px; }
+@media (prefers-reduced-motion: reduce) { .veto.turn-mine::after { animation: none; } }
