@@ -242,9 +242,8 @@ button.coins:hover { border-color: var(--accent); }
 .nameplate.self { border-color: rgba(255,255,255,.3); }
 .nameplate i { width: 6px; height: 6px; transform: rotate(45deg); }
 @keyframes fade-in { from { opacity: 0; } }
-.focus-back { position: absolute; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 2; }
-/* O hover do .btn troca o transform: sem isto o botão perdia o translateX(-50%) e saltava para o lado. */
-.focus-back:hover:not(:disabled) { transform: translateX(-50%) translateY(-1px); }
+/* Centrado sem transform: o hover/active do .btn mexem no transform e faziam o botão saltar ao carregar. */
+.focus-back { position: absolute; left: 0; right: 0; bottom: 32px; margin: 0 auto; width: max-content; z-index: 2; }
 
 /* ------------------------------------------------------------------ modal / invites / toasts */
 .modal-backdrop {
