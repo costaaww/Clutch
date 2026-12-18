@@ -57,7 +57,9 @@ Shop.Bundles = {
 Shop.PassOnly = {}
 for _, level in pairs(Config.BattlePass.Levels) do
     for _, reward in pairs({ level.free, level.premium }) do
-        if reward.item and not reward.item:find('^sound:') then -- sons de kill: verificados em server/progression.lua
+        -- Sons de kill e peças de roupa não são itens da loja de skins: são verificados em server/progression.lua
+        -- (a roupa com Clothing.Allowed). Antes, a roupa do passe fazia falhar este assert e a loja toda não carregava.
+        if reward.item and not reward.item:find('^sound:') and not reward.item:find('^cloth:') then
             assert(Shop.ById[reward.item], ('Shop: passe tem item inexistente %s'):format(reward.item))
             Shop.PassOnly[reward.item] = true
         end
