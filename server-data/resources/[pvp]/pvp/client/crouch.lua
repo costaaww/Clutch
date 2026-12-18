@@ -4,7 +4,7 @@
 -- A correr/sprintar também se agacha: o sprint pára e o ped entra agachado. Continuar a segurar Shift mantém-no
 -- agachado (anda depressa agachado); carregar outra vez em Shift (toque novo) põe de pé.
 local CROUCH_TRANSITION_SPEED = 0.25
-local UNCROUCH_TRANSITION_SPEED = 0.25
+local UNCROUCH_TRANSITION_SPEED = 0.0 -- levantar é imediato: sem o segundo a andar devagar
 local isCrouched = false
 local inCooldown = false
 local cooldownTime = 100
@@ -37,9 +37,11 @@ local function setupCrouch(ped)
 end
 
 local function uncrouch(ped)
-    SetPedMaxMoveBlendRatio(ped, 1.0)
+    SetPedMaxMoveBlendRatio(ped, 3.0) -- sem limite: pode sprintar logo
     ResetPedMovementClipset(ped, UNCROUCH_TRANSITION_SPEED)
     ResetPedStrafeClipset(ped)
+    -- A segurar Shift (ou a levantar pelo Shift): entra logo em sprint, sem a fase de andar.
+    if IsControlPressed(0, 21) and not IsPedStill(ped) then ForcePedMotionState(ped, -1115154469, false, 0, false) end -- MotionState_Sprint
     SetPedCanPlayAmbientAnims(ped, true)
     SetPedCanPlayAmbientBaseAnims(ped, true)
     ResetPedWeaponMovementClipset(ped)
