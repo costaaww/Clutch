@@ -147,8 +147,7 @@ CREATE TABLE IF NOT EXISTS `pvp_equipped` (
   `identifier` VARCHAR(60) NOT NULL,
   `slot` VARCHAR(48) NOT NULL,
   `item_id` VARCHAR(64) NOT NULL,
-  PRIMARY KEY (`identifier`, `slot`),
-  CONSTRAINT `fk_pvp_equipped_owned` FOREIGN KEY (`identifier`, `item_id`) REFERENCES `pvp_inventory` (`identifier`, `item_id`) ON DELETE CASCADE
+  PRIMARY KEY (`identifier`, `slot`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Aparência do personagem (JSON: modelo, cara, cabelo, componentes, props).

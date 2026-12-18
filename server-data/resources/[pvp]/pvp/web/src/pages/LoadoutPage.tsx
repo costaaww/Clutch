@@ -138,10 +138,13 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
   const picked = skinList.find(i => i.id === skinPick)
   const skinLocked = !!picked && !picked.owned
 
-  const equipSkin = async () => {
-    if (busy || skinPick === skin || skinLocked) return
+  // Grava logo na base de dados. Clicar numa skin que tens equipa-a já: antes era preciso carregar em "Equipar" e
+  // quem saía sem carregar entrava no jogo com a arma de origem.
+  const equipSkin = async (id = skinPick) => {
+    const item = skinList.find(i => i.id === id)
+    if (busy || id === skin || (!!item && !item.owned)) return
     setBusy(true)
-    const res = (await run('wardrobe:equip', { weapon: weapon.id, item: skinPick || undefined })) as Result & { equipped?: Record<string, string> }
+    const res = (await run('wardrobe:equip', { weapon: weapon.id, item: id || undefined })) as Result & { equipped?: Record<string, string> }
     setBusy(false)
     if (res.ok) onSkins(res.equipped ?? {})
   }
@@ -213,7 +216,7 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
                     key={s.id || 'origin'}
                     className={`lo-skin ${s.id === skinPick ? 'picked' : ''} ${s.owned ? '' : 'locked'}`}
                     style={s.color ? ({ '--r': s.color } as React.CSSProperties) : undefined}
-                    onClick={() => setSkinPick(s.id)}
+                    onClick={() => { setSkinPick(s.id); if (s.owned) equipSkin(s.id) }}
                   >
                     <span className="lo-skin-art"><img src={s.icon ?? weaponImage(weapon.id)} alt="" draggable={false} /></span>
                     <span className="lo-opt-name">{t(s.label)}</span>
@@ -251,7 +254,7 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
                 <b>{t(picked?.label ?? 'De origem')}</b>
                 <span className="muted small">{skinLocked ? t('Compra na Loja para equipar') : t('Skin')}</span>
               </div>
-              <button className="btn" disabled={busy || skinPick === skin || skinLocked} onClick={equipSkin}>
+              <button className="btn" disabled={busy || skinPick === skin || skinLocked} onClick={() => equipSkin()}>
                 {skinLocked ? `🔒 ${t('Não comprada')}` : t(skinPick === skin ? 'Equipada' : 'Equipar')}
               </button>
             </>

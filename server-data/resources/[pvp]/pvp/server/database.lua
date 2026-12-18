@@ -162,6 +162,14 @@ function DB.Migrate()
     if not hasColumn('pvp_players', 'avatar') then
         MySQL.query.await('ALTER TABLE pvp_players ADD COLUMN avatar VARCHAR(160) NULL')
     end
+    -- Skins incluídas no VIP não estão no inventário: a FK (equipada => comprada) impedia gravá-las e a escolha
+    -- perdia-se. Sai só a regra (nenhum dado é apagado); o servidor já valida (Vip.CanUse) e Vip.Enforce tira, ao
+    -- entrar, as que deixaram de poder ser usadas.
+    if (MySQL.scalar.await([[SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'pvp_equipped' AND CONSTRAINT_NAME = 'fk_pvp_equipped_owned']]) or 0) > 0 then
+        MySQL.query.await('ALTER TABLE `pvp_equipped` DROP FOREIGN KEY `fk_pvp_equipped_owned`')
+        print('^2[pvp] base de dados: skins do VIP já podem ficar equipadas (pvp_equipped sem a FK do inventário)^7')
+    end
     -- Compras Tebex (server/tebex.lua): as pendentes (conta cfx.re que ainda não entrou) ficam sem identifier.
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_tebex_transactions` (
   `transaction_id` VARCHAR(64) NOT NULL,
@@ -380,7 +388,7 @@ function DB.GetEquipped(identifier)
     return equipped
 end
 
---- Equipa (itemId) ou remove (nil) a pintura de uma arma. A FK garante que o item é do jogador.
+--- Equipa (itemId) ou remove (nil) a pintura de uma arma. Quem chama valida a posse (comprada ou coberta pelo VIP).
 function DB.SetEquipped(identifier, weaponId, itemId)
     local slot = 'weapon:' .. weaponId
     if itemId then

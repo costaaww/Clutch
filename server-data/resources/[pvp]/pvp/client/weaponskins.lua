@@ -14,7 +14,7 @@ for _, w in ipairs(Weapons.List) do weaponByHash[w.hashKey] = w.id end
 local function loadModel(hash)
     if not IsModelInCdimage(hash) then return false end
     RequestModel(hash)
-    local untilT = GetGameTimer() + 4000
+    local untilT = GetGameTimer() + 15000 -- a 1.ª vez o modelo ainda vem do servidor (stream): pode demorar
     while not HasModelLoaded(hash) do
         if GetGameTimer() > untilT then return false end
         Wait(0)
