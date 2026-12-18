@@ -280,7 +280,7 @@ end
 --- Regista o início de uma partida e devolve o id (pvp_matches.id).
 function DB.CreateMatch(match)
     return MySQL.insert.await('INSERT INTO pvp_matches (season_id, mode, competitive, map) VALUES (?, ?, ?, ?)',
-        { Config.Season, match.mode, 1, match.map })
+        { Config.Season, match.format or match.mode, 1, match.map })
 end
 
 --- Partida terminada por um admin: fica registada como cancelada, sem vencedor nem estatísticas.

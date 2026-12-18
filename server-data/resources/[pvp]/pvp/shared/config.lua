@@ -56,6 +56,27 @@ Config.Matchmaking = {
     -- partem-se grupos para fechar a partida (só o necessário; quem sobra fica na fila à frente, com o grupo).
     SplitAfter = 0,
     AcceptSeconds = 12,    -- segundos para todos aceitarem a partida encontrada; quem aceitou volta à fila se alguém falhar
+    -- Partidas alternativas: sem jogadores para a partida normal (ex.: 9 no 5v5), primeiro pede-se a quem está sozinho
+    -- (ou em dupla) noutras filas para completar (Fill) e, se ninguém vier, propõe-se a maior partida possível (Formats,
+    -- por ordem de preferência). A proposta precisa que todos aceitem; quem recusa continua na fila no mesmo lugar e
+    -- a partida normal tem sempre prioridade (se aparecer gente para ela, a proposta é cancelada).
+    Alternatives = {
+        ['5v5'] = {
+            After = 18,                                   -- s de espera do grupo mais antigo antes de propor
+            Formats = { { 5, 4 }, { 4, 4 }, { 4, 3 }, { 3, 3 } },
+            Fill = {
+                After = 8,                                -- s de espera antes de pedir jogadores às outras filas
+                MaxMissing = 2,                           -- só se faltarem no máximo 2 jogadores
+                From = { '1v1', '2v2' },                  -- filas onde se procura (só grupos que caibam nas vagas)
+                Invites = 3,                              -- pedidos em simultâneo (o primeiro a aceitar entra)
+                Time = 10,                                -- s para responder ao pedido
+            },
+        },
+        -- ['2v2'] desligado: 2v1 não é justo e 3 jogadores podem jogar 1v1.
+    },
+    AltDeclineCooldown = 60, -- s sem novas propostas para quem recusou (acaba antes se entrar alguém novo na fila)
+    SmallTeamEdge = 100,     -- na alternativa, a equipa mais pequena fica com ~100 de MMR médio acima da outra
+    ShortTeamLoss = 0.5,     -- a equipa com menos jogadores perde só metade dos pontos de MMR se perder
 }
 
 Config.Veto = {
@@ -776,6 +797,13 @@ Config.Text = {
     MatchRequeued = 'Nem todos aceitaram a partida. Voltaste à fila.',
     MatchNotAccepted = 'Não aceitaste a partida. Saíste da fila.',
     MatchNotAccepting = 'Esta partida já não está à espera de aceitação.',
+    AltWaiting = 'Continuas na fila à espera de uma partida normal.',
+    AltCancelled = 'A partida alternativa não arrancou. Continuas na fila no mesmo lugar.',
+    AltUpgraded = 'Apareceram jogadores suficientes: a formar a partida normal.',
+    FillExpired = 'Este pedido já não está disponível.',
+    FillTaken = 'A vaga já foi preenchida. Continuas na tua fila.',
+    FillMoved = 'Entraste na fila do %s para completar uma partida.',
+    FillLeaderMoved = 'O líder aceitou completar uma partida de %s. O grupo mudou de fila.',
     NotInGame = 'Não estás numa ronda ativa.',
     InvalidWeapon = 'Arma não disponível.',
     BuyClosed = 'Só podes comprar na fase de compra.',

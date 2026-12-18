@@ -88,10 +88,18 @@ export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run
 
           {queue ? (
             <div className="searching">
+              <div className="searching-main">
               <div className="searching-info">
                 <span className="searching-pulse" />
                 <span>{t('À procura de partida')}</span>
                 <span className="mono">{formatClock(now - queue.startedAt)}</span>
+              </div>
+              {mode.teamSize > 1 && searchingCount < mode.teamSize * 2 && (
+                <div className="searching-alt">
+                  {t('{0}/{1} jogadores', searchingCount, mode.teamSize * 2)}
+                  {queue.alt && <> · {t('se faltar gente, propomos uma partida mais pequena')}</>}
+                </div>
+              )}
               </div>
               <button className="btn ghost" disabled={busy} onClick={() => act('mm:cancel')}>{t('Cancelar')}</button>
             </div>

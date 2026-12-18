@@ -103,6 +103,19 @@ export interface QueueInfo {
   elapsed: number
   /** Calculado na NUI ao receber (Date.now() - elapsed). */
   startedAt: number
+  /** O modo tem partidas alternativas (ex.: 5v4 quando falta gente). */
+  alt?: boolean
+}
+
+/** Pedido para completar uma partida de outra fila (só o líder recebe). */
+export interface FillRequest {
+  mode: string
+  label: string
+  from: string
+  missing: number
+  expiresIn: number
+  /** Calculado na NUI ao receber. */
+  expiresAt: number
 }
 
 export interface Party {
@@ -137,6 +150,8 @@ export interface Match {
   total?: number
   meAccepted?: boolean
   acceptTime?: number
+  /** Partida alternativa (equipas desiguais): formato, jogadores da minha equipa e da outra, se o meu grupo é separado. */
+  alt?: { format: string; mine: number; theirs: number; split?: boolean }
   myTeam: Side
   turn?: Side
   firstBan: Side

@@ -364,6 +364,21 @@ const en: Record<string, string> = {
   // Resultado
   'Vitória': 'Victory',
   'Derrota': 'Defeat',
+  'Derrota (equipa com menos jogadores)': 'Defeat (short-handed team)',
+  'Partida alternativa': 'Alternative match',
+  'Não há jogadores para um {0}. A tua equipa tem {1}, a outra tem {2}.': 'Not enough players for a {0}. Your team has {1}, the other has {2}.',
+  'Se perderem, perdem só metade do MMR.': 'If you lose, you only lose half the MMR.',
+  'O teu grupo fica separado nesta partida.': 'Your party is split up for this match.',
+  'Jogar {0}': 'Play {0}',
+  'Esperar pelo {0}': 'Wait for {0}',
+  '{0}/{1} jogadores': '{0}/{1} players',
+  'se faltar gente, propomos uma partida mais pequena': "if players are missing, we'll offer a smaller match",
+  'Partida quase completa': 'Match almost full',
+  'Falta 1 jogador num {0}. Queres entrar?': 'A {0} is missing 1 player. Want to join?',
+  'Faltam {0} jogadores num {1}. Queres entrar?': 'A {1} is missing {0} players. Want to join?',
+  'Sais da fila do {0} e a partida fica aceite.': 'You leave the {0} queue and the match is accepted.',
+  'Entrar': 'Join',
+  'Continuar no {0}': 'Stay in {0}',
   'Continuar': 'Continue',
 
   // Ranking
