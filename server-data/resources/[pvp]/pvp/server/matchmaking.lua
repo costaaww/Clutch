@@ -56,12 +56,52 @@ function Matchmaking.Cancel(partyId, text)
     end
 end
 
+--- Tira da fila as partes escolhidas pelo Matchmaker.FindSplit e devolve-as como entradas (a mesma forma de sempre).
+--- Grupo inteiro: sai da fila. Grupo partido: os escolhidos vão para a partida (avisados) e os outros continuam na fila,
+--- no mesmo lugar e com o mesmo grupo.
+local function takeParts(parts)
+    local out, taken = {}, {}
+    for _, part in ipairs(parts) do
+        local e = part.entry
+        local members = {}
+        for i = (part.offset or 0) + 1, (part.offset or 0) + part.count do members[#members + 1] = e.members[i] end
+        local piece = {}
+        for k, v in pairs(e) do piece[k] = v end
+        piece.members, piece.size = members, #members
+        if part.count < e.size then
+            piece.split = true
+            for _, src in ipairs(members) do PVP.Notify(src, 'info', T.PartySplit) end
+        end
+        out[#out + 1] = piece
+        taken[e] = (taken[e] or {})
+        for _, src in ipairs(members) do taken[e][src] = true end
+    end
+    for e, gone in pairs(taken) do
+        local rest = {}
+        for _, src in ipairs(e.members) do if not gone[src] then rest[#rest + 1] = src end end
+        if #rest == 0 then removeEntry(e) else e.members, e.size = rest, #rest end
+    end
+    return out
+end
+
 --- Volta a pôr na fila grupos que aceitaram uma partida que não arrancou (alguém recusou ou não respondeu).
 --- Mantém a hora de entrada original, por isso o grupo fica no mesmo lugar da fila.
 function Matchmaking.Requeue(entries)
     for _, entry in ipairs(entries) do
         local party = Party.GetById(entry.partyId)
-        local valid = party and not partyEntry[entry.partyId] and modes[entry.mode] and #party.members == entry.size
+        -- Parte de um grupo partido cujo resto ainda procura: junta-se outra vez a esse resto (à frente na fila).
+        local rest = entry.split and partyEntry[entry.partyId]
+        if rest then
+            for i, src in ipairs(entry.members) do
+                local p = PVP.Players[src]
+                if p and p.status == PVP.Status.Available then table.insert(rest.members, i, src) end
+            end
+            rest.size = #rest.members
+            setStatus(rest.members, PVP.Status.Searching)
+            Party.Push(party)
+            goto continue
+        end
+        local valid = party and not partyEntry[entry.partyId] and modes[entry.mode] and (#party.members == entry.size or entry.split)
         if valid then
             for _, src in ipairs(entry.members) do
                 local p = PVP.Players[src]
@@ -81,6 +121,7 @@ function Matchmaking.Requeue(entries)
             setStatus(entry.members, PVP.Status.Searching)
             Party.Push(party)
         end
+        ::continue::
     end
 end
 
@@ -146,10 +187,15 @@ CreateThread(function()
             local mode = modes[modeId]
             while true do
                 local teamA, teamB = Matchmaker.Find(list, mode.teamSize, now)
-                if not teamA then break end
-                for _, entry in ipairs(teamA) do removeEntry(entry) end
-                for _, entry in ipairs(teamB) do removeEntry(entry) end
-                Matches.Create(mode, teamA, teamB)
+                if teamA then
+                    for _, entry in ipairs(teamA) do removeEntry(entry) end
+                    for _, entry in ipairs(teamB) do removeEntry(entry) end
+                    Matches.Create(mode, teamA, teamB)
+                else
+                    teamA, teamB = Matchmaker.FindSplit(list, mode.teamSize, now)
+                    if not teamA then break end
+                    Matches.Create(mode, takeParts(teamA), takeParts(teamB))
+                end
             end
         end
 

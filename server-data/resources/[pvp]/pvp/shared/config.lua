@@ -52,6 +52,9 @@ Config.Matchmaking = {
     MaxMmrRange = 1000,
     GoodBalance = 50,      -- diferença de MMR médio entre equipas considerada equilibrada (para a procura)
     MaxCandidates = 10,    -- grupos avaliados por tentativa (os mais antigos primeiro)
+    -- Sem combinação exata (ex.: grupos 5, 4 e 4 no 5v5), ao fim de SplitAfter s de espera do grupo mais antigo
+    -- partem-se grupos para fechar a partida (só o necessário; quem sobra fica na fila à frente, com o grupo).
+    SplitAfter = 0,
     AcceptSeconds = 12,    -- segundos para todos aceitarem a partida encontrada; quem aceitou volta à fila se alguém falhar
 }
 
@@ -761,6 +764,7 @@ Config.Text = {
     NotSearching = 'O grupo não está à procura de partida.',
     QueueCancelled = '%s cancelou a procura de partida.',
     QueueMemberLeft = 'Um membro do grupo saiu. Procura cancelada.',
+    PartySplit = 'A tua party foi separada para a partida começar. No fim voltam a estar juntos no lobby.',
     NotInMatch = 'Não estás numa fase de escolha de mapa.',
     NotYourTurn = 'Não é a vez da tua equipa.',
     InvalidMap = 'Mapa inválido.',
