@@ -565,6 +565,72 @@ end
 -- radarOpts começa com a config e /pvpradar muda-a em jogo para testar.
 local radarOpts = { zoom = Config.Storm.Minimap.Zoom or 0, ring = Config.Storm.Minimap.Ring or 'edge',
     fill = (Config.Storm.Minimap.Fill or {}).Enabled == true }
+local OV = {} -- 'overlay': cópia de Config.Storm.Minimap.Overlay que /pvpradar calib muda em jogo
+for k, v in pairs(Config.Storm.Minimap.Overlay or {}) do OV[k] = v end
+OV.Distance, OV.Scale, OV.X, OV.Y = OV.Distance or 200.0, OV.Scale or 1.0, OV.X or 0.0, OV.Y or 0.0
+OV.Colour, OV.Alpha, OV.LineAlpha = OV.Colour or { 255, 55, 70 }, OV.Alpha or 85, OV.LineAlpha or { 255, 150 }
+
+--- Retângulo do radar no ecrã (0-1), pela zona segura e proporção do ecrã (o radar normal do GTA, no sítio dele).
+local function minimapRect()
+    local safezone = GetSafeZoneSize()
+    local aspect = GetAspectRatio(false)
+    local rx, ry = GetActiveScreenResolution()
+    local w, h = 1.0 / (4 * aspect), 1.0 / 5.674
+    local left = (1.0 / 20.0) * (math.abs(safezone - 1.0) * 10)
+    local bottom = 1.0 - (1.0 / 20.0) * (math.abs(safezone - 1.0) * 10)
+    return left, bottom - h, w, h, rx, ry
+end
+
+--- Pinta de vermelho translúcido a parte do radar FORA do círculo z (a linha branca é o blip 'edge' do GTA, sempre
+--- certo). Desenhado em todos os frames com retângulos: zonas acima/abaixo do círculo num retângulo só, e as linhas
+--- que cruzam o círculo em faixas de 2 px (esquerda e direita do círculo). Pixéis inteiros: sem riscas entre faixas.
+local function drawStormOverlay(z)
+    if not z or IsRadarHidden() or IsPauseMenuActive() then return end
+    local L, T, W, H, rx, ry = minimapRect()
+    local Lp, Tp = math.floor(L * rx + 0.5), math.floor(T * ry + 0.5)
+    local Wp, Hp = math.floor(W * rx + 0.5), math.floor(H * ry + 0.5)
+    local pos = GetEntityCoords(PlayerPedId())
+    local h = math.rad(GetGameplayCamRot(2).z)
+    local dx, dy = z.x - pos.x, z.y - pos.y
+    local right = dx * math.cos(h) + dy * math.sin(h)
+    local fwd = -dx * math.sin(h) + dy * math.cos(h)
+    local ppm = (Hp / 2) / (OV.Distance * OV.Scale)
+    local cx = Lp + Wp * (0.5 + OV.X) + right * ppm
+    local cy = Tp + Hp * (0.5 + OV.Y) - fwd * ppm
+    local r = z.r * ppm
+    local c, a = OV.Colour, OV.Alpha
+    local function box(x0, y0, x1, y1) -- em píxeis, recortado ao radar
+        x0, x1 = math.max(Lp, math.floor(x0 + 0.5)), math.min(Lp + Wp, math.floor(x1 + 0.5))
+        y0, y1 = math.max(Tp, y0), math.min(Tp + Hp, y1)
+        if x1 <= x0 or y1 <= y0 then return end
+        DrawRect((x0 + x1) / 2 / rx, (y0 + y1) / 2 / ry, (x1 - x0) / rx, (y1 - y0) / ry, c[1], c[2], c[3], a)
+    end
+    local top, bottom = math.floor(cy - r), math.ceil(cy + r)
+    box(Lp, Tp, Lp + Wp, top)          -- acima do círculo
+    box(Lp, bottom, Lp + Wp, Tp + Hp)  -- abaixo do círculo
+    local y0 = math.max(Tp, top)
+    while y0 < math.min(Tp + Hp, bottom) do
+        local y1 = y0 + 2
+        local d = (y0 + y1) / 2 - cy
+        if math.abs(d) >= r then
+            box(Lp, y0, Lp + Wp, y1)
+        else
+            local half = math.sqrt(r * r - d * d)
+            box(Lp, y0, cx - half, y1)
+            box(cx + half, y0, Lp + Wp, y1)
+        end
+        y0 = y1
+    end
+end
+
+--- Em cada frame com o radar ligado: zoom fixo (escala certa) e sem inclinação de carro; depois a pintura de fora.
+function Game.StormOverlayFrame()
+    if radarOpts.ring ~= 'overlay' then return end
+    SetRadarZoomToDistance(OV.Distance)
+    DontTiltMinimapThisFrame()
+    local s = Game.StormNow()
+    if s and s.r > 0.5 then drawStormOverlay(s) end
+end
 
 --- O radar ficava cinzento (preso no estado do lobby) até se abrir e fechar o mapa grande. Tira o estado de interior
 --- do lobby e abre/fecha o mapa grande uma vez para o GTA refazer o radar (Config.Storm.Minimap.Refresh; /pvpradar refresh).
@@ -783,6 +849,7 @@ local function updateZoneBlips(s)
                 clearThick(k)
                 if k == 'now' then clearFill() end
                 if z and mode == 'edge' then zoneBlips[k] = makeZoneBlip(z, alpha) end
+                if z and mode == 'overlay' then zoneBlips[k] = makeZoneBlip(z, k == 'now' and OV.LineAlpha[1] or OV.LineAlpha[2]) end
             end
         end
     end
@@ -814,7 +881,10 @@ local function gameLoop()
     while Game.active do
         local ped = PlayerPedId()
         SetPedCanRagdoll(ped, false) -- sem ragdoll nas partidas (o ped muda ao renascer, por isso em todos os frames)
-        if minimapOn then hideRadarBars() end
+        if minimapOn then
+            hideRadarBars()
+            Game.StormOverlayFrame()
+        end
         -- Sem disparar nem mirar dentro de veículos (condutor e passageiros); a arma fica guardada.
         if IsPedInAnyVehicle(ped, false) then
             for _, c in ipairs(VEHICLE_FIRE_CONTROLS) do DisableControlAction(0, c, true) end
@@ -1329,7 +1399,16 @@ RegisterCommand('pvpradar', function(_, args)
         radarOpts.fill = args[2] == 'on'
         clearZoneBlips()
         print(('[pvp] radar: fora da zona pintado = %s'):format(args[2]))
-    elseif (action == 'anel' or action == 'ring') and (args[2] == 'thick' or args[2] == 'dots' or args[2] == 'edge' or args[2] == 'off') then
+    elseif action == 'calib' then
+        local what, v = args[2], tonumber(args[3])
+        if what == 'escala' and v and v > 0 then OV.Scale = v
+        elseif what == 'x' and v then OV.X = v
+        elseif what == 'y' and v then OV.Y = v
+        elseif what == 'distancia' and v and v > 10 then OV.Distance = v
+        elseif what then return print('[pvp] uso: /pvpradar calib escala|x|y|distancia <valor>') end
+        print(('[pvp] radar overlay: Distance = %.1f, Scale = %.3f, X = %.3f, Y = %.3f  (põe em Config.Storm.Minimap.Overlay)')
+            :format(OV.Distance, OV.Scale, OV.X, OV.Y))
+    elseif (action == 'anel' or action == 'ring') and (args[2] == 'overlay' or args[2] == 'thick' or args[2] == 'dots' or args[2] == 'edge' or args[2] == 'off') then
         radarOpts.ring = args[2]
         clearZoneBlips()
         print(('[pvp] radar: anel da zona = %s'):format(radarOpts.ring))
@@ -1347,7 +1426,7 @@ RegisterCommand('pvpradar', function(_, args)
         SetRadarZoom(radarOpts.zoom)
         print('[pvp] radar: valores da config')
     else
-        print('[pvp] uso: /pvpradar anel edge|thick|dots|off | fill on|off | zoom <0-1400> | refresh | reset')
+        print('[pvp] uso: /pvpradar anel overlay|edge|thick|dots|off | calib escala|x|y|distancia <v> | fill on|off | zoom <0-1400> | refresh | reset')
     end
 end, false)
 

@@ -112,8 +112,13 @@ Config.Storm = {
     -- Para testar em jogo: /pvpradar anel edge|thick|dots|off | fill on|off | zoom <n> | reset (só muda o teu radar).
     Minimap = {
         Zoom = 0,        -- zoom do radar (0-1400; maior = vê-se mais longe); 0 = o do GTA
-        Ring = 'edge',   -- anel da zona: 'edge' (contorno fino do GTA, o radar limpo), 'thick' (linha grossa; só para testes),
-                         -- 'dots' (pontos) ou 'off'
+        Ring = 'overlay', -- anel da zona: 'overlay' (linha branca do GTA + fora da zona tingido de vermelho, desenhado por
+                          -- cima do radar), 'edge' (só a linha fina do GTA), 'thick' (testes), 'dots' (pontos) ou 'off'
+        -- 'overlay': o radar fica com zoom fixo (Distance) para a escala ser sempre a mesma, a pé ou de carro. Se o
+        -- vermelho não bater certo com a linha branca, afina em jogo com /pvpradar calib escala|x|y <valor> (imprime a
+        -- linha para pôr aqui). Scale = metros que cabem em meia altura do radar ÷ Distance; X/Y = desvio do centro
+        -- (fração da largura/altura do radar, + = direita/baixo). Colour/Alpha = cor do lado de fora; LineAlpha = linha.
+        Overlay = { Distance = 200.0, Scale = 1.0, X = 0.0, Y = 0.0, Colour = { 255, 55, 70 }, Alpha = 85, LineAlpha = { 255, 150 } },
         RingWidth = 9.0, -- 'thick': grossura da linha do anel, em metros do mapa
         RingAlpha = { 235, 150 }, -- 'thick': opacidade da linha da zona atual e da seguinte
         -- 'thick': fora da zona atual fica pintado até Depth metros para lá do anel (o que se vê no radar). Colour é
