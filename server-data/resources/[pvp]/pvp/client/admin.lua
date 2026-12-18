@@ -46,6 +46,35 @@ local function cycle(dir)
     sendOverlay()
 end
 
+-- Câmara própria à volta do observado: o rato roda (órbita), a roda do rato aproxima/afasta.
+local orbit = { cam = nil, yaw = 0.0, pitch = -12.0, dist = 4.5 }
+
+local function orbitCamera(tped)
+    if not orbit.cam then
+        orbit.cam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
+        orbit.yaw = GetEntityHeading(tped)
+        RenderScriptCams(true, true, 300, true, false)
+    end
+    orbit.yaw = orbit.yaw - GetDisabledControlNormal(0, 1) * 8.0                       -- rato X
+    orbit.pitch = math.max(-70.0, math.min(40.0, orbit.pitch - GetDisabledControlNormal(0, 2) * 6.0)) -- rato Y
+    if IsDisabledControlJustPressed(0, 241) then orbit.dist = math.max(1.5, orbit.dist - 0.6) end  -- roda para cima
+    if IsDisabledControlJustPressed(0, 242) then orbit.dist = math.min(14.0, orbit.dist + 0.6) end -- roda para baixo
+    local c = GetEntityCoords(tped) + vec3(0.0, 0.0, 0.6)
+    local y, p = math.rad(orbit.yaw), math.rad(orbit.pitch)
+    local x = c.x + math.sin(y) * math.cos(p) * orbit.dist
+    local yy = c.y - math.cos(y) * math.cos(p) * orbit.dist
+    local z = c.z - math.sin(p) * orbit.dist
+    SetCamCoord(orbit.cam, x, yy, z)
+    PointCamAtCoord(orbit.cam, c.x, c.y, c.z)
+end
+
+local function stopOrbit()
+    if not orbit.cam then return end
+    RenderScriptCams(false, true, 300, true, false)
+    DestroyCam(orbit.cam, false)
+    orbit.cam = nil
+end
+
 local function spectateLoop()
     local ped = PlayerPedId()
     local current, lastHud
@@ -87,11 +116,13 @@ local function spectateLoop()
         end
 
         for _ = 1, 25 do -- ~0,5 s a ler teclas antes de reposicionar
+            -- Tudo desligado (cliques do rato incluídos: já não fazem nada); sem push-to-talk, o admin nunca fala.
             DisableAllControlActions(0)
-            EnableControlAction(0, 249, true) -- push-to-talk
-            if IsDisabledControlJustPressed(0, 175) then cycle(1) end  -- seta direita
-            if IsDisabledControlJustPressed(0, 174) then cycle(-1) end -- seta esquerda
-            if IsDisabledControlJustPressed(0, 177) then               -- Backspace
+            if tped ~= 0 and DoesEntityExist(tped) then orbitCamera(tped) end
+            if IsDisabledControlJustPressed(0, 175) or IsDisabledControlJustPressed(0, 38) then cycle(1) end  -- seta direita / E
+            if IsDisabledControlJustPressed(0, 174) or IsDisabledControlJustPressed(0, 44) then cycle(-1) end -- seta esquerda / Q
+            if IsDisabledControlJustPressed(0, 177) then -- Backspace: a única forma de sair
+                stopOrbit()
                 lib.callback.await('pvp:admin:stopSpectate', false)
                 return
             end
@@ -127,6 +158,7 @@ end)
 RegisterNetEvent('pvp:admin:spectateEnd', function()
     if not watching then return end
     watching, target = nil, nil
+    stopOrbit()
     local ped = PlayerPedId()
     NetworkSetInSpectatorMode(false, ped)
     SetEntityVisible(ped, true, false)

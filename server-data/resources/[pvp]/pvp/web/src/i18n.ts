@@ -140,6 +140,9 @@ const en: Record<string, string> = {
   'A assistir': 'Watching',
   'À espera de jogadores vivos…': 'Waiting for alive players…',
   'trocar de jogador': 'switch player',
+  'rato rodar câmara': 'mouse rotates camera',
+  'roda zoom': 'wheel zooms',
+  'microfone desligado': 'mic muted',
   'sair': 'leave',
 
   // Jogar / grupo

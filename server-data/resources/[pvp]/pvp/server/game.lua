@@ -1376,6 +1376,7 @@ end
 local function releaseSpectator(src, game)
     spectating[src] = nil
     if game then game.spectators[src] = nil end
+    MumbleSetPlayerMuted(src, false) -- volta a poder falar
     local p = PVP.Players[src]
     if not p then return end
     p.status = PVP.Status.Available
@@ -1667,6 +1668,7 @@ function Game.Spectate(src, matchId)
     if not p or spectating[src] or playerGame[src] or p.status ~= PVP.Status.Available then return T.AdminBusy end
     p.status = PVP.Status.InMatch -- não pode ser convidado nem entrar na fila enquanto assiste
     spectating[src], game.spectators[src] = game, true
+    MumbleSetPlayerMuted(src, true) -- a assistir ninguém o ouve (continua a ouvir a partida)
     SetPlayerRoutingBucket(src, game.bucket)
     TriggerClientEvent('pvp:admin:spectate', src, { center = game.map.center, map = game.map.label, mode = game.match.mode,
         state = spectatorState(game) })
@@ -1677,7 +1679,7 @@ function Game.StopSpectate(src)
 end
 
 function Game.OnPlayerDropped(src)
-    if spectating[src] then spectating[src].spectators[src] = nil spectating[src] = nil end
+    if spectating[src] then spectating[src].spectators[src] = nil spectating[src] = nil MumbleSetPlayerMuted(src, false) end
     local game = playerGame[src]
     if not game then return end
     playerGame[src] = nil

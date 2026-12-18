@@ -361,7 +361,7 @@ export function AdminSpectate({ view, hud }: { view: SpectateView; hud?: AdminSp
           {hud.clip !== undefined && <span><b className="mono">{hud.clip}</b><small className="mono">/ {hud.reserve ?? 0}</small></span>}
         </div>
       )}
-      <div className="adm-spec-keys">← → {t('trocar de jogador')} · Backspace {t('sair')}</div>
+      <div className="adm-spec-keys">← → / Q E {t('trocar de jogador')} · {t('rato rodar câmara')} · {t('roda zoom')} · Backspace {t('sair')} · {t('microfone desligado')}</div>
     </div>
   )
 }
