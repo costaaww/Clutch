@@ -6,3 +6,12 @@ PVP.Forward('ranking:get', 'pvp:ranking:get')
 RegisterNetEvent('pvp:mm:counts', function(counts)
     PVP.SendUI('mm:counts', counts)
 end)
+
+-- Pedido para completar uma partida de outra fila (ex.: falta 1 jogador num 5v5). Só o líder do grupo recebe.
+PVP.Forward('mm:fillRespond', 'pvp:mm:fillRespond')
+RegisterNetEvent('pvp:mm:fill', function(data)
+    PVP.SendUI('mm:fill', data)
+    if not Lobby.open then
+        PVP.SendUI('notify', { type = 'info', text = PVP.T(('Falta %d jogador(es) num %s. Abre o lobby para entrar.'):format(data.missing or 1, data.label or '')) })
+    end
+end)

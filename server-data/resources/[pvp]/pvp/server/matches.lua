@@ -91,9 +91,18 @@ function Matches.Payload(match, src)
         if match.accepted[id] then accepted = accepted + 1 end
     end)
 
+    -- Partida alternativa (ex.: 5v4): formato, tamanho das equipas do ponto de vista de src e se o grupo dele é separado.
+    local alt
+    if match.alt then
+        local mine = match.side[src] or 'attackers'
+        local other = mine == 'attackers' and 'defenders' or 'attackers'
+        alt = { format = match.alt.format, mine = #match.teams[mine], theirs = #match.teams[other], split = match.splitPlayers[src] == true }
+    end
+
     return {
         id = match.id,
         mode = match.mode,
+        alt = alt,
         phase = match.phase,
         accepted = accepted,
         total = total,
@@ -123,6 +132,7 @@ end
 
 --- Liberta os jogadores (voltam a "Disponível") e fecha a partida na NUI.
 function Matches.Finish(match, text)
+    match.closed = true
     matches[match.id] = nil
     eachPlayer(match, function(src)
         playerMatch[src] = nil
@@ -135,7 +145,26 @@ function Matches.Finish(match, text)
 end
 
 --- A partida não arrancou: quem aceitou (com o grupo todo a aceitar) volta à fila no mesmo lugar; os outros saem.
-local function cancelAccept(match)
+--- Partida alternativa que não arranca: todos continuam na fila (Matchmaking.ReleaseAlt). decliners = { [partyId] = true }.
+function Matches.CancelAlt(match, text, decliners)
+    if match.closed then return end
+    Matches.Finish(match)
+    Matchmaking.ReleaseAlt(match, decliners or {}, text)
+end
+
+--- declinedBy: quem carregou em recusar/esperar. Sem ele (tempo esgotado), contam como recusa todos os que não aceitaram.
+local function cancelAccept(match, declinedBy)
+    if match.alt then
+        local decliners = {}
+        for _, entry in ipairs(match.entries) do
+            for _, src in ipairs(entry.members) do
+                if (declinedBy and src == declinedBy) or (not declinedBy and not match.accepted[src]) then
+                    decliners[entry.partyId] = true
+                end
+            end
+        end
+        return Matches.CancelAlt(match, T.AltCancelled, decliners)
+    end
     local requeue, back = {}, {}
     for _, entry in ipairs(match.entries) do
         local all = true
@@ -176,7 +205,9 @@ function Matches.Start(match)
     Game.Start(match)
 end
 
-function Matches.Create(mode, entriesA, entriesB)
+--- opts.alt = { format = '5v4' }: partida alternativa (equipas desiguais; quem recusa continua na fila).
+function Matches.Create(mode, entriesA, entriesB, opts)
+    opts = opts or {}
     nextId = nextId + 1
     local teamA, teamB = flatten(entriesA), flatten(entriesB)
     if math.random(2) == 1 then teamA, teamB = teamB, teamA end
@@ -196,7 +227,19 @@ function Matches.Create(mode, entriesA, entriesB)
         maps = pickMaps(mode, Config.Veto.MapsOffered),
         bans = {},
         deadline = os.time() + Config.Matchmaking.AcceptSeconds,
+        alt = opts.alt,
+        format = opts.alt and opts.alt.format or mode.id, -- fica no histórico (ex.: '5v4')
+        splitPlayers = {},
     }
+    -- Quem veio de outra fila para completar a partida já aceitou ao responder ao pedido.
+    for _, entry in ipairs(entries) do
+        for _, src in ipairs(entry.members) do
+            if entry.preAccepted then match.accepted[src] = true end
+            if entry.split then match.splitPlayers[src] = true end
+        end
+        entry.preAccepted = nil
+        if entry.origin then entry.origin.preAccepted = nil end
+    end
     match.firstBan = SIDES[math.random(2)]
     match.turn = match.firstBan
     matches[match.id] = match
@@ -210,6 +253,7 @@ function Matches.Create(mode, entriesA, entriesB)
 
     pushParties(match)
     push(match)
+    return match
 end
 
 function Matches.OnPlayerDropped(src)
@@ -234,6 +278,7 @@ lib.callback.register('pvp:match:accept', function(src)
         if not match.accepted[id] then all = false end
     end)
     if all then
+        if match.alt then Matchmaking.CommitAlt(match) end
         match.phase = 'draw'
         match.deadline = os.time() + Config.Veto.DrawTime
     end
@@ -245,7 +290,7 @@ lib.callback.register('pvp:match:decline', function(src)
     local match = matches[playerMatch[src]]
     if not match or match.phase ~= 'accept' then return fail(T.MatchNotAccepting) end
     match.accepted[src] = nil
-    cancelAccept(match)
+    cancelAccept(match, src)
     return { ok = true }
 end)
 

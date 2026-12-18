@@ -43,7 +43,7 @@ function withLoadout(game: GameState, l: SpectateLoadout): GameState {
     items: game.items.map(i => ({ ...i, count: l.items?.[i.id] ?? 0 })),
   }
 }
-import type { CombatReport, ChatMessage, Counts, GameResult, GameState, MatchDrop, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot } from './types'
+import type { CombatReport, ChatMessage, Counts, GameResult, GameState, MatchDrop, FillRequest, Invite, KillFeed, LobbyOpen, Match, Nameplate, Party, Result, Tab, Vitals, WeaponSlot } from './types'
 
 // Separadores onde a cena 3D fica visível (os outros cobrem o ecrã com um painel).
 const SCENE_TABS: Tab[] = ['play', 'wardrobe']
@@ -62,6 +62,7 @@ export default function App() {
   const [focused, setFocused] = useState<number | null>(null)
   const [wardrobeView, setWardrobeView] = useState<WardrobeView>('scene')
   const [invites, setInvites] = useState<Invite[]>([])
+  const [fill, setFill] = useState<FillRequest | null>(null)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [friendsOpen, setFriendsOpen] = useState(false)
   const [counts, setCounts] = useState<Counts>({})
@@ -192,6 +193,7 @@ export default function App() {
     setInvites(list => [...list.filter(i => i.partyId !== data.partyId), { ...data, expiresAt: Date.now() + data.expiresIn * 1000 }]),
   )
   useNuiEvent<{ type: 'info' | 'success' | 'error'; text: string }>('notify', data => push(data.type, data.text))
+  useNuiEvent<Omit<FillRequest, 'expiresAt'>>('mm:fill', data => setFill({ ...data, expiresAt: Date.now() + data.expiresIn * 1000 }))
 
   useEffect(() => {
     fetchNui('ui:ready')
@@ -208,6 +210,13 @@ export default function App() {
       document.removeEventListener('focusout', typing)
     }
   }, [])
+
+  // Pedido para completar outra partida: some quando expira.
+  useEffect(() => {
+    if (!fill) return
+    const t = setTimeout(() => setFill(null), Math.max(0, fill.expiresAt - Date.now()))
+    return () => clearTimeout(t)
+  }, [fill])
 
   // Remove convites expirados.
   useEffect(() => {
@@ -255,6 +264,10 @@ export default function App() {
   const respond = (invite: Invite, accept: boolean) => {
     setInvites(list => list.filter(i => i !== invite))
     run('party:respond', { partyId: invite.partyId, accept })
+  }
+  const respondFill = (accept: boolean) => {
+    setFill(null)
+    run('mm:fillRespond', { accept })
   }
 
   if (!visible || !lobby || !party) {
@@ -354,7 +367,7 @@ export default function App() {
       {match && (match.phase === 'accept'
         ? <MatchFound match={match} modes={lobby.modes} run={run} />
         : <VetoScreen match={match} modes={lobby.modes} selfId={lobby.selfId} run={run} />)}
-      <InviteStack invites={invites} onRespond={respond} />
+      <InviteStack invites={invites} onRespond={respond} fill={match ? null : fill} onFill={respondFill} />
       {lobby.profile.needsName && (
         <NamePrompt profileId={lobby.profile.id} onDone={profile => setLobby(l => (l ? { ...l, profile: { ...l.profile, ...profile, needsName: false } } : l))} />
       )}

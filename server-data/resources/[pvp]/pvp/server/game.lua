@@ -1350,8 +1350,12 @@ end
 
 --- Pontos aplicados no fim da partida, linha a linha (para o ecrã final) e o total.
 --- { { label, value, arg? } }: label é texto da NUI (traduzido lá); arg entra no {0}.
-function Game.MmrBreakdown(won, abandoned, kills, mvp)
+--- short: a equipa do jogador tinha menos jogadores (partida alternativa, ex.: 5v4) — perde só ShortTeamLoss dos pontos.
+function Game.MmrBreakdown(won, abandoned, kills, mvp, short)
     local lines = { { label = abandoned and 'Abandono' or won and 'Vitória' or 'Derrota', value = Game.MmrDelta(won, abandoned) } }
+    if short and not won and not abandoned then
+        lines[1] = { label = 'Derrota (equipa com menos jogadores)', value = -math.floor(Ranks.LossPoints * (Config.Matchmaking.ShortTeamLoss or 1) + 0.5) }
+    end
     local total = lines[1].value
     if not abandoned then
         local perf, bonus = Ranks.Performance, 0
@@ -1465,9 +1469,11 @@ local function finishGame(game)
         if not pl.left and (not mvp or pl.kills > mvp.kills or (pl.kills == mvp.kills and pl.deaths < mvp.deaths)) then mvp = pl end
     end
     if mvp then mvp.mvp = true end
+    local sizes = { attackers = #match.teams.attackers, defenders = #match.teams.defenders }
     for _, pl in pairs(game.players) do
         local total
-        pl.mmrLines, total = Game.MmrBreakdown(pl.won, pl.left, pl.kills, pl.mvp)
+        local short = sizes[pl.side] < sizes[pl.side == 'attackers' and 'defenders' or 'attackers']
+        pl.mmrLines, total = Game.MmrBreakdown(pl.won, pl.left, pl.kills, pl.mvp, short)
         pl.mmrAfter = math.max(0, pl.mmrBefore + total)
     end
 
@@ -2037,6 +2043,8 @@ do
     local _, t2 = Game.MmrBreakdown(false, false, 2, false)
     local l3, t3 = Game.MmrBreakdown(true, false, 50, true)
     local _, t4 = Game.MmrBreakdown(false, true, 9, true)
+    local _, t5 = Game.MmrBreakdown(false, false, 0, false, true)
+    assert(t5 == -math.floor(Ranks.LossPoints * (Config.Matchmaking.ShortTeamLoss or 1) + 0.5), 'equipa mais pequena perde menos')
     assert(t1 == Ranks.WinPoints and t2 == -Ranks.LossPoints + math.min(P.Max, 2 * P.PerKill))
     assert(t3 == Ranks.WinPoints + P.Max and l3[#l3].value < 0 and t4 == -(Ranks.LossPoints + Ranks.AbandonPenalty))
 end
