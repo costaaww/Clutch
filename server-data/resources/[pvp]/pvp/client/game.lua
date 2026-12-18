@@ -554,7 +554,8 @@ end
 
 -- Radar nas partidas tempestade: o do GTA, no sítio normal (sem mexer na posição nem no mapa grande).
 -- radarOpts começa com a config e /pvpradar muda-a em jogo para testar.
-local radarOpts = { zoom = Config.Storm.Minimap.Zoom or 0, ring = Config.Storm.Minimap.Ring or 'dots' }
+local radarOpts = { zoom = Config.Storm.Minimap.Zoom or 0, ring = Config.Storm.Minimap.Ring or 'edge',
+    fill = (Config.Storm.Minimap.Fill or {}).Enabled == true }
 
 --- O radar ficava cinzento (preso no estado do lobby) até se abrir e fechar o mapa grande. Tira o estado de interior
 --- do lobby e abre/fecha o mapa grande uma vez para o GTA refazer o radar (Config.Storm.Minimap.Refresh; /pvpradar refresh).
@@ -718,7 +719,7 @@ end
 --- Pinta o lado de fora da zona atual (só refaz quando o anel muda Step metros; só cria/apaga os quadrados que mudam).
 local function placeFill(z)
     local F, M = SC.Minimap.Fill, SC.Minimap
-    if not F then return end
+    if not F or not radarOpts.fill then return end
     local step = F.Step or 8.0
     local key = ('%d:%d:%d'):format(math.floor(z.x / step), math.floor(z.y / step), math.floor(z.r / step))
     if key == fillKey then return end
@@ -1091,6 +1092,8 @@ end)
 RegisterNetEvent('pvp:game:state', function(state)
     if not Game.active then return end
     local newRound = state.phase == 'buy' and not (Game.state and Game.state.phase == 'buy' and Game.state.round == state.round)
+    -- Ronda nova ou fim de ronda: apaga todos os blips da tempestade (anel, pontos, pintura) e o radar recomeça limpo.
+    if newRound or (state.phase == 'end' and not (Game.state and Game.state.phase == 'end')) then clearZoneBlips() end
     Game.state = state
     if state.storm then
         -- elapsed = ms de ronda ao vivo no servidor; converte para o relógio deste client.
@@ -1309,7 +1312,11 @@ end)
 -- /pvpradar anel thick|dots|edge|off | zoom <n> | reset: muda o anel da zona e o zoom do radar (só o teu, para testar).
 RegisterCommand('pvpradar', function(_, args)
     local action = args[1]
-    if (action == 'anel' or action == 'ring') and (args[2] == 'thick' or args[2] == 'dots' or args[2] == 'edge' or args[2] == 'off') then
+    if action == 'fill' and (args[2] == 'on' or args[2] == 'off') then
+        radarOpts.fill = args[2] == 'on'
+        clearZoneBlips()
+        print(('[pvp] radar: fora da zona pintado = %s'):format(args[2]))
+    elseif (action == 'anel' or action == 'ring') and (args[2] == 'thick' or args[2] == 'dots' or args[2] == 'edge' or args[2] == 'off') then
         radarOpts.ring = args[2]
         clearZoneBlips()
         print(('[pvp] radar: anel da zona = %s'):format(radarOpts.ring))
@@ -1321,12 +1328,13 @@ RegisterCommand('pvpradar', function(_, args)
         Game.RefreshRadar(true)
         print('[pvp] radar: refeito')
     elseif action == 'reset' then
-        radarOpts.zoom, radarOpts.ring = Config.Storm.Minimap.Zoom or 0, Config.Storm.Minimap.Ring or 'dots'
+        radarOpts.zoom, radarOpts.ring = Config.Storm.Minimap.Zoom or 0, Config.Storm.Minimap.Ring or 'edge'
+        radarOpts.fill = (Config.Storm.Minimap.Fill or {}).Enabled == true
         clearZoneBlips()
         SetRadarZoom(radarOpts.zoom)
         print('[pvp] radar: valores da config')
     else
-        print('[pvp] uso: /pvpradar anel thick|dots|edge|off | zoom <0-1400> | refresh | reset')
+        print('[pvp] uso: /pvpradar anel edge|thick|dots|off | fill on|off | zoom <0-1400> | refresh | reset')
     end
 end, false)
 
