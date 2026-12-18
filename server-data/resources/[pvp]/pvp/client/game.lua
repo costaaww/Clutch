@@ -860,8 +860,6 @@ local function setStormTint(on)
     end
 end
 
-local VEHICLE_FIRE_CONTROLS = { 24, 25, 37, 68, 69, 70, 91, 92, 114, 257, 331 }
-
 local function gameLoop()
     local nextZoneCheck, outside, slot, lastVitals, nextVitals = 0, false, nil, nil, 0
     local lastPublished, lastSpecLoadout, specSlot -- pvpHud publicado; armas do observado enviadas à NUI; arma dele
@@ -869,18 +867,13 @@ local function gameLoop()
     local closingPhase, nextStorm = nil, 0 -- última fase em que avisei "Zona a fechar" (uma vez por fase)
     local nextSafety = 0
     NetworkSetFriendlyFireOption(true)
-    SetPlayerCanDoDriveBy(PlayerId(), false)
+    SetPlayerCanDoDriveBy(PlayerId(), true) -- pode-se usar e disparar a arma dentro do carro (drive-by)
     while Game.active do
         local ped = PlayerPedId()
         SetPedCanRagdoll(ped, false) -- sem ragdoll nas partidas (o ped muda ao renascer, por isso em todos os frames)
         if minimapOn then
             hideRadarBars()
             Game.StormOverlayFrame()
-        end
-        -- Sem disparar nem mirar dentro de veículos (condutor e passageiros); a arma fica guardada.
-        if IsPedInAnyVehicle(ped, false) then
-            for _, c in ipairs(VEHICLE_FIRE_CONTROLS) do DisableControlAction(0, c, true) end
-            if GetSelectedPedWeapon(ped) & 0xFFFFFFFF ~= UNARMED then SetCurrentPedWeapon(ped, UNARMED, true) end
         end
         if GetGameTimer() >= nextSafety then
             nextSafety = GetGameTimer() + 500

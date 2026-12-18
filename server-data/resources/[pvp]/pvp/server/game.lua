@@ -1837,8 +1837,6 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     local pl = game.players[sender]
     local hash = hashOf(data.weaponType)
     if hash == UNARMED then return CancelEvent() end -- sem corpo a corpo (a coronhada foi removida)
-    -- Sem tiros de dentro de veículos (sem flag: pode acontecer ao entrar ou sair do carro).
-    if GetVehiclePedIsIn(GetPlayerPed(sender), false) ~= 0 then return CancelEvent() end
 
     local rejected = Game.ShooterCheck(game.phase, pl, GetGameTimer())
     if rejected ~= nil then
@@ -1882,7 +1880,8 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
 
     -- Menu de kill: o dano chega com uma arma que não é a que está na mão (só conta; uma troca de arma a meio
     -- do tiro também dá isto de vez em quando, por isso o castigo só vem com várias seguidas).
-    if Anticheat then
+    -- Em drive-by a arma lida na mão pelo servidor pode não ser a do tiro: dentro de carro não se verifica.
+    if Anticheat and GetVehiclePedIsIn(GetPlayerPed(sender), false) == 0 then
         local held = hashOf(GetSelectedPedWeapon(GetPlayerPed(sender)))
         if held and held ~= hash then Anticheat.KillMenu(sender, hash, held) end
         if game.phase == 'over' then return CancelEvent() end -- o anti-batota cancelou a partida
