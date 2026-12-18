@@ -658,6 +658,11 @@ const en: Record<string, string> = {
   'dias': "days",
   'Poupas {0}': "Save {0}",
   'Ativar VIP': "Activate VIP",
+  'Escolhe o modelo: ficas ao volante de um carro de teste. Conduz até ao sítio e carrega em E para gravar (X ou /pvpfixo cancelar para desistir).': "Pick the model: you get behind the wheel of a test car. Drive it to the spot and press E to save (X or /pvpfixo cancelar to give up).",
+  'Carros fixos': "Fixed cars",
+  'Sem carros normais': "No regular cars",
+  'Ataque e Defesa só mudam os carros normais (Brioso/Kuruma). Os carros fixos aparecem sempre.': "Attack and Defense only change the regular cars (Brioso/Kuruma). Fixed cars always spawn.",
+  'Carros fixos (aparecem sempre, trancados e em godmode)': "Fixed cars (always spawn, locked and in godmode)",
 }
 
 const DICTS: Record<string, Record<string, string>> = { en }

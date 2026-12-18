@@ -428,6 +428,25 @@ local function toVec(t)
     return t.w and vec4(t.x + 0.0, t.y + 0.0, t.z + 0.0, t.w + 0.0) or vec3(t.x + 0.0, t.y + 0.0, t.z + 0.0)
 end
 
+--- Carros fixos de um mapa: uma lista só ({ {x, y, z, w, model, name}, ... }). Os antigos estavam por lado
+--- ({ a = {...}, b = {...} }): juntam-se pela ordem a, b, sem perder nenhum. Devolve a lista e se mudou o formato.
+local function fixedList(raw)
+    if type(raw) ~= 'table' then return {}, false end
+    if raw.a == nil and raw.b == nil then return raw, false end
+    local list = {}
+    for _, key in ipairs({ 'a', 'b' }) do
+        for _, c in ipairs(type(raw[key]) == 'table' and raw[key] or {}) do list[#list + 1] = c end
+    end
+    return list, true
+end
+do -- autoverificação: o formato antigo junta os dois lados, o novo fica igual
+    local l, changed = fixedList({ a = { { x = 1 } }, b = { { x = 2 }, { x = 3 } } })
+    assert(changed and #l == 3 and l[1].x == 1 and l[3].x == 3)
+    local l2, changed2 = fixedList({ { x = 5 } })
+    assert(not changed2 and #l2 == 1)
+    assert(#fixedList(nil) == 0 and #fixedList({ a = {}, b = {} }) == 0)
+end
+
 -- Valores originais de cada mapa (shared/maps.lua ou /pvpmapa novo): cada aplicação do ficheiro parte deles,
 -- para que apagar uma coisa no gestor (/pvpmapas) volte ao valor original.
 local baseStorm, baseLabel = {}, {}
@@ -469,17 +488,16 @@ local function applyStormData()
             if d.spawns and toVec(d.spawns.a) and toVec(d.spawns.b) then
                 s.spawns = { a = toVec(d.spawns.a), b = toVec(d.spawns.b) }
             end
-            if d.defense == 'none' or d.defense == 'fixed' or d.defense == 'cars' then s.defense = d.defense end
+            -- Defesa: só os carros normais (Brioso/Kuruma) da equipa que defende. O antigo 'fixed' = 'none'.
+            if d.defense == 'none' or d.defense == 'fixed' then s.defense = 'none' elseif d.defense == 'cars' then s.defense = 'cars' end
+            -- Carros fixos: objetos do mapa, criados em todas as rondas para toda a gente (lista única).
             if d.fixed then
-                s.fixed = {}
-                for _, key in ipairs({ 'a', 'b' }) do
-                    local list = {}
-                    for _, c in ipairs(d.fixed[key] or {}) do
-                        local v = toVec(c)
-                        if v then list[#list + 1] = { x = v.x, y = v.y, z = v.z, w = v.w or 0.0, model = c.model } end
-                    end
-                    s.fixed[key] = list
+                local list = {}
+                for _, c in ipairs((fixedList(d.fixed))) do
+                    local v = toVec(c)
+                    if v then list[#list + 1] = { x = v.x, y = v.y, z = v.z, w = v.w or 0.0, model = c.model, name = c.name } end
                 end
+                s.fixed = list
             end
             if d.cars then
                 s.cars = {}
@@ -633,6 +651,21 @@ do
     local raw = LoadResourceFile(GetCurrentResourceName(), STORM_FILE)
     local ok, data = pcall(json.decode, raw or '{}')
     stormData = ok and type(data) == 'table' and data or {}
+    -- Migração: fixos por lado (a/b) → lista única; defesa 'fixed' → 'none'. Grava logo, sem perder nenhum carro.
+    local migrated = false
+    for _, d in pairs(stormData) do
+        if type(d) == 'table' then
+            if d.fixed ~= nil then
+                local list, changed = fixedList(d.fixed)
+                if changed then d.fixed, migrated = list, true end
+            end
+            if d.defense == 'fixed' then d.defense, migrated = 'none', true end
+        end
+    end
+    if migrated then
+        SaveResourceFile(GetCurrentResourceName(), STORM_FILE, json.encode(stormData, { indent = true }), -1)
+        print('[pvp] stormmaps.json: carros fixos passaram a uma lista por mapa (aparecem sempre).')
+    end
     applyStormData()
     syncCustomMaps()
 end
@@ -714,7 +747,7 @@ local function mapState(map)
         center = v3(s.center or map.center),
         spawns = { a = v4(s.spawns and s.spawns.a), b = v4(s.spawns and s.spawns.b) },
         cars = { a = cars(s.cars and s.cars.a), b = cars(s.cars and s.cars.b) },
-        fixed = { a = cars(s.fixed and s.fixed.a), b = cars(s.fixed and s.fixed.b) },
+        fixed = cars(fixedList(s.fixed)),
         defense = s.defense or 'cars', attack = s.attack or 'cars',
         avoid = (function()
             local out = {}
@@ -834,7 +867,14 @@ local function managerAction(src, data)
         d.spawns = d.spawns or {}
         d.spawns[side] = adminHere(src)
         msg = ('Spawn %s gravado aqui.'):format(side)
-    elseif (action == 'car_add' or action == 'car_remove') and side and (data.kind == 'cars' or data.kind == 'fixed') then
+    elseif action == 'fixed_remove' then
+        if not d.fixed then d.fixed = copyTable(fixedList((map.storm or {}).fixed)) end
+        d.fixed = fixedList(d.fixed)
+        local i = math.tointeger(tonumber(data.index))
+        if not i or not d.fixed[i] then return false, 'Carro desconhecido.' end
+        table.remove(d.fixed, i)
+        msg = 'Carro fixo removido.'
+    elseif (action == 'car_add' or action == 'car_remove') and side and data.kind == 'cars' then
         local kind, cur = data.kind, (map.storm or {})[data.kind]
         if not d[kind] then -- primeira edição: parte do que o mapa já tem
             d[kind] = { a = {}, b = {} }
@@ -857,7 +897,7 @@ local function managerAction(src, data)
             table.remove(d[kind][side], i)
             msg = 'Carro removido.'
         end
-    elseif (action == 'fixed_save' or action == 'fixed_model') and side then
+    elseif action == 'fixed_save' or action == 'fixed_model' then
         -- Carro fixo da defesa escolhido no gestor: fixed_save grava a posição/direção do carro de teste que o admin
         -- conduziu até ao sítio (client/mapadmin.lua) com o modelo escolhido (novo, ou index = mover um já gravado);
         -- fixed_model só troca o modelo de um já gravado. O modelo é um nome do GTA (a-z, 0-9, _) ou um hash.
@@ -866,19 +906,17 @@ local function managerAction(src, data)
         if not hash and (#model < 2 or #model > 32 or not model:match('^[%w_]+$')) then return false, 'Modelo inválido.' end
         local saved = hash or model
         if not d.fixed then -- primeira edição: parte do que o mapa já tem
-            local cur = (map.storm or {}).fixed
-            d.fixed = { a = {}, b = {} }
-            for _, k in ipairs({ 'a', 'b' }) do
-                for i, c in ipairs(cur and cur[k] or {}) do d.fixed[k][i] = { x = c.x, y = c.y, z = c.z, w = c.w, model = c.model, name = c.name } end
-            end
+            d.fixed = {}
+            for i, c in ipairs(fixedList((map.storm or {}).fixed)) do d.fixed[i] = { x = c.x, y = c.y, z = c.z, w = c.w, model = c.model, name = c.name } end
         end
-        d.fixed[side] = d.fixed[side] or {}
+        d.fixed = fixedList(d.fixed)
+        local list = d.fixed
         local i = data.index ~= nil and math.tointeger(tonumber(data.index)) or nil
-        if data.index ~= nil and (not i or not d.fixed[side][i]) then return false, 'Carro desconhecido.' end
+        if data.index ~= nil and (not i or not list[i]) then return false, 'Carro desconhecido.' end
         if action == 'fixed_model' then
             if not i then return false, 'Carro desconhecido.' end
-            d.fixed[side][i].model, d.fixed[side][i].name = saved, model:sub(1, 24)
-            msg = ('Fixo %s%d agora é um %s.'):format(side, i, model)
+            list[i].model, list[i].name = saved, model:sub(1, 24)
+            msg = ('Fixo %d agora é um %s.'):format(i, model)
         else
             local x, y, z, w = tonumber(data.x), tonumber(data.y), tonumber(data.z), tonumber(data.w)
             if not (x and y and z and w) then return false, 'Posição inválida.' end
@@ -886,10 +924,10 @@ local function managerAction(src, data)
             local me = GetEntityCoords(GetPlayerPed(src))
             if #(vector3(x, y, z) - me) > 25.0 then return false, 'Posição longe de ti: entra no carro de teste e tenta outra vez.' end
             local car = { x = x, y = y, z = z, w = w % 360.0, model = saved, name = model:sub(1, 24) }
-            if i then d.fixed[side][i] = car else table.insert(d.fixed[side], car) end
-            msg = ('Carro fixo %s%d (%s) gravado.'):format(side, i or #d.fixed[side], model)
+            if i then list[i] = car else table.insert(list, car) end
+            msg = ('Carro fixo %d (%s) gravado: aparece em todas as rondas.'):format(i or #list, model)
         end
-    elseif action == 'defense' and (data.value == 'cars' or data.value == 'none' or data.value == 'fixed') then
+    elseif action == 'defense' and (data.value == 'cars' or data.value == 'none') then
         d.defense = data.value
         msg = 'Defesa gravada.'
     elseif action == 'attack' and (data.value == 'cars' or data.value == 'none') then
@@ -897,7 +935,7 @@ local function managerAction(src, data)
         msg = 'Ataque gravado.'
     elseif action == 'nocars' then
         d.attack, d.defense = 'none', 'none'
-        msg = 'Sem carros nenhuns neste mapa.'
+        msg = 'Sem carros normais neste mapa (os fixos aparecem sempre).'
     elseif action == 'avoid_add' or action == 'avoid_remove' then
         if not d.avoid then
             d.avoid = {}
@@ -958,12 +996,11 @@ local function runCarTest(src, id, round, modeId)
     local ms = map.storm or {}
     for _, side in ipairs(SIDES) do
         local key = Storm.SideKey(side, round)
-        if side == 'defenders' and ms.defense == 'fixed' then
-            spawnRoundFixedVehicles(game, ms.fixed and ms.fixed[key])
-        elseif not (side == 'defenders' and ms.defense == 'none') and not (side == 'attackers' and ms.attack == 'none') then
+        if not (side == 'defenders' and ms.defense == 'none') and not (side == 'attackers' and ms.attack == 'none') then
             spawnRoundVehicles(game, sides[key].cars)
         end
     end
+    spawnRoundFixedVehicles(game, fixedList(ms.fixed)) -- os fixos aparecem sempre
     test.vehicles = game.roundVehicles
     return true, ('Ronda %d: %d carros criados.'):format(round, #game.roundVehicles)
 end
@@ -1027,10 +1064,10 @@ end)
 --   lado <mapa> a|b          spawn da equipa a/b (posição e direção atuais)
 --   carro <mapa> a|b         acrescenta um carro do lado a/b (no carro: a posição dele; a pé: a tua)
 --   limpar <mapa> [a|b]      apaga os carros gravados (dos dois lados ou de um)
---   defesa <mapa> carros|sem|fixos   carros da equipa que defende: normais, nenhuns, ou só os fixos gravados
---   ataque <mapa> carros|sem          carros da equipa que ataca: normais ou nenhuns
---   fixo <mapa> a|b          acrescenta um carro fixo da defesa do lado a/b (no carro: esse modelo e posição)
---   limparfixos <mapa> [a|b] apaga os carros fixos gravados
+--   defesa <mapa> carros|sem          carros normais da equipa que defende (os fixos aparecem sempre)
+--   ataque <mapa> carros|sem          carros normais da equipa que ataca
+--   fixo <mapa>              acrescenta um carro fixo (no carro: esse modelo e posição); aparece em todas as rondas
+--   limparfixos <mapa>       apaga os carros fixos gravados
 --   ver <mapa>               mostra o que está gravado
 RegisterCommand('pvpstorm', function(src, args)
     local function reply(text)
@@ -1038,7 +1075,7 @@ RegisterCommand('pvpstorm', function(src, args)
     end
     if src == 0 or not Admin.Is(src) then return reply(T.NoPermission) end
     local action, id, arg = args[1], args[2], args[3]
-    if not action or not id then return reply('Uso: /pvpstorm centro|lado|carro|limpar|defesa|fixo|limparfixos|ver <mapa> [a|b|raio|carros|sem|fixos]') end
+    if not action or not id then return reply('Uso: /pvpstorm centro|lado|carro|limpar|defesa|fixo|limparfixos|ver <mapa> [a|b|raio|carros|sem]') end
     if not Maps.ById[id] then return reply('Mapa desconhecido: ' .. tostring(id)) end
     local d = stormData[id] or {}
     stormData[id] = d
@@ -1071,32 +1108,29 @@ RegisterCommand('pvpstorm', function(src, args)
         if not d.cars then Maps.ById[id].storm.cars = nil end
         reply(('Carros de %s apagados.'):format(id))
     elseif action == 'defesa' and (arg == 'carros' or arg == 'sem' or arg == 'fixos') then
-        d.defense = ({ carros = 'cars', sem = 'none', fixos = 'fixed' })[arg]
+        d.defense = arg == 'carros' and 'cars' or 'none' -- 'fixos' (antigo) = sem carros normais; os fixos aparecem sempre
         Maps.ById[id].storm = Maps.ById[id].storm or {}
         Maps.ById[id].storm.defense = d.defense
         reply(('Defesa de %s: %s.'):format(id, arg))
     elseif action == 'ataque' and (arg == 'carros' or arg == 'sem') then
         d.attack = arg == 'sem' and 'none' or 'cars'
         reply(('Ataque de %s: %s.'):format(id, arg))
-    elseif action == 'fixo' and side then
-        d.fixed = d.fixed or { a = {}, b = {} }
-        d.fixed[arg] = d.fixed[arg] or {}
+    elseif action == 'fixo' then
+        d.fixed = fixedList(d.fixed)
         local car = { x = here.x, y = here.y, z = here.z, w = here.w }
         car.model = ent ~= ped and GetEntityModel(ent) or SC.Cars.Model
-        table.insert(d.fixed[arg], car)
-        reply(('Carro fixo %d da defesa (lado %s) de %s gravado.'):format(#d.fixed[arg], arg, id))
+        table.insert(d.fixed, car)
+        reply(('Carro fixo %d de %s gravado: aparece em todas as rondas.'):format(#d.fixed, id))
     elseif action == 'limparfixos' then
-        if d.fixed then
-            if side then d.fixed[arg] = {} else d.fixed = nil end
-        end
+        d.fixed = nil
         Maps.ById[id].storm = Maps.ById[id].storm or {}
-        if not d.fixed then Maps.ById[id].storm.fixed = nil end
+        Maps.ById[id].storm.fixed = nil
         reply(('Carros fixos de %s apagados.'):format(id))
     elseif action == 'ver' then
         local function n(list) return list and #list or 0 end
-        return reply(('%s: centro %s, raio %s, spawns a=%s b=%s, carros a=%d b=%d, defesa %s, fixos a=%d b=%d'):format(id, d.center and 'sim' or 'não',
+        return reply(('%s: centro %s, raio %s, spawns a=%s b=%s, carros a=%d b=%d, defesa %s, fixos %d'):format(id, d.center and 'sim' or 'não',
             tostring(d.radius or '-'), d.spawns and d.spawns.a and 'sim' or 'não', d.spawns and d.spawns.b and 'sim' or 'não',
-            n(d.cars and d.cars.a), n(d.cars and d.cars.b), d.defense or 'cars', n(d.fixed and d.fixed.a), n(d.fixed and d.fixed.b))
+            n(d.cars and d.cars.a), n(d.cars and d.cars.b), d.defense or 'cars', #fixedList(d.fixed))
             .. (customData[id] and (customReady(id) and ' · no veto' or ' · falta gravar os spawns a e b para entrar no veto') or ''))
     else
         return reply('Uso: /pvpstorm centro|lado|carro|limpar|defesa|fixo|limparfixos|ver <mapa> [a|b|raio|carros|sem|fixos]')
@@ -1164,18 +1198,20 @@ local function startRound(game)
         removeRoundVehicles(game)
         game.stormZones = Storm.BuildZones(Storm.Center(game.map), game.stormRadius, SC.Phases, math.random, game.map.storm and game.map.storm.avoid)
         game.stormLiveAt, game.nextStormHit = nil, nil
-        -- Defesa do mapa (map.storm.defense): 'cars' = carros normais; 'none' = sem carros; 'fixed' = só os carros
-        -- fixos gravados para esse lado (trancados e indestrutíveis). Ataque (map.storm.attack): 'cars' ou 'none'.
+        -- Carros normais (Brioso/Kuruma): defesa (map.storm.defense) e ataque (map.storm.attack) 'cars' ou 'none'.
         local ms = game.map.storm or {}
         for _, side in ipairs(SIDES) do
             local key = Storm.SideKey(side, game.round)
-            if side == 'defenders' and ms.defense == 'fixed' then
-                spawnRoundFixedVehicles(game, ms.fixed and ms.fixed[key])
-            elseif not (side == 'defenders' and ms.defense == 'none') and not (side == 'attackers' and ms.attack == 'none') then
+            if not (side == 'defenders' and ms.defense == 'none') and not (side == 'attackers' and ms.attack == 'none') then
                 spawnRoundVehicles(game, game.stormSides[key].cars)
             end
         end
+    else
+        removeRoundVehicles(game)
     end
+    -- Carros fixos do mapa (trancados e indestrutíveis): aparecem SEMPRE, em todas as rondas, seja qual for o lado, a
+    -- equipa, o modo ou a defesa. Os da ronda anterior já foram apagados acima (removeRoundVehicles), por isso não duplicam.
+    spawnRoundFixedVehicles(game, fixedList((game.map.storm or {}).fixed))
 
     for _, side in ipairs(SIDES) do
         for index, src in ipairs(game.match.teams[side]) do

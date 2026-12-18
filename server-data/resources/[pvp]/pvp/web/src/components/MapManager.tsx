@@ -21,8 +21,9 @@ export interface ManagedMap {
   center?: Pos
   spawns: { a?: Pos; b?: Pos }
   cars: Record<Side, Pos[]>
-  fixed: Record<Side, Pos[]>
-  defense: 'cars' | 'none' | 'fixed'
+  /** Carros fixos do mapa: uma lista só; aparecem em todas as rondas, para toda a gente. */
+  fixed: Pos[]
+  defense: 'cars' | 'none'
   attack: 'cars' | 'none'
   avoid: Pos[]
   photo: boolean
@@ -284,19 +285,18 @@ function Teams({ map, act, busy, go }: { map: ManagedMap; act: Act; busy: boolea
   )
 }
 
-// Modelos comuns para os carros fixos da defesa (qualquer outro escreve-se no campo de texto).
+// Modelos comuns para os carros fixos (qualquer outro escreve-se no campo de texto).
 const FIXED_MODELS = ['brioso', 'kuruma', 'burrito', 'tiptruck2', 'sultan', 'speedo', 'mule', 'benson', 'rumpo', 'baller']
 
-/** Carro fixo da defesa: escolhe o modelo e o lado; o jogo cria um carro de teste e põe-te ao volante. Conduz até ao
- *  sítio, E grava (posição, direção e modelo), X cancela. Também troca o modelo de um fixo já gravado. */
+/** Carro fixo do mapa: escolhe o modelo; o jogo cria um carro de teste e põe-te ao volante. Conduz até ao sítio,
+ *  E grava (posição, direção e modelo), X cancela. Os fixos aparecem sempre, em todas as rondas, para toda a gente. */
 function FixedPlacer({ act, busy, model, setModel }: { act: Act; busy: boolean; model: string; setModel: (m: string) => void }) {
-  const [side, setSide] = useState<Side>('b')
   const valid = /^[a-z0-9_]{2,32}$/i.test(model.trim())
   return (
     <div className="mm-test mm-fixed">
       <div className="mm-test-head">
         <h4>{t('Colocar carro fixo')}</h4>
-        <span className="muted small">{t('Escolhe o modelo e o lado: ficas ao volante de um carro de teste. Conduz até ao sítio e carrega em E para gravar (X ou /pvpfixo cancelar para desistir).')}</span>
+        <span className="muted small">{t('Escolhe o modelo: ficas ao volante de um carro de teste. Conduz até ao sítio e carrega em E para gravar (X ou /pvpfixo cancelar para desistir).')}</span>
       </div>
       <div className="mm-choices">
         <div className="mm-choice">
@@ -308,39 +308,47 @@ function FixedPlacer({ act, busy, model, setModel }: { act: Act; busy: boolean; 
             onChange={e => setModel(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} />
           <datalist id="mm-fixed-models">{FIXED_MODELS.map(m => <option key={m} value={m} />)}</datalist>
         </div>
-        <div className="mm-choice">
-          <span>{t('Lado')}</span>
-          {(['a', 'b'] as const).map(s => (
-            <button key={s} className={`mm-seg ${side === s ? 'active' : ''}`} disabled={busy} onClick={() => setSide(s)}>{s.toUpperCase()}</button>
-          ))}
-        </div>
-        <button className="btn small" disabled={busy || !valid} onClick={() => act({ action: 'fixed_place', side, model: model.trim() })}>{t('Criar carro de teste')}</button>
+        <button className="btn small" disabled={busy || !valid} onClick={() => act({ action: 'fixed_place', model: model.trim() })}>{t('Criar carro de teste')}</button>
       </div>
     </div>
   )
 }
 
-function CarList({ map, kind, side, act, busy, go, model }: { map: ManagedMap; kind: 'cars' | 'fixed'; side: Side; act: Act; busy: boolean; go: (p?: Pos) => void; model?: string }) {
-  const list = map[kind][side]
+/** Carros fixos gravados (lista única): ir lá, mover (carro de teste no sítio dele), trocar o modelo, remover. */
+function FixedList({ map, act, busy, go, model }: { map: ManagedMap; act: Act; busy: boolean; go: (p?: Pos) => void; model: string }) {
+  const list = Array.isArray(map.fixed) ? map.fixed : []
+  return (
+    <div className="mm-cars">
+      <div className="mm-cars-head"><span>{t('Carros fixos')} · {list.length}</span></div>
+      {list.length === 0 && <span className="muted small">{t('Nenhum carro fixo.')}</span>}
+      {list.map((c, i) => (
+        <Row key={i} label={`${i + 1}${c.name ? ` · ${c.name}` : ''}`} value={fmt(c)}>
+          <button className="btn small ghost" disabled={busy} onClick={() => go(c)}>{t('Ir')}</button>
+          <button className="btn small ghost" disabled={busy} title={t('Cria um carro de teste neste sítio para o mudares de lugar')}
+            onClick={() => act({ action: 'fixed_place', index: i + 1, model: String(c.model ?? c.name ?? '') })}>{t('Mover')}</button>
+          {model && model !== c.name && (
+            <button className="btn small ghost" disabled={busy} onClick={() => act({ action: 'fixed_model', index: i + 1, model })}>{t('Passar a {0}', model)}</button>
+          )}
+          <button className="btn small ghost danger-text" disabled={busy} onClick={() => act({ action: 'fixed_remove', index: i + 1 })}>{t('Remover')}</button>
+        </Row>
+      ))}
+    </div>
+  )
+}
+
+function CarList({ map, side, act, busy, go }: { map: ManagedMap; side: Side; act: Act; busy: boolean; go: (p?: Pos) => void }) {
+  const kind = 'cars'
+  const list = Array.isArray(map.cars?.[side]) ? map.cars[side] : []
   return (
     <div className="mm-cars">
       <div className="mm-cars-head">
         <span>{t('Lado {0}', side.toUpperCase())} · {list.length}</span>
         <button className="btn small" disabled={busy} onClick={() => act({ action: 'car_add', kind, side })}>{t('Acrescentar aqui')}</button>
       </div>
-      {list.length === 0 && <span className="muted small">{kind === 'cars' ? t('Sem posições gravadas: são escolhidas sozinhas.') : t('Nenhum carro fixo.')}</span>}
+      {list.length === 0 && <span className="muted small">{t('Sem posições gravadas: são escolhidas sozinhas.')}</span>}
       {list.map((c, i) => (
         <Row key={i} label={`${i + 1}${c.name ? ` · ${c.name}` : ''}`} value={fmt(c)}>
           <button className="btn small ghost" disabled={busy} onClick={() => go(c)}>{t('Ir')}</button>
-          {kind === 'fixed' && (
-            <>
-              <button className="btn small ghost" disabled={busy} title={t('Cria um carro de teste neste sítio para o mudares de lugar')}
-                onClick={() => act({ action: 'fixed_place', side, index: i + 1, model: String(c.model ?? c.name ?? '') })}>{t('Mover')}</button>
-              {model && model !== c.name && (
-                <button className="btn small ghost" disabled={busy} onClick={() => act({ action: 'fixed_model', side, index: i + 1, model })}>{t('Passar a {0}', model)}</button>
-              )}
-            </>
-          )}
           <button className="btn small ghost danger-text" disabled={busy} onClick={() => act({ action: 'car_remove', kind, side, index: i + 1 })}>{t('Remover')}</button>
         </Row>
       ))}
@@ -398,15 +406,16 @@ function Cars({ map, act, busy, go, test, modes }: { map: ManagedMap; act: Act; 
       <h4>{t('Carros da ronda')}</h4>
       <div className="mm-choices">
         <div className="mm-choice"><span>{t('Ataque')}</span>{opt(map.attack, 'cars', 'Carros', 'attack')}{opt(map.attack, 'none', 'Sem', 'attack')}</div>
-        <div className="mm-choice"><span>{t('Defesa')}</span>{opt(map.defense, 'cars', 'Carros', 'defense')}{opt(map.defense, 'none', 'Sem', 'defense')}{opt(map.defense, 'fixed', 'Fixos', 'defense')}</div>
-        <button className="btn small ghost" disabled={busy || (map.attack === 'none' && map.defense === 'none')} onClick={() => act({ action: 'nocars' })}>{t('Sem carros nenhuns')}</button>
+        <div className="mm-choice"><span>{t('Defesa')}</span>{opt(map.defense, 'cars', 'Carros', 'defense')}{opt(map.defense, 'none', 'Sem', 'defense')}</div>
+        <button className="btn small ghost" disabled={busy || (map.attack === 'none' && map.defense === 'none')} onClick={() => act({ action: 'nocars' })}>{t('Sem carros normais')}</button>
       </div>
+      <p className="muted small">{t('Ataque e Defesa só mudam os carros normais (Brioso/Kuruma). Os carros fixos aparecem sempre.')}</p>
       <p className="muted small">{t('Para gravar um carro entra nele (ou fica a pé para um sultan) e clica em Acrescentar aqui.')}</p>
       <h4>{t('Posições dos carros normais')}</h4>
-      <div className="mm-two"><CarList map={map} kind="cars" side="a" act={act} busy={busy} go={go} /><CarList map={map} kind="cars" side="b" act={act} busy={busy} go={go} /></div>
-      <h4>{t('Carros fixos da defesa (trancados e em godmode)')}</h4>
+      <div className="mm-two"><CarList map={map} side="a" act={act} busy={busy} go={go} /><CarList map={map} side="b" act={act} busy={busy} go={go} /></div>
+      <h4>{t('Carros fixos (aparecem sempre, trancados e em godmode)')}</h4>
       <FixedPlacer act={act} busy={busy} model={model} setModel={setModel} />
-      <div className="mm-two"><CarList map={map} kind="fixed" side="a" act={act} busy={busy} go={go} model={model} /><CarList map={map} kind="fixed" side="b" act={act} busy={busy} go={go} model={model} /></div>
+      <FixedList map={map} act={act} busy={busy} go={go} model={model} />
     </>
   )
 }

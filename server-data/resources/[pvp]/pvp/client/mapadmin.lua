@@ -141,10 +141,10 @@ CreateThread(function()
                     DrawMarker(36, car.x, car.y, car.z + 1.0, 0, 0, 0, 0, 0, 0, 1.2, 1.2, 1.2, col[1], col[2], col[3], 200, false, true, 2, false, nil, nil, false)
                     label3d(car.x, car.y, car.z + 2.2, ('Carro %s%d'):format(side, i))
                 end
-                for i, car in ipairs(m.fixed and m.fixed[side] or {}) do
-                    DrawMarker(36, car.x, car.y, car.z + 1.0, 0, 0, 0, 0, 0, 0, 1.2, 1.2, 1.2, 255, 200, 60, 200, false, true, 2, false, nil, nil, false)
-                    label3d(car.x, car.y, car.z + 2.2, ('Fixo %s%d'):format(side, i))
-                end
+            end
+            for i, car in ipairs(m.fixed or {}) do
+                DrawMarker(36, car.x, car.y, car.z + 1.0, 0, 0, 0, 0, 0, 0, 1.2, 1.2, 1.2, 255, 200, 60, 200, false, true, 2, false, nil, nil, false)
+                label3d(car.x, car.y, car.z + 2.2, ('Fixo %d'):format(i))
             end
             for i, a in ipairs(m.avoid or {}) do
                 ring(a.x, a.y, z, a.r, 60, 140, 255)
@@ -155,11 +155,11 @@ CreateThread(function()
     end
 end)
 
--- Carro fixo da defesa (gestor de mapas → Carros): o admin escolhe o modelo e o lado; aqui cria-se um carro de TESTE
+-- Carro fixo do mapa (gestor de mapas → Carros): o admin escolhe o modelo; aqui cria-se um carro de TESTE
 -- local (só ele o vê, em qualquer bucket) e põe-no ao volante. Conduz até ao sítio certo e confirma com E (ou
 -- /pvpfixo confirmar): a posição, a direção e o modelo vão para o servidor (Admin.Is + validação em pvp:mapadmin,
 -- ação fixed_save) e ficam em data/stormmaps.json como os outros fixos. X ou /pvpfixo cancelar apaga sem gravar.
-local placing -- { id, side, index, model, hash, veh }
+local placing -- { id, index, model, hash, veh }
 
 local MODEL_PATTERN = '^[%w_]+$'
 
@@ -191,7 +191,7 @@ local function confirmPlace()
         return notify('error', 'O carro de teste desapareceu. Tenta outra vez.')
     end
     local c = GetEntityCoords(p.veh)
-    local res = request({ action = 'fixed_save', id = p.id, side = p.side, index = p.index, model = p.model,
+    local res = request({ action = 'fixed_save', id = p.id, index = p.index, model = p.model,
         x = c.x, y = c.y, z = c.z, w = GetEntityHeading(p.veh) })
     if not res.ok then return notify('error', res.error or 'Não foi possível gravar.') end
     notify('success', res.message or 'Carro fixo gravado.')
@@ -207,9 +207,8 @@ end
 function MapAdmin.StartFixedPlace(data, cb)
     if placing then return cb({ ok = false, error = 'Já estás a colocar um carro fixo (E grava, X cancela).' }) end
     if Game and Game.active then return cb({ ok = false, error = 'Não podes usar isto durante uma partida.' }) end
-    local side = (data.side == 'a' or data.side == 'b') and data.side or nil
     local hash = modelHash(data.model)
-    if not side or not hash then return cb({ ok = false, error = 'Modelo ou lado inválido.' }) end
+    if not hash then return cb({ ok = false, error = 'Modelo inválido.' }) end
     if not IsModelInCdimage(hash) or not IsModelAVehicle(hash) then
         return cb({ ok = false, error = ('O modelo %s não existe ou não é um veículo.'):format(tostring(data.model)) })
     end
@@ -230,7 +229,7 @@ function MapAdmin.StartFixedPlace(data, cb)
         local x, y, z, w
         local m = findMap(data.id)
         local index = math.tointeger(tonumber(data.index))
-        local cur = index and m and m.fixed and m.fixed[side] and m.fixed[side][index]
+        local cur = index and m and m.fixed and m.fixed[index]
         if cur then
             x, y, z, w = cur.x, cur.y, cur.z, cur.w or 0.0
         else
@@ -250,7 +249,7 @@ function MapAdmin.StartFixedPlace(data, cb)
         SetVehicleOnGroundProperly(veh)
         SetVehicleEngineOn(veh, true, true, false)
         SetPedIntoVehicle(ped, veh, -1)
-        placing = { id = data.id, side = side, index = cur and index or nil, model = data.model, hash = hash, veh = veh }
+        placing = { id = data.id, index = cur and index or nil, model = data.model, hash = hash, veh = veh }
         notify('info', 'Conduz o carro até ao sítio. E grava a posição, X cancela.')
     end)
 end
@@ -272,7 +271,7 @@ CreateThread(function()
             DisableControlAction(0, 38, true)
             DisableControlAction(0, 73, true)
             BeginTextCommandDisplayHelp('STRING')
-            AddTextComponentSubstringPlayerName(('Carro fixo %s (lado %s): ~INPUT_CONTEXT~ gravar aqui · ~INPUT_VEH_DUCK~ cancelar'):format(tostring(placing.model), placing.side))
+            AddTextComponentSubstringPlayerName(('Carro fixo %s: ~INPUT_CONTEXT~ gravar aqui · ~INPUT_VEH_DUCK~ cancelar'):format(tostring(placing.model)))
             EndTextCommandDisplayHelp(0, false, false, -1)
             if IsDisabledControlJustPressed(0, 86) or IsDisabledControlJustPressed(0, 38) then
                 confirmPlace()
