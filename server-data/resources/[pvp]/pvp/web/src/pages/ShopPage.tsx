@@ -585,18 +585,34 @@ function VipNote({ text }: { text: string }) {
 }
 
 const VIP_PERKS: Record<string, string[]> = {
-  clothes: ['Todas as roupas do servidor', 'Também as das caixas e do passe'],
-  weapons: ['Todas as skins de armas', 'Também as das caixas e do passe'],
-  all: ['Todas as roupas do servidor', 'Todas as skins de armas', 'O melhor valor'],
+  clothes: ['Todas as roupas do servidor', 'Também as das caixas e do passe', 'Veste tudo no Vestuário'],
+  weapons: ['Todas as skins de armas', 'Também as das caixas e do passe', 'Equipa tudo no Loadout'],
+  all: ['Todas as roupas do servidor', 'Todas as skins de armas', 'Caixas e passe incluídos', 'O melhor valor'],
 }
 
-/** Aba VIPs: três subscrições de 30 dias pagas em Coins. Preços, datas e compra são do servidor. */
+/** Emblema de cada VIP (desenho simples em SVG, na cor do nível). */
+const VIP_GLYPH: Record<string, React.ReactNode> = {
+  clothes: <path d="M8 3 4 5.5 2 10l3.5 1.6V21h13v-9.4L22 10l-2-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z" />,
+  weapons: <path d="M2 9h15l1-2h3v4h-2l-1 2h-4l-1.5 4.5c-.2.6-.8 1-1.4 1H8.5L10 13H6l-1 2H2z" />,
+  all: <path d="M3 8l4.5 3.5L12 4l4.5 7.5L21 8l-2 11H5zM5 20.5h14V22H5z" />,
+}
+
+const DAY = 86400
+
+/** Aba VIPs: três subscrições de 30 dias pagas em Coins. Preços, datas e compra são do servidor.
+ *  Cada nível tem a sua cor e emblema; o de melhor valor brilha (shimmer) e o que o jogador tem mostra os dias que faltam. */
 function VipShop({ coins, run, onCoins }: { coins: number; run: Props['run']; onCoins: (coins: number) => void }) {
   const [vip, setVip] = useState<VipData | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [burst, setBurst] = useState<{ tier: string; n: number } | null>(null)
   const load = () => run('vip:get').then(res => { if (res.ok) setVip((res as Result & { vip: VipData }).vip) })
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!burst) return
+    const id = setTimeout(() => setBurst(null), 1800)
+    return () => clearTimeout(id)
+  }, [burst])
 
   const buy = async (tier: string) => {
     setBusy(true)
@@ -604,46 +620,104 @@ function VipShop({ coins, run, onCoins }: { coins: number; run: Props['run']; on
     setBusy(false)
     setConfirming(null)
     if (res.ok && res.coins !== undefined) onCoins(res.coins)
+    if (res.ok) setBurst({ tier, n: Date.now() }) // pequena celebração no cartão comprado
     if (res.ok && res.vip) setVip(res.vip)
     else await load()
   }
 
   if (!vip) return <div className="center-page"><p className="muted">{t('A carregar a loja…')}</p></div>
+  const now = vip.now || Math.floor(Date.now() / 1000)
+  const daysLeft = (ends: number) => Math.max(0, Math.ceil((ends - now) / DAY))
+  const priceOf = (id: string) => vip.tiers.find(x => x.id === id)?.price ?? 0
+  // Poupança do VIP completo face a comprar os outros dois em separado.
+  const saveOf = (tier: VipData['tiers'][number]) => {
+    if (!(tier.clothes && tier.weapons)) return 0
+    const separate = priceOf('clothes') + priceOf('weapons')
+    return separate > tier.price ? separate - tier.price : 0
+  }
+  const mine = vip.tiers.filter(x => x.ends && x.ends > now)
+
   return (
     <section className="vip-page">
-      <header className="store-head">
-        <h3>{t('VIPs')}</h3>
-        <span className="muted small">{t('Subscrições de {0} dias pagas em Coins. Dão acesso enquanto estão ativas; comprar outra vez prolonga.', vip.days)}</span>
+      <header className="vip-hero">
+        <div className="vip-hero-text">
+          <span className="vip-hero-kicker">{t('Clutch VIP')}</span>
+          <h3 className="vip-hero-title">{t('Desbloqueia tudo.')}</h3>
+          <span className="vip-hero-sub">{t('Subscrições de {0} dias pagas em Coins. Dão acesso enquanto estão ativas; comprar outra vez prolonga.', vip.days)}</span>
+        </div>
+        <div className={`vip-hero-status ${mine.length ? 'on' : ''}`}>
+          {mine.length ? (
+            mine.map(x => (
+              <span key={x.id} className={`vip-hero-pill vip-${x.id}`}>
+                <b>{t(x.label)}</b> {t('{0} dias', daysLeft(x.ends!))}
+              </span>
+            ))
+          ) : (
+            <span className="vip-hero-pill off">{t('Ainda não tens VIP')}</span>
+          )}
+        </div>
       </header>
+
       <div className="vip-grid">
         {vip.tiers.map(tier => {
-          const active = !!tier.ends
+          const active = !!tier.ends && tier.ends > now
           const short = coins < tier.price
+          const save = saveOf(tier)
+          const left = active ? daysLeft(tier.ends!) : 0
+          const pct = active ? Math.min(100, (left / Math.max(1, vip.days)) * 100) : 0
           return (
             <div key={tier.id} className={`vip-card vip-${tier.id} ${tier.best ? 'best' : ''} ${active ? 'active' : ''}`}>
-              {tier.best && <span className="vip-ribbon">{t('Melhor valor')}</span>}
-              <span className="vip-kicker">VIP · {t('{0} dias', vip.days)}</span>
-              <h4 className="vip-name">{t(tier.label)}</h4>
+              <span className="vip-glow" aria-hidden />
+              {tier.best && <span className="vip-shine" aria-hidden />}
+              {tier.best && <span className="vip-ribbon">{t('Mais popular')}</span>}
+              {burst?.tier === tier.id && (
+                <span className="vip-burst" key={burst.n} aria-hidden>
+                  <i className="vip-burst-ring" />
+                  {Array.from({ length: 16 }, (_, i) => <i key={i} className="vip-burst-dot" style={{ transform: `rotate(${i * 22.5}deg)`, animationDelay: `${(i % 4) * 30}ms` }} />)}
+                </span>
+              )}
+
+              <div className="vip-top">
+                <span className="vip-emblem"><svg viewBox="0 0 24 24" aria-hidden>{VIP_GLYPH[tier.id] ?? <circle cx="12" cy="12" r="8" />}</svg></span>
+                <div className="vip-title">
+                  <span className="vip-kicker">VIP · {t('{0} dias', vip.days)}</span>
+                  <h4 className="vip-name">{t(tier.label)}</h4>
+                </div>
+              </div>
+
               <ul className="vip-perks">
-                {(VIP_PERKS[tier.id] ?? []).map(p => <li key={p}>{t(p)}</li>)}
+                {(VIP_PERKS[tier.id] ?? []).map(p => <li key={p}><i>✓</i>{t(p)}</li>)}
               </ul>
-              <div className="vip-status">
-                {active ? <span className="vip-on">● {t('Ativo até {0}', vipDate(tier.ends!))}</span> : <span className="muted small">{t('Não ativo')}</span>}
-              </div>
-              <div className="vip-buy">
-                <span className={`shop-price big ${short ? 'short' : ''}`}><CoinIcon /> {fmt(tier.price)}</span>
-                {confirming === tier.id ? (
-                  <div className="shop-confirm">
-                    <button className="btn small" disabled={busy} onClick={() => buy(tier.id)}>{t('Confirmar')}</button>
-                    <button className="btn ghost small" disabled={busy} onClick={() => setConfirming(null)}>{t('Cancelar')}</button>
+
+              {active ? (
+                <div className="vip-active">
+                  <div className="vip-active-row">
+                    <span className="vip-active-tag">● {t('Ativo')}</span>
+                    <span className="vip-active-days"><b>{left}</b> {t(left === 1 ? 'dia' : 'dias')}</span>
                   </div>
-                ) : (
-                  <button className="btn small" disabled={short} onClick={() => setConfirming(tier.id)}>
-                    {short ? t('Coins insuficientes') : active ? t('Prolongar {0} dias', vip.days) : t('Comprar')}
-                  </button>
-                )}
-              </div>
-              {confirming === tier.id && <p className="muted small vip-confirm-text">{t('Vais gastar {0} Coins em {1}.', fmt(tier.price), t(tier.label))}</p>}
+                  <span className="vip-active-bar"><i style={{ width: `${pct}%` }} /></span>
+                  <span className="vip-active-until">{t('Ativo até {0}', vipDate(tier.ends!))}</span>
+                </div>
+              ) : (
+                <div className="vip-price-row">
+                  <span className={`vip-price ${short ? 'short' : ''}`}><CoinIcon size={22} /> {fmt(tier.price)}</span>
+                  {save > 0 && <span className="vip-save">{t('Poupas {0}', fmt(save))}</span>}
+                </div>
+              )}
+
+              {confirming === tier.id ? (
+                <div className="vip-confirm">
+                  <span className="vip-confirm-text">{t('Vais gastar {0} Coins em {1}.', fmt(tier.price), t(tier.label))}</span>
+                  <div className="vip-confirm-btns">
+                    <button className="vip-cta" disabled={busy} onClick={() => buy(tier.id)}>{t('Confirmar')}</button>
+                    <button className="vip-cta ghost" disabled={busy} onClick={() => setConfirming(null)}>{t('Cancelar')}</button>
+                  </div>
+                </div>
+              ) : (
+                <button className="vip-cta" disabled={short} onClick={() => setConfirming(tier.id)}>
+                  {short ? t('Coins insuficientes') : active ? <>{t('Prolongar {0} dias', vip.days)} · <CoinIcon size={14} /> {fmt(tier.price)}</> : t('Ativar VIP')}
+                </button>
+              )}
             </div>
           )
         })}

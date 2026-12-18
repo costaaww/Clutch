@@ -647,6 +647,17 @@ const en: Record<string, string> = {
   'Cria um carro de teste neste sítio para o mudares de lugar': "Spawns a test car here so you can move it",
   'Mover': "Move",
   'Passar a {0}': "Change to {0}",
+  'Veste tudo no Vestuário': "Wear everything in the Wardrobe",
+  'Equipa tudo no Loadout': "Equip everything in the Loadout",
+  'Caixas e passe incluídos': "Crates and pass included",
+  'Clutch VIP': "Clutch VIP",
+  'Desbloqueia tudo.': "Unlock everything.",
+  'Ainda não tens VIP': "No VIP yet",
+  'Mais popular': "Most popular",
+  'dia': "day",
+  'dias': "days",
+  'Poupas {0}': "Save {0}",
+  'Ativar VIP': "Activate VIP",
 }
 
 const DICTS: Record<string, Record<string, string>> = { en }
