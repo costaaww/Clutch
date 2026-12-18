@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Avatar } from './Avatar'
 import { t } from '../i18n'
 import { formatClock, useNow } from '../hooks/useNow'
@@ -14,12 +15,33 @@ interface Props {
   run: (event: string, data?: object) => Promise<Result>
 }
 
+/** Som curto e discreto quando passa a ser a vez da minha equipa (WebAudio, sem ficheiros). */
+function turnPing() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    const ctx = new Ctx(), t0 = ctx.currentTime
+    for (const [freq, at] of [[660, 0], [990, 0.09]] as const) {
+      const o = ctx.createOscillator(), g = ctx.createGain()
+      o.type = 'sine'; o.frequency.value = freq
+      g.gain.setValueAtTime(0.0001, t0 + at)
+      g.gain.exponentialRampToValueAtTime(0.06, t0 + at + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.18)
+      o.connect(g).connect(ctx.destination)
+      o.start(t0 + at); o.stop(t0 + at + 0.2)
+    }
+    setTimeout(() => ctx.close(), 600)
+  } catch { /* sem áudio: fica só o visual */ }
+}
+
 /** Escolha de mapa: três mapas, cada equipa bane um, o restante é jogado. */
 export function VetoScreen({ match, modes, selfId, run }: Props) {
   const now = useNow()
   const left = match.deadline - now
   const myTurn = match.phase === 'veto' && match.turn === match.myTeam
   const modeLabel = modes.find(m => m.id === match.mode)?.label ?? match.mode
+  // Vez de banir: "mine" (a minha equipa) ou "theirs" (a adversária); vazio fora do veto.
+  const turnState = match.phase === 'veto' ? (myTurn ? 'mine' : 'theirs') : ''
+  useEffect(() => { if (myTurn) turnPing() }, [myTurn])
 
   let headline: string
   if (match.phase === 'draw') headline = t('Sorteio: {0} banem primeiro', SIDE_LABEL[match.firstBan])
@@ -49,11 +71,21 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
   )
 
   return (
-    <div className="veto">
+    <div className={`veto ${turnState ? 'turn-' + turnState : ''} my-${match.myTeam}`}>
       <header className="veto-head">
         <div className="eyebrow">{t('Partida encontrada · {0}', modeLabel)}</div>
-        <h2>{headline}</h2>
-        <div className={`veto-clock mono ${left < 5000 && match.phase === 'veto' ? 'urgent' : ''}`}>{formatClock(left)}</div>
+        {turnState ? (
+          <div key={turnState} className={`veto-banner ${turnState}`}>
+            <span className="veto-banner-text">{turnState === 'mine' ? t('A tua equipa está a banir') : t('A equipa adversária está a banir…')}</span>
+            <span className={`veto-banner-clock mono ${left < 5000 ? 'urgent' : ''}`}>{formatClock(left)}</span>
+            {turnState === 'mine' && <span className="veto-banner-hint">{t('Clica num mapa para o banir')}</span>}
+          </div>
+        ) : (
+          <>
+            <h2>{headline}</h2>
+            <div className="veto-clock mono">{formatClock(left)}</div>
+          </>
+        )}
         <div className={`veto-steps ${match.phase === 'draw' ? 'drawing' : ''}`}>
           {order.map((side, i) => (
             <div key={side} className={`veto-step ${side} ${stepState(i)}`}>

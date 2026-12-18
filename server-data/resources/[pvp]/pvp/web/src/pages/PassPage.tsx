@@ -82,56 +82,63 @@ export function PassPage({ run, sections, skin, onView }: Props) {
   const max = pass.level >= pass.levels.length
   const into = pass.xp - pass.level * pass.xpPerLevel
 
-  return (
-    <div className="pass">
-      <section className="panel pass-hero">
-        <div className="pass-hero-info">
-          <div className="eyebrow">{t('Passe de batalha')} · {t(pass.season.name)} · {t('Termina em {0}', timeLeft(pass.season.endsIn))}</div>
-          <h2>{t('Nível {0}', pass.level)} <span className="pass-slash">/</span> <span className="muted">{pass.levels.length}</span></h2>
-          <div className="progress pass-progress"><div style={{ width: max ? '100%' : `${(into / pass.xpPerLevel) * 100}%` }} /></div>
-          <div className="muted small">{max ? t('Nível máximo') : t('{0} / {1} XP para o nível {2}', into, pass.xpPerLevel, pass.level + 1)} · {t('Ganha XP a jogar partidas e a completar desafios.')}</div>
-        </div>
-        <div className="pass-premium">
-          {pass.premium ? (
-            <span className="tag accent">{t('Premium ativo')}</span>
-          ) : confirm ? (
-            <div className="pass-confirm">
-              <button className="btn" disabled={busy} onClick={() => act('pass:buy')}>{t('Confirmar')} · <CoinIcon size={14} /> {formatNumber(pass.premiumPrice)}</button>
-              <button className="btn ghost" onClick={() => setConfirm(false)}>{t('Cancelar')}</button>
-            </div>
-          ) : (
-            <>
-            {pass.perks && <div className="muted small pass-perks">{t('Premium: recompensas premium, +{0} desafios diários, +{1} semanais e +{2}% XP nas armas.', pass.perks.daily, pass.perks.weekly, pass.perks.weaponXp)}</div>}
-            <button className="btn" onClick={() => setConfirm(true)}>{t('Desbloquear premium')} · <CoinIcon size={14} /> {formatNumber(pass.premiumPrice)}</button>
-            </>
-          )}
-        </div>
-      </section>
+  const buy = confirm ? (
+    <div className="pass-confirm">
+      <button className="btn pass-cta" disabled={busy} onClick={() => act('pass:buy')}>{t('Confirmar')} · <CoinIcon size={16} /> {formatNumber(pass.premiumPrice)}</button>
+      <button className="btn ghost" onClick={() => setConfirm(false)}>{t('Cancelar')}</button>
+    </div>
+  ) : (
+    <button className="btn pass-cta" onClick={() => setConfirm(true)}>{t('Desbloquear premium')} · <CoinIcon size={16} /> {formatNumber(pass.premiumPrice)}</button>
+  )
 
-      <section className="panel pass-track">
-        <div className="pass-rows-label">
-          <span>{t('Grátis')}</span>
-          <span className="accent-text">{t('Premium')}</span>
-        </div>
-        <div className="pass-levels">
-          {pass.levels.map(l => {
-            const reached = pass.level >= l.level
-            return (
-              <div key={l.level} className={`pass-level ${reached ? 'reached' : ''} ${l.level === pass.level + 1 ? 'next' : ''}`}>
-                <div className="pass-level-num mono">{l.level}</div>
-                <Reward reward={l.free} claimed={l.freeClaimed} locked={!reached} busy={busy} onView={() => setView({ reward: l.free, level: l.level, premium: false })}
-                  onClaim={() => act('pass:claim', { level: l.level, track: 'free' })} />
-                <Reward reward={l.premium} claimed={l.premiumClaimed} locked={!reached || !pass.premium} premium busy={busy} onView={() => setView({ reward: l.premium, level: l.level, premium: true })}
-                  onClaim={() => act('pass:claim', { level: l.level, track: 'premium' })} />
-              </div>
-            )
-          })}
-        </div>
-      </section>
+  return (
+    <div className="pass pass-v2">
+      {!pass.premium && (
+        <section className="pass-getnow">
+          <div className="pass-getnow-text">
+            <div className="eyebrow">{t(pass.season.name)} · {t('Termina em {0}', timeLeft(pass.season.endsIn))}</div>
+            <h1><span>CLUTCH PASS</span> <em>GET NOW!</em></h1>
+            {pass.perks && <p>{t('Premium: recompensas premium, +{0} desafios diários, +{1} semanais e +{2}% XP nas armas.', pass.perks.daily, pass.perks.weekly, pass.perks.weaponXp)}</p>}
+          </div>
+          <div className="pass-getnow-buy">{buy}</div>
+        </section>
+      )}
 
       <section className="panel challenges">
         <Challenges title={t('Desafios diários')} endsIn={pass.dailyEndsIn} list={pass.challenges.daily} run={run} onClaimed={load} />
         <Challenges title={t('Desafios semanais')} endsIn={pass.weeklyEndsIn} list={pass.challenges.weekly} run={run} onClaimed={load} />
+      </section>
+
+      <section className="panel pass-main">
+        <div className="pass-main-head">
+          <div className="pass-hero-info">
+            <div className="eyebrow">{t('Passe de batalha')} · {t(pass.season.name)}{pass.premium ? '' : ' · ' + t('Termina em {0}', timeLeft(pass.season.endsIn))}</div>
+            <h2>{t('Nível {0}', pass.level)} <span className="pass-slash">/</span> <span className="muted">{pass.levels.length}</span></h2>
+            <div className="progress pass-progress"><div style={{ width: max ? '100%' : `${(into / pass.xpPerLevel) * 100}%` }} /></div>
+            <div className="muted small">{max ? t('Nível máximo') : t('{0} / {1} XP para o nível {2}', into, pass.xpPerLevel, pass.level + 1)} · {t('Ganha XP a jogar partidas e a completar desafios.')}</div>
+          </div>
+          {pass.premium && <span className="tag accent">{t('Premium ativo')}</span>}
+        </div>
+        <div className="pass-track">
+          <div className="pass-rows-label">
+            <span>{t('Grátis')}</span>
+            <span className="accent-text">{t('Premium')}</span>
+          </div>
+          <div className="pass-levels">
+            {pass.levels.map(l => {
+              const reached = pass.level >= l.level
+              return (
+                <div key={l.level} className={`pass-level ${reached ? 'reached' : ''} ${l.level === pass.level + 1 ? 'next' : ''}`}>
+                  <div className="pass-level-num mono">{l.level}</div>
+                  <Reward reward={l.free} claimed={l.freeClaimed} locked={!reached} busy={busy} onView={() => setView({ reward: l.free, level: l.level, premium: false })}
+                    onClaim={() => act('pass:claim', { level: l.level, track: 'free' })} />
+                  <Reward reward={l.premium} claimed={l.premiumClaimed} locked={!reached || !pass.premium} premium busy={busy} onView={() => setView({ reward: l.premium, level: l.level, premium: true })}
+                    onClaim={() => act('pass:claim', { level: l.level, track: 'premium' })} />
+                </div>
+              )
+            })}
+          </div>
+        </div>
       </section>
     </div>
   )

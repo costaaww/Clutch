@@ -663,6 +663,9 @@ const en: Record<string, string> = {
   'Sem carros normais': "No regular cars",
   'Ataque e Defesa só mudam os carros normais (Brioso/Kuruma). Os carros fixos aparecem sempre.': "Attack and Defense only change the regular cars (Brioso/Kuruma). Fixed cars always spawn.",
   'Carros fixos (aparecem sempre, trancados e em godmode)': "Fixed cars (always spawn, locked and in godmode)",
+  'A tua equipa está a banir': "Your team is banning",
+  'A equipa adversária está a banir…': "The enemy team is banning…",
+  'Clica num mapa para o banir': "Click a map to ban it",
 }
 
 const DICTS: Record<string, Record<string, string>> = { en }
