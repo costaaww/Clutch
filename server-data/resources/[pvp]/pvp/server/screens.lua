@@ -179,7 +179,7 @@ local function command(src)
     local code = Screens.NewCode(name)
     local text = ('Painel dos ecrãs: abre %s e escreve o código %s (válido 2 minutos).'):format(Screens.SiteUrl(), code)
     if src == 0 then return print('[pvp] ' .. text) end
-    PVP.Notify(src, 'info', ('Código do painel: %s (2 min)'):format(code))
+    PVP.Notify(src, 'info', text)
     TriggerClientEvent('chat:addMessage', src, { args = { 'Painel', text } })
 end
 RegisterCommand('painel', command, false)
