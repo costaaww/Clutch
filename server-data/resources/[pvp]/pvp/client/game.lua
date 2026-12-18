@@ -405,15 +405,6 @@ local function updateMateBlips(want)
     end
 end
 
---- Mira neutra (o retículo do GTA está escondido): ponto branco de 4 px com contorno escuro, ao centro do ecrã.
-local function drawCrosshair()
-    local w, h = GetActiveScreenResolution()
-    if not w or w == 0 then w, h = 1920, 1080 end
-    local px, py = 1.0 / w, 1.0 / h
-    DrawRect(0.5, 0.5, 6 * px, 6 * py, 0, 0, 0, 140)
-    DrawRect(0.5, 0.5, 4 * px, 4 * py, 255, 255, 255, 235)
-end
-
 local function updateOutlines()
     local oc = cfg.TeammateOutline
     local want, s = {}, Game.state
@@ -915,10 +906,6 @@ local function gameLoop()
         HideHudComponentThisFrame(8)
         HideHudComponentThisFrame(9)
         DisplayAmmoThisFrame(false)
-        -- Mira: o retículo do GTA fica vermelho em cima de um adversário (dá informação e distrai). Esconde-se e
-        -- desenha-se um ponto branco sempre igual. Só visual: não mexe em equipas, relações nem dano.
-        HideHudComponentThisFrame(14)
-        if IsPlayerFreeAiming(PlayerId()) then drawCrosshair() end
 
         if GetGameTimer() >= nextStorm then
             nextStorm = GetGameTimer() + 250

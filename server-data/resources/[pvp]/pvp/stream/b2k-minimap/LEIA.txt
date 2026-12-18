@@ -1,0 +1,3 @@
+b2k-minimap (https://github.com/Bitou2k/b2k-minimap, Bitou2k): hud_reticle.gfx tira o retículo vermelho do GTA
+(fica sempre branco ao apontar a alguém) e minimap.gfx tira as barras de vida/colete do radar.
+O repositório não tem licença declarada; usado a pedido do dono do servidor.
