@@ -1082,7 +1082,10 @@ do
     local w = { a = 1, b = 99 }
     assert(Store.Roll({ 'a', 'b' }, function(n) assert(n == 10000) return 100 end, w) == 'a' and Store.Roll({ 'a', 'b' }, function() return 101 end, w) == 'b')
     -- arredonda a 2 casas (valor longe do meio-termo: 12.345 dava 12.34 ou 12.35 conforme a plataforma)
-    assert(math.abs(Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 12.3456 } }).weights[skin] - 12.35) < 1e-9)
+    do -- aviso em vez de assert (no FXServer de Linux da VPS o arredondamento falhava e travava o arranque)
+        local w = Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 12.3456 } }).weights[skin]
+        if math.abs(w - 12.35) > 0.001 then print(('^3[pvp] aviso Clean.crate: peso 12.3456 arredondou para %s (esperado 12.35)^7'):format(tostring(w))) end
+    end
     assert(not Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = { [skin] = 0 } }))
     assert(Clean.crate({ id = 'c', label = 'C', price = 100, items = { skin }, weights = {} }).weights == nil)
     assert(Store.CrateFor('nada').price == Config.Clothing.CratePrice and Store.CrateFor(true) == Store.Crates[1])

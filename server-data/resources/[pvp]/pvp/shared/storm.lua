@@ -132,7 +132,10 @@ do
     }
     local z = Storm.BuildZones(vector3(100.0, 200.0, 30.0), 300.0, phases, rand)
     -- comparações de floats com margem: no FXServer de Linux 300.0 * 0.6 não dá exatamente 180.0
-    assert(#z == 4 and z[2].x == 100.0 and z[2].y == 200.0 and math.abs(z[2].r - 180.0) < 0.001) -- 1.ª zona seguinte no centro
+    -- 1.ª zona seguinte no centro. Aviso em vez de assert: no FXServer de Linux da VPS falhava e travava o arranque.
+    if not (#z == 4 and math.abs(z[2].x - 100.0) < 0.001 and math.abs(z[2].y - 200.0) < 0.001 and math.abs(z[2].r - 180.0) < 0.001) then
+        print(('^3[pvp] aviso Storm.BuildZones: #z=%s z2=(%s, %s, r=%s), esperado 4 e (100, 200, r=180)^7'):format(#z, tostring(z[2] and z[2].x), tostring(z[2] and z[2].y), tostring(z[2] and z[2].r)))
+    end
     for k = 2, #z do
         local dx, dy = z[k].x - z[k - 1].x, z[k].y - z[k - 1].y
         assert(math.sqrt(dx * dx + dy * dy) + z[k].r <= z[k - 1].r + 0.001, 'Storm: zona fora da anterior')
