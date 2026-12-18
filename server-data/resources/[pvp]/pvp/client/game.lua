@@ -1459,3 +1459,12 @@ RegisterCommand('pvpparede', function(_, args)
     end
     printWall()
 end, false)
+
+-- Sem cover do GTA: o Q (INPUT_COVER, 44) deixa de encostar às paredes, no lobby e nas partidas.
+-- Quem lê o Q (admin, roupa, teclas das Definições) usa IsDisabledControl*, por isso continua a funcionar.
+CreateThread(function()
+    while true do
+        DisableControlAction(0, 44, true)
+        Wait(0)
+    end
+end)
