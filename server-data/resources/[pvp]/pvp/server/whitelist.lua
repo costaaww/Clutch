@@ -5,7 +5,7 @@
 Whitelist = {
     OwnerRole = '1582440647976288366',
     MemberRole = '1582441196695846922',
-    OpenAt = 1797616800, -- 18/12/2026 18:00 (hora de Portugal = UTC)
+    OpenAt = 1797618600, -- 18/12/2026 18:30 (hora de Portugal = UTC)
     OwnerIds = 100,
     Owners = {}, -- identifier (license sem prefixo) => true, preenchido à entrada
 }
@@ -48,7 +48,7 @@ function Whitelist.Check(src, identifier)
     if identifier then Whitelist.Owners[identifier] = owner or nil end
     if owner then return nil end
     if os.time() < Whitelist.OpenAt then
-        return 'O Clutch PvP abre hoje às 18:00. Até lá só a equipa pode entrar.'
+        return 'O Clutch PvP abre hoje às 18:30. Até lá só a equipa pode entrar.'
     end
     if hasRole(roles, Whitelist.MemberRole) then return nil end
     return 'Tens de te verificar no nosso Discord para entrar no Clutch PvP.'
