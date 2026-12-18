@@ -305,7 +305,7 @@ Config.Clothing = {
         ['cloth:m:torso_1:264'] = 'Rare', ['cloth:m:torso_1:27'] = 'Rare', ['cloth:m:chain_1:88'] = 'Rare', ['cloth:f:torso_1:24'] = 'Rare', ['cloth:f:pants_1:53'] = 'Rare',
         -- Candy Rush
         ['cloth:m:mask_1:36'] = 'Epic', ['cloth:f:mask_1:36'] = 'Epic', ['cloth:m:torso_1:9'] = 'Epic',
-        ['cloth:m:shoes_1:7'] = 'Rare', ['cloth:m:pants_1:1'] = 'Rare', ['cloth:f:pants_1:3'] = 'Rare',
+        ['cloth:m:shoes_1:7'] = 'Rare',
         -- Passe de batalha (roupa dos níveis; Config.BattlePass)
         ['cloth:m:chain_1:129'] = 'Rare', ['cloth:f:chain_1:99'] = 'Rare',
         ['cloth:m:torso_1:361'] = 'Epic', ['cloth:f:torso_1:380'] = 'Epic',
@@ -418,8 +418,8 @@ Config.Clothing = {
     -- Roupa inicial de cada sexo: quem entra pela primeira vez (ou troca de sexo no Vestuário) fica com ela, e é grátis.
     -- A feminina é a equivalente da masculina (comparada pelas fotos): casaco raglan, sapatilhas baixas, sem t-shirt.
     Default = {
-        m = { torso_1 = 38, tshirt_1 = 15, shoes_1 = 1 },
-        f = { torso_1 = 75, tshirt_1 = 15, shoes_1 = 3 },
+        m = { torso_1 = 38, tshirt_1 = 15, pants_1 = 1, shoes_1 = 1 }, -- Sweat Raglan, Calças Justas, Ténis Clássicos
+        f = { torso_1 = 75, tshirt_1 = 15, pants_1 = 3, shoes_1 = 3 },  -- as equivalentes de mulher
     },
     -- Peças grátis além da por defeito (nos dois sexos). Casaco 15 = sem casaco.
     Free = { torso_1 = { 15 } },

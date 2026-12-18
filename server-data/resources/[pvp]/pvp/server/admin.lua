@@ -478,10 +478,11 @@ Store = { Crates = {
         'cloth:f:torso_1:316', 'cloth:f:torso_1:24', 'cloth:f:torso_1:156', 'cloth:f:pants_1:53', 'cloth:f:shoes_1:77', 'cloth:f:chain_1:34' } },
     { id = 'candyrush', label = 'Caixa Candy Rush', price = Config.Clothing.CratePrice,
       items = { 'skin:pistol50:sugar', 'skin:microsmg:sugar', 'skin:bullpuprifle:sugar', 'skin:specialcarbine:sugar', -- coleção Sugar Rush
-        -- roupa escolhida pelo Antonio. Comum: Sandálias, Luvas 1, Cachecol de Malha · Rara: Ténis de Cano Alto, Calças Justas
+        -- roupa escolhida pelo Antonio. Comum: Sandálias, Luvas 1, Cachecol de Malha · Rara: Ténis de Cano Alto
+        -- (as Calças Justas saíram: passaram a roupa inicial de toda a gente, Config.Clothing.Default)
         -- · Épica: Respirador, T-shirt às Riscas (raridades em Config.Clothing.Rarity). Cachecol, ténis e t-shirt só existem de homem.
-        'cloth:m:shoes_1:6', 'cloth:m:gloves:1', 'cloth:m:chain_1:30', 'cloth:m:shoes_1:7', 'cloth:m:pants_1:1', 'cloth:m:mask_1:36', 'cloth:m:torso_1:9',
-        'cloth:f:shoes_1:14', 'cloth:f:gloves:1', 'cloth:f:pants_1:3', 'cloth:f:mask_1:36' } },
+        'cloth:m:shoes_1:6', 'cloth:m:gloves:1', 'cloth:m:chain_1:30', 'cloth:m:shoes_1:7', 'cloth:m:mask_1:36', 'cloth:m:torso_1:9',
+        'cloth:f:shoes_1:14', 'cloth:f:gloves:1', 'cloth:f:mask_1:36' } },
 } }
 
 local T = Config.Text
