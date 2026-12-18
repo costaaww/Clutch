@@ -130,7 +130,8 @@ lib.callback.register('pvp:clothing:get', function(src)
         local ids, missing, price = Clothing.PackFor(pack, sex, p.inventory)
         if #ids > 0 and Shop.Started(pack.start, now) then packs[#packs + 1] = { id = pack.id, label = pack.label, fullPrice = pack.price, price = price, items = ids, owned = #missing == 0 } end
     end
-    return { ok = true, sex = sex, packs = packs, owned = owned, vip = Vip.Until(p.vip, 'clothes', now), -- VIP: pode vestir todas as permitidas daily = Clothing.DailyFor(p.identifier, sex, p.inventory, now), dailyEndsIn = Shop.DayStart(now) + 86400 - now, slots = slots, rarities = Config.Clothing.Rarities, rarity = Config.Clothing.Rarity, defaults = Config.Clothing.Default,
+    return { ok = true, sex = sex, packs = packs, owned = owned, vip = Vip.Until(p.vip, 'clothes', now), -- VIP: pode vestir todas as permitidas
+        daily = Clothing.DailyFor(p.identifier, sex, p.inventory, now), dailyEndsIn = Shop.DayStart(now) + 86400 - now, slots = slots, rarities = Config.Clothing.Rarities, rarity = Config.Clothing.Rarity, defaults = Config.Clothing.Default,
         list = Config.Clothing.List, names = Clothing.RawNames or {}, customNames = Config.Clothing.Names }
 end)
 

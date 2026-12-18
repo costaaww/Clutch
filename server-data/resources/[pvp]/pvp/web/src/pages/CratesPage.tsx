@@ -2,6 +2,7 @@ import { formatNumber, t } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { CoinIcon } from '../components/Icons'
 import type { ClothingData, ClothingRarity, Result, ShopItem, Skin, WardrobeSection } from '../types'
+import { normalizeClothing } from '../types'
 import type { WardrobeView } from './WardrobePage'
 import { useBack } from '../back'
 import { ClothesStage, CrateArt, fanfare, REEL_LEN, REEL_TILE, REEL_TIME, REEL_WIN, tick, type Crate } from './ShopPage'
@@ -39,7 +40,7 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
   const load = () => run('inventory:get').then(res => { if (res.ok) setInv(res as CratesData) })
   useEffect(() => {
     load()
-    run('clothing:get').then(res => { if (res.ok) setData(res as ClothingData) })
+    run('clothing:get').then(res => { if (res.ok) setData(normalizeClothing(res)) })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const boxes = inv?.boxes ?? []

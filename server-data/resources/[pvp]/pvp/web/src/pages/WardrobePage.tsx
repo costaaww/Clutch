@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fetchNui, useNuiEvent } from '../hooks/useNui'
 import { CoinIcon, LockIcon } from '../components/Icons'
 import type { ClothingData, EditCamera, Result, Skin, SkinPreview, WardrobeField, WardrobeSection } from '../types'
+import { normalizeClothing } from '../types'
 
 type Run = (event: string, data?: object) => Promise<Result>
 
@@ -48,7 +49,7 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
   const [search, setSearch] = useState('')
 
   useEffect(() => {
-    run('clothing:get').then(res => { if (res.ok) setClothing(res as ClothingData) })
+    run('clothing:get').then(res => { if (res.ok) setClothing(normalizeClothing(res)) })
   }, [run])
   // Peça ganha numa caixa enquanto o Vestuário está aberto.
   useNuiEvent<string>('clothing:owned', id => setClothing(c => (c ? { ...c, owned: [...c.owned, id] } : c)))

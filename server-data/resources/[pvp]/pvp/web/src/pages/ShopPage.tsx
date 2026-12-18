@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { CoinIcon } from '../components/Icons'
 import { WeaponStage } from '../components/WeaponStage'
 import type { ClothingData, Result, ShopData, ShopItem, Skin, VipData, WardrobeSection } from '../types'
+import { normalizeClothing } from '../types'
 import type { WardrobeView } from './WardrobePage'
 import { fetchNui } from '../hooks/useNui'
 import { useBack } from '../back'
@@ -253,7 +254,7 @@ function ClothesShop({ coins, run, onCoins, sections, skin, onView }: Props) {
   const [confirming, setConfirming] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const load = () => run('clothing:get').then(res => { if (res.ok) setData({ ...(res as ClothingData), packs: Array.isArray((res as ClothingData).packs) ? (res as ClothingData).packs : [] }) })
+  const load = () => run('clothing:get').then(res => { if (res.ok) setData(normalizeClothing(res)) })
   useEffect(() => { load() }, [run]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return <div className="center-page"><p className="muted">{t('A carregar a loja…')}</p></div>
 

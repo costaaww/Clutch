@@ -572,3 +572,18 @@ export interface FriendsData extends Result {
   blocked: { pid: number; name: string; avatar?: string }[]
   max: number
 }
+
+/** Dados do Vestuário vindos do Lua: listas vazias chegam como {} (ou em falta) e passam a []. */
+export function normalizeClothing(res: Result): ClothingData {
+  const d = res as ClothingData
+  const arr = <T,>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : [])
+  return {
+    ...d,
+    owned: arr(d.owned),
+    daily: arr(d.daily),
+    packs: arr(d.packs),
+    slots: arr(d.slots),
+    rarities: arr(d.rarities),
+    rarity: d.rarity && typeof d.rarity === 'object' ? d.rarity : {},
+  }
+}

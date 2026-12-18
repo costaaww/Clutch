@@ -1,6 +1,7 @@
 import { t } from '../i18n'
 import { useEffect, useState } from 'react'
 import type { ClothingData, ClothingRarity, Result, Settings, ShopItem, Skin, VipData, WardrobeSection } from '../types'
+import { normalizeClothing } from '../types'
 import { fetchNui } from '../hooks/useNui'
 import type { WardrobeView } from './WardrobePage'
 import { ClothesStage, vipDate, type Crate } from './ShopPage'
@@ -34,7 +35,7 @@ export function InventoryPage({ coins, run, onCoins, onSettings, sections, skin,
 
   const load = () => run('inventory:get').then(res => { if (res.ok) setInv(res as InventoryData) })
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (tab === 'clothes') run('clothing:get').then(res => { if (res.ok) setClothing(res as ClothingData) }) }, [tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tab === 'clothes') run('clothing:get').then(res => { if (res.ok) setClothing(normalizeClothing(res)) }) }, [tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const boxes = inv?.boxes ?? []
   // Quantas vezes tem cada item (só os repetidos vêm do servidor).
