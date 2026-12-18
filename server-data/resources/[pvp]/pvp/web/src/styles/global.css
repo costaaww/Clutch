@@ -1520,6 +1520,15 @@ body.weapon-view .watermark { display: none; }
 .coin-pack-amount { font-size: 26px; font-weight: 900; }
 .coin-pack .btn { width: 100%; }
 .coin-pack-tag { position: absolute; top: -10px; }
+.coin-redeem { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255,255,255,.02); }
+.coin-redeem-head { display: flex; flex-direction: column; gap: 4px; }
+.coin-redeem-row { display: flex; }
+.coin-redeem-row .btn { flex: 0 0 auto; margin-left: 10px; min-width: 130px; }
+.coin-redeem-input { flex: 1 1 auto; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0,0,0,.35); color: inherit; font-family: monospace; font-size: 14px; }
+.coin-redeem-input:focus { outline: none; border-color: var(--accent); }
+.coin-redeem-msg { font-size: 13px; }
+.coin-redeem-msg.ok { color: #58d878; }
+.coin-redeem-msg.error { color: #ff6b6b; }
 /* Loja → Roupas: mesmo desenho da loja de armas (pacote em destaque + cartões das ofertas diárias) */
 .cloth-hero .store-hero-items { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .cloth-store-tile { cursor: pointer; font: inherit; color: var(--text); min-height: 230px;

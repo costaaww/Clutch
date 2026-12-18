@@ -27,6 +27,11 @@ const en: Record<string, string> = {
   'Jogar': 'Play',
   'Esta página teve um erro. Muda de aba e volta a abrir.': 'This page hit an error. Switch tabs and open it again.',
   'Tentar de novo': 'Try again',
+  'Resgatar código Tebex': 'Redeem Tebex code',
+  'As Coins não chegaram ou estão a demorar? Cola aqui o ID da transação (começa por tbx-), que está no email ou no recibo da Tebex.': 'Coins not delivered or taking a while? Paste the transaction ID (starts with tbx-) from your Tebex email or receipt.',
+  'A verificar…': 'Checking…',
+  'Resgatar código': 'Redeem code',
+  'O código tem de começar por tbx-': 'The code must start with tbx-',
   'Loadout': 'Loadout',
 
   // Loadout

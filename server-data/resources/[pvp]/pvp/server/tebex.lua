@@ -9,6 +9,7 @@
 -- Pacotes na Tebex: comando "clutch_coins {id} <coins> {transaction}" ao comprar e
 -- "clutch_coins_revoke {id} <coins> {transaction}" em refund/chargeback, sem exigir o jogador online.
 Tebex = {}
+local T = Config.Text
 
 local MAX_COINS = 1000000
 
@@ -67,7 +68,7 @@ local function creditPending(tx, identifier, coins)
         return false
     end
     log('^2%s: %d Coins creditadas a %s (saldo %d)^7', tx, coins, identifier, balance)
-    return true
+    return true, balance
 end
 
 local function credit(fivem, coins, tx)
@@ -88,7 +89,7 @@ local function revoke(fivem, coins, tx, status)
     local row = MySQL.single.await('SELECT identifier, coins, status FROM pvp_tebex_transactions WHERE transaction_id = ?', { tx })
     if not row then -- nunca chegou o crédito: fica marcada para que um crédito atrasado não entre
         MySQL.insert.await([[INSERT IGNORE INTO pvp_tebex_transactions (transaction_id, identifier, fivem_id, coins, status)
-            VALUES (?, ?, ?, ?, ?)]], { tx, accountFor(fivem), fivem, coins, status })
+            VALUES (?, NULLIF(?, ''), ?, ?, ?)]], { tx, accountFor(fivem) or '', fivem, coins, status })
         return log('^3%s: não havia compra registada; marcada como %s (nada tirado)^7', tx, status)
     end
     if row.status == 'pending' then
@@ -144,3 +145,112 @@ function Tebex.OnPlayerLoaded(src)
         creditPending(row.transaction_id, p.identifier, row.coins)
     end
 end
+
+-- ---------------------------------------------------------------------------- resgate pelo jogador
+-- Janela "Comprar Coins" → "Resgatar código Tebex": o jogador cola o ID da transação (tbx-…) se as Coins não
+-- chegaram sozinhas. Decisão: QUALQUER conta pode resgatar o código (funciona como voucher, dá para oferecer);
+-- fica registado quem resgatou (identifier na transação e no pvp_coin_log, reference = transactionId).
+-- Sem dupla entrega: a mesma linha de pvp_tebex_transactions serve o comando automático e o resgate, e só
+-- quem muda pending → completed (UPDATE atómico em creditPending) credita.
+-- O sv_tebexSecret só é lido aqui no servidor (GetConvar); nunca vai para o client nem para os logs.
+
+--- Coins por pacote Tebex (Config.CoinPackages[].tebexId → coins + bonus).
+local coinsByPackage = {}
+for _, pack in ipairs(Config.CoinPackages or {}) do
+    if pack.tebexId then coinsByPackage[tostring(pack.tebexId)] = pack.coins + (pack.bonus or 0) end
+end
+
+local redeemLog = {} -- [src] = { tempos dos últimos pedidos } (máx. 10 em 10 minutos)
+AddEventHandler('playerDropped', function() redeemLog[source] = nil end)
+
+local function redeemAllowed(src)
+    if not Utils.Throttle(src, 'tebex:redeem', 5000) then return false end
+    local now, list = os.time(), {}
+    for _, t in ipairs(redeemLog[src] or {}) do if now - t < 600 then list[#list + 1] = t end end
+    if #list >= 10 then redeemLog[src] = list return false end
+    list[#list + 1] = now
+    redeemLog[src] = list
+    return true
+end
+
+--- GET à Plugin API da Tebex. Devolve (status HTTP, tabela ou nil).
+local function fetchPayment(tx, secret)
+    local p = promise.new()
+    PerformHttpRequest(('https://plugin.tebex.io/payments/%s'):format(tx), function(status, body)
+        p:resolve({ status = status, body = body })
+    end, 'GET', '', { ['X-Tebex-Secret'] = secret, ['Accept'] = 'application/json' })
+    local res = Citizen.Await(p)
+    local ok, data = pcall(json.decode, res.body or '')
+    return res.status, ok and type(data) == 'table' and data or nil
+end
+
+--- Coins de uma compra (soma dos pacotes de Coins × quantity; os outros pacotes são ignorados).
+function Tebex.CoinsOf(payment)
+    local total = 0
+    for _, pkg in ipairs(type(payment.packages) == 'table' and payment.packages or {}) do
+        local coins = coinsByPackage[tostring(pkg.id)]
+        if coins then total = total + coins * math.max(1, math.tointeger(tonumber(pkg.quantity)) or 1) end
+    end
+    return total
+end
+
+--- Estado da compra na Tebex → 'complete' | 'refunded' | 'chargeback' | 'other'.
+function Tebex.PaymentState(payment)
+    local s = tostring(payment.status or ''):lower()
+    if s == 'complete' or s == 'completed' then return 'complete' end
+    if s:find('charge') then return 'chargeback' end
+    if s:find('refund') then return 'refunded' end
+    return 'other'
+end
+
+--- "TBX-123-ab " → "tbx-123-ab" (nil se não for um código da Tebex).
+function Tebex.ParseCode(code)
+    code = type(code) == 'string' and code:gsub('%s+', ''):lower() or ''
+    return #code <= 64 and code:match('^tbx%-[%w%-]+$') and code or nil
+end
+
+lib.callback.register('pvp:tebex:redeem', function(src, data)
+    local p = PVP.Players[src]
+    if not p then return { ok = false, error = T.NotLoaded } end
+    if not redeemAllowed(src) then return { ok = false, error = T.TooFast } end
+    local tx = Tebex.ParseCode(type(data) == 'table' and data.code)
+    if not tx then return { ok = false, error = T.TebexBadCode } end
+
+    local row = MySQL.single.await('SELECT coins, status FROM pvp_tebex_transactions WHERE transaction_id = ?', { tx })
+    if not row then
+        local secret = GetConvar('sv_tebexSecret', '')
+        if secret == '' then
+            print('^3[tebex] resgate pedido mas o sv_tebexSecret não está definido (secrets.cfg)^7')
+            return { ok = false, error = T.TebexUnavailable }
+        end
+        local status, payment = fetchPayment(tx, secret)
+        if status == 404 then return { ok = false, error = T.TebexBadCode } end
+        if status ~= 200 or not payment then
+            log('^3resgate %s: a Tebex respondeu %s^7', tx, tostring(status))
+            return { ok = false, error = T.TebexUnavailable }
+        end
+        local state = Tebex.PaymentState(payment)
+        if state == 'refunded' or state == 'chargeback' then return { ok = false, error = T.TebexRefunded } end
+        if state ~= 'complete' then return { ok = false, error = T.TebexNotPaid } end
+        local coins = Tebex.CoinsOf(payment)
+        if coins <= 0 then return { ok = false, error = T.TebexNoCoins } end
+        local buyer = type(payment.player) == 'table' and tostring(payment.player.uuid or ''):gsub('^fivem:', '') or ''
+        local amount = tonumber(payment.amount)
+        local currency = type(payment.currency) == 'table' and payment.currency.iso_4217 or nil
+        MySQL.insert.await([[INSERT IGNORE INTO pvp_tebex_transactions (transaction_id, fivem_id, coins, price, currency, status)
+            VALUES (?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), 'pending')]], { tx, buyer:match('^%d+$') and buyer or '', coins, amount and tostring(amount) or '', type(currency) == 'string' and currency or '' })
+        row = MySQL.single.await('SELECT coins, status FROM pvp_tebex_transactions WHERE transaction_id = ?', { tx })
+        if not row then return { ok = false, error = T.PurchaseFailed } end
+    end
+
+    if row.status == 'pending' then
+        local ok, balance = creditPending(tx, p.identifier, row.coins)
+        if ok then
+            log('resgate %s por %s (pid %s)', tx, p.identifier, tostring(p.pid))
+            return { ok = true, message = T.TebexRedeemed:format(row.coins), coins = balance, amount = row.coins }
+        end
+        row.status = MySQL.scalar.await('SELECT status FROM pvp_tebex_transactions WHERE transaction_id = ?', { tx })
+    end
+    if row.status == 'refunded' or row.status == 'chargeback' then return { ok = false, error = T.TebexRefunded } end
+    return { ok = false, error = T.TebexAlready }
+end)

@@ -291,6 +291,13 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
   } else if (event === 'clothing:buyCrate') {
     data.profile.coins -= 120
     return { ok: true, result: 'Caixa de roupa: recebeste Casaco 7 (Lendária).', coins: data.profile.coins, id: 'cloth:m:torso_1:7' } as Result
+  } else if (event === 'tebex:redeem') {
+    // Teste no browser: ...-used = já entregue, ...-refund = reembolsada, ...-wait = por pagar; o resto dá 1100 Coins.
+    const code = String(payload.code ?? '')
+    if (code.endsWith('-used')) return { ok: false, error: 'Este código já foi entregue.' }
+    if (code.endsWith('-refund')) return { ok: false, error: 'Esta compra foi reembolsada ou cancelada.' }
+    if (code.endsWith('-wait')) return { ok: false, error: 'Este pagamento ainda não está concluído na Tebex. Tenta daqui a uns minutos.' }
+    return { ok: true, message: 'Código resgatado: recebeste 1100 Coins.', coins: 3550 } as Result
   } else if (event === 'vip:get') {
     return { ok: true, vip: mockVip } as Result
   } else if (event === 'vip:buy') {

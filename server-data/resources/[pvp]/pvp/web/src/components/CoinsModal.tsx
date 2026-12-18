@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import { formatNumber, t } from '../i18n'
 import { isBrowser } from '../hooks/useNui'
-import type { CoinPackage } from '../types'
+import type { CoinPackage, Result } from '../types'
 import { CloseIcon, CoinIcon } from './Icons'
 
+type Run = (event: string, data?: object) => Promise<Result>
+
 /** Pacotes de Coins (Config.CoinPackages). Comprar abre o link da Tebex; as Coins entram pelo servidor depois do pagamento. */
-export function CoinsModal({ packages, onClose }: { packages: CoinPackage[]; onClose: () => void }) {
+export function CoinsModal({ packages, onClose, run, onCoins }: { packages: CoinPackage[]; onClose: () => void; run: Run; onCoins: (coins: number) => void }) {
   const open = (url: string) => {
     // CEF do FiveM: invokeNative('openUrl') abre o link no browser do sistema.
     if (!isBrowser) (window.invokeNative as (native: string, arg: string) => void)('openUrl', url)
@@ -29,7 +32,47 @@ export function CoinsModal({ packages, onClose }: { packages: CoinPackage[]; onC
           ))}
         </div>
         <p className="muted small">{t('O pagamento é feito na Tebex. As Coins chegam à tua conta depois de o pagamento ser confirmado.')}</p>
+        <RedeemCode run={run} onCoins={onCoins} />
       </div>
     </div>
+  )
+}
+
+/** Resgatar código Tebex: se as Coins não chegaram sozinhas, o jogador cola o ID da transação (tbx-…). O servidor confirma na Tebex. */
+function RedeemCode({ run, onCoins }: { run: Run; onCoins: (coins: number) => void }) {
+  const [code, setCode] = useState('')
+  const [state, setState] = useState<{ kind: 'idle' | 'busy' | 'ok' | 'error'; text?: string }>({ kind: 'idle' })
+  const clean = code.trim().toLowerCase()
+  const valid = /^tbx-[a-z0-9-]+$/.test(clean)
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!valid || state.kind === 'busy') return
+    setState({ kind: 'busy' })
+    const res = (await run('tebex:redeem', { code: clean })) as Result & { coins?: number }
+    if (res.ok) {
+      if (typeof res.coins === 'number') onCoins(res.coins)
+      setCode('')
+      setState({ kind: 'ok', text: res.message })
+    } else setState({ kind: 'error', text: res.error ?? t('Erro desconhecido.') })
+  }
+
+  return (
+    <form className="coin-redeem" onSubmit={submit}>
+      <div className="coin-redeem-head">
+        <b>{t('Resgatar código Tebex')}</b>
+        <span className="muted small">{t('As Coins não chegaram ou estão a demorar? Cola aqui o ID da transação (começa por tbx-), que está no email ou no recibo da Tebex.')}</span>
+      </div>
+      <div className="coin-redeem-row">
+        <input className="coin-redeem-input" placeholder="tbx-10635126a12290-4b95de" value={code} spellCheck={false} maxLength={64}
+          onChange={e => { setCode(e.target.value); if (state.kind !== 'busy') setState({ kind: 'idle' }) }} />
+        <button className="btn" type="submit" disabled={!valid || state.kind === 'busy'}>
+          {state.kind === 'busy' ? t('A verificar…') : t('Resgatar código')}
+        </button>
+      </div>
+      {code.trim() !== '' && !valid && state.kind === 'idle' && <span className="coin-redeem-msg error">{t('O código tem de começar por tbx-')}</span>}
+      {state.kind === 'ok' && <span className="coin-redeem-msg ok">✓ {state.text}</span>}
+      {state.kind === 'error' && <span className="coin-redeem-msg error">{state.text}</span>}
+    </form>
   )
 }

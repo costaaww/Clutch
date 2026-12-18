@@ -332,7 +332,8 @@ export default function App() {
         </ErrorBoundary>
       </main>
 
-      {coinsOpen && <CoinsModal packages={Array.isArray(lobby.coinPackages) ? lobby.coinPackages : []} onClose={() => setCoinsOpen(false)} />}
+      {coinsOpen && <CoinsModal packages={Array.isArray(lobby.coinPackages) ? lobby.coinPackages : []} onClose={() => setCoinsOpen(false)} run={run}
+        onCoins={coins => setLobby(l => (l ? { ...l, profile: { ...l.profile, coins } } : l))} />}
       {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} run={run} />}
       {friendsOpen && <FriendsPanel run={run} onClose={() => setFriendsOpen(false)} />}
       {result && <ResultScreen result={result} selfId={lobby.selfId} reasons={Array.isArray(lobby.reportReasons) ? lobby.reportReasons : []} run={run} onClose={() => setResult(null)} />}

@@ -3,6 +3,7 @@ PVP.Forward('shop:get', 'pvp:shop:get')
 PVP.Forward('shop:buy', 'pvp:shop:buy')
 PVP.Forward('vip:get', 'pvp:vip:get') -- aba VIPs da Loja (server/vip.lua)
 PVP.Forward('vip:buy', 'pvp:vip:buy')
+PVP.Forward('tebex:redeem', 'pvp:tebex:redeem') -- resgatar código Tebex (janela Comprar Coins)
 
 RegisterNetEvent('pvp:coins', function(coins)
     if PVP.profile then PVP.profile.coins = coins end

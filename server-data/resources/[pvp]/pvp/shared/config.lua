@@ -525,17 +525,21 @@ Config.Settings = {
 -- De fora: movimento (WASD, Espaço, Shift), R (recarregar), T (chat), N (voz), F8 (consola), Esc/Enter.
 -- Comprar Coins (janela que abre ao carregar nas Coins no topo do lobby). Cada botão abre o link na Tebex,
 -- onde o pagamento é feito; as Coins só entram pelo comando da Tebex no servidor, nunca pela NUI.
--- url: link do pacote na tua loja Tebex. bonus: Coins extra (só para mostrar). tag: etiqueta opcional.
+-- tebexId: id do pacote na Tebex (também usado no resgate de códigos). bonus: Coins extra (só para mostrar). tag: etiqueta opcional.
 -- Na Tebex, cada pacote corre na consola "clutch_coins {id} <coins + bonus> {transaction}" ao comprar e
 -- "clutch_coins_revoke {id} <coins + bonus> {transaction}" em refund/chargeback (server/tebex.lua).
 Config.TebexStore = 'https://a-tua-loja.tebex.io' -- URL base da loja Tebex
 Config.CoinPackages = {
-    { id = 'c500',   coins = 500,   bonus = 0,    price = '4,99 €',  url = 'https://a-tua-loja.tebex.io/package/0000001' },
-    { id = 'c1100',  coins = 1000,  bonus = 100,  price = '9,99 €',  url = 'https://a-tua-loja.tebex.io/package/0000002' },
-    { id = 'c2400',  coins = 2000,  bonus = 400,  price = '19,99 €', url = 'https://a-tua-loja.tebex.io/package/0000003', tag = 'Popular' },
-    { id = 'c6500',  coins = 5000,  bonus = 1500, price = '49,99 €', url = 'https://a-tua-loja.tebex.io/package/0000004' },
-    { id = 'c14000', coins = 10000, bonus = 4000, price = '99,99 €', url = 'https://a-tua-loja.tebex.io/package/0000005', tag = 'Melhor valor' },
+    { id = 'c500',   tebexId = 7887734, coins = 500,   bonus = 0,    price = '4,99 €' },
+    { id = 'c1100',  tebexId = 7887743, coins = 1000,  bonus = 100,  price = '9,99 €' },
+    { id = 'c2400',  tebexId = 7887747, coins = 2000,  bonus = 400,  price = '19,99 €', tag = 'Popular' },
+    { id = 'c6500',  tebexId = 7887748, coins = 5000,  bonus = 1500, price = '49,99 €' },
+    { id = 'c14000', tebexId = 7887749, coins = 10000, bonus = 4000, price = '99,99 €', tag = 'Melhor valor' },
 }
+-- Link de cada pacote: <loja>/package/<tebexId> (pode pôr-se url = '...' à mão num pacote).
+for _, pack in ipairs(Config.CoinPackages) do
+    pack.url = pack.url or ('%s/package/%d'):format(Config.TebexStore, pack.tebexId)
+end
 
 Config.Keys = {
     Options = {
@@ -776,6 +780,13 @@ Config.Text = {
     PurchaseFailed = 'A compra falhou. Não foram descontadas Coins.',
     CoinsReceived = 'Recebeste %d Coins.',
     TebexThanks = 'Recebeste %d Coins, obrigado pelo apoio!',
+    TebexRedeemed = 'Código resgatado: recebeste %d Coins.',
+    TebexBadCode = 'Código inválido. Copia o ID da transação (tbx-…) do email da Tebex.',
+    TebexNotPaid = 'Este pagamento ainda não está concluído na Tebex. Tenta daqui a uns minutos.',
+    TebexRefunded = 'Esta compra foi reembolsada ou cancelada.',
+    TebexAlready = 'Este código já foi entregue.',
+    TebexNoCoins = 'Esta compra não tem pacotes de Coins.',
+    TebexUnavailable = 'O resgate não está disponível de momento. Tenta mais tarde.',
     NotOwned = 'Não tens este item.',
     Equipped = 'Skin equipada.',
     Unequipped = 'Skin removida.',
