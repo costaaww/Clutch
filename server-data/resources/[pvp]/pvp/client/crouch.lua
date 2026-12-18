@@ -1,5 +1,5 @@
--- Agachar (script do Antonio): Ctrl (INPUT_DUCK) alterna o andar agachado. Única mudança: o nosso ESX Legacy não tem
--- ESX.holdingHostage / ESX.beingHeldHostage, por isso só são chamadas se existirem (senão dava erro a cada frame).
+-- Agachar (script do Antonio): Ctrl (INPUT_DUCK) alterna o andar agachado. Sem as verificações de hostage
+-- (ESX.holdingHostage / beingHeldHostage não existem no nosso ESX).
 local crouched = false
 
 Citizen.CreateThread( function()
@@ -15,7 +15,7 @@ Citizen.CreateThread( function()
         if DoesEntityExist(ped) and not IsEntityDead(ped) then
             DisableControlAction(0, 36, true) -- INPUT_DUCK
 
-            if not IsPauseMenuActive() and not IsPedInAnyVehicle(ped, true) and not (ESX.holdingHostage and ESX.holdingHostage()) and not (ESX.beingHeldHostage and ESX.beingHeldHostage()) then
+            if not IsPauseMenuActive() and not IsPedInAnyVehicle(ped, true) then
                 if IsDisabledControlJustPressed(0, 36) then
                     if crouched then
                         ResetPedMovementClipset(ped, 0.25)
