@@ -296,16 +296,17 @@ end
 --- Carros da ronda: destrancados, qualquer um os usa ou destrói; apagados no início da ronda seguinte e no fim da partida.
 local function spawnRoundVehicles(game, cars)
     game.roundVehicles = game.roundVehicles or {}
-    local hash = joaat(SC.Cars.Model)
-    for _, c in ipairs(cars) do
-        local veh = CreateVehicleServerSetter(hash, 'automobile', c.x, c.y, c.z + 0.5, c.w)
+    local models = type(SC.Cars.Models) == 'table' and #SC.Cars.Models > 0 and SC.Cars.Models or { SC.Cars.Model }
+    for i, c in ipairs(cars) do
+        local model = models[(i - 1) % #models + 1]
+        local veh = CreateVehicleServerSetter(joaat(model), 'automobile', c.x, c.y, c.z + 0.5, c.w)
         if veh and veh ~= 0 then
             game.roundVehicles[#game.roundVehicles + 1] = veh
             SetEntityRoutingBucket(veh, game.bucket)
             SetEntityOrphanMode(veh, 2) -- só o servidor o apaga
             SetVehicleDoorsLocked(veh, 1)
         else
-            print(('[pvp] tempestade: não consegui criar o carro %s'):format(SC.Cars.Model))
+            print(('[pvp] tempestade: não consegui criar o carro %s'):format(model))
         end
     end
 end
@@ -855,6 +856,38 @@ local function managerAction(src, data)
             if not i or not d[kind][side][i] then return false, 'Carro desconhecido.' end
             table.remove(d[kind][side], i)
             msg = 'Carro removido.'
+        end
+    elseif (action == 'fixed_save' or action == 'fixed_model') and side then
+        -- Carro fixo da defesa escolhido no gestor: fixed_save grava a posição/direção do carro de teste que o admin
+        -- conduziu até ao sítio (client/mapadmin.lua) com o modelo escolhido (novo, ou index = mover um já gravado);
+        -- fixed_model só troca o modelo de um já gravado. O modelo é um nome do GTA (a-z, 0-9, _) ou um hash.
+        local hash = math.tointeger(tonumber(data.model))
+        local model = hash and tostring(hash) or (type(data.model) == 'string' and data.model:lower() or '')
+        if not hash and (#model < 2 or #model > 32 or not model:match('^[%w_]+$')) then return false, 'Modelo inválido.' end
+        local saved = hash or model
+        if not d.fixed then -- primeira edição: parte do que o mapa já tem
+            local cur = (map.storm or {}).fixed
+            d.fixed = { a = {}, b = {} }
+            for _, k in ipairs({ 'a', 'b' }) do
+                for i, c in ipairs(cur and cur[k] or {}) do d.fixed[k][i] = { x = c.x, y = c.y, z = c.z, w = c.w, model = c.model, name = c.name } end
+            end
+        end
+        d.fixed[side] = d.fixed[side] or {}
+        local i = data.index ~= nil and math.tointeger(tonumber(data.index)) or nil
+        if data.index ~= nil and (not i or not d.fixed[side][i]) then return false, 'Carro desconhecido.' end
+        if action == 'fixed_model' then
+            if not i then return false, 'Carro desconhecido.' end
+            d.fixed[side][i].model, d.fixed[side][i].name = saved, model:sub(1, 24)
+            msg = ('Fixo %s%d agora é um %s.'):format(side, i, model)
+        else
+            local x, y, z, w = tonumber(data.x), tonumber(data.y), tonumber(data.z), tonumber(data.w)
+            if not (x and y and z and w) then return false, 'Posição inválida.' end
+            -- O carro de teste é local (o servidor não o vê): a posição tem de estar junto ao admin, que vai lá dentro.
+            local me = GetEntityCoords(GetPlayerPed(src))
+            if #(vector3(x, y, z) - me) > 25.0 then return false, 'Posição longe de ti: entra no carro de teste e tenta outra vez.' end
+            local car = { x = x, y = y, z = z, w = w % 360.0, model = saved, name = model:sub(1, 24) }
+            if i then d.fixed[side][i] = car else table.insert(d.fixed[side], car) end
+            msg = ('Carro fixo %s%d (%s) gravado.'):format(side, i or #d.fixed[side], model)
         end
     elseif action == 'defense' and (data.value == 'cars' or data.value == 'none' or data.value == 'fixed') then
         d.defense = data.value

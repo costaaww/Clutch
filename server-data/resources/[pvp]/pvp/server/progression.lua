@@ -133,7 +133,8 @@ local function rewardView(r, sex)
         if cSex ~= sex and Clothing.Twin[id] then id = Clothing.Twin[id] end
         cSex, cKey, cN = Clothing.Parse(id)
         local rarity = Clothing.RarityOf(id)
-        return { item = r.item, clothing = true, label = Clothing.Name(cSex, cKey, cN), slot = Clothing.SlotByKey[cKey].label,
+        -- preview = a peça do sexo do jogador (para a vestir no boneco no Passe); nil se não houver versão para ele.
+        return { item = r.item, preview = cSex == sex and id or nil, clothing = true, label = Clothing.Name(cSex, cKey, cN), slot = Clothing.SlotByKey[cKey].label,
             icon = ('../../clothes/%s_%s_%d.webp'):format(cSex, cKey, cN), color = rarity.color, rarity = rarity.label }
     end
     local item = Shop.ById[r.item]

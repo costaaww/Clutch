@@ -1,20 +1,29 @@
 import { formatNumber, t } from '../i18n'
 import { useEffect, useState } from 'react'
 import { CoinIcon, LockIcon } from '../components/Icons'
-import { CrateArt, timeLeft } from './ShopPage'
+import { ClothesStage, CrateArt, timeLeft } from './ShopPage'
+import type { WardrobeView } from './WardrobePage'
 import { WeaponStage } from '../components/WeaponStage'
 import { useBack } from '../back'
 import { ChallengeRow } from '../components/ChallengeRow'
-import type { Challenge, PassData, PassReward, Result } from '../types'
+import type { Challenge, PassData, PassReward, Result, Skin, WardrobeSection } from '../types'
 
 type Run = (event: string, data?: object) => Promise<Result>
 
 /** Passe de batalha da temporada + desafios diários e semanais. Tudo é contado e validado no servidor. */
-export function PassPage({ run }: { run: Run }) {
+interface Props {
+  run: Run
+  /** Para pré-visualizar as roupas das recompensas no boneco (o mesmo palco da Loja e das Caixas). */
+  sections: WardrobeSection[]
+  skin: Skin
+  onView: (view: WardrobeView) => void
+}
+
+export function PassPage({ run, sections, skin, onView }: Props) {
   const [pass, setPass] = useState<PassData | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
-  // Skin aberta em 3D (como na Loja): recompensa + nível e faixa.
+  // Recompensa aberta (como na Loja): skin em 3D ou roupa vestida no boneco; recompensa + nível e faixa.
   const [view, setView] = useState<{ reward: PassReward; level: number; premium: boolean } | null>(null)
   useBack(view ? () => setView(null) : null)
 
@@ -50,6 +59,23 @@ export function PassPage({ run }: { run: Run }) {
           <h2>{t(r.label ?? '')}</h2>
         </div>
       </div>
+    )
+  }
+
+  if (view?.reward.clothing && view.reward.preview) {
+    const r = view.reward
+    const pid = r.preview!
+    return (
+      <ClothesStage items={[pid]} focus={pid} skin={skin} sections={sections} onView={onView}>
+        <div className="stage-head">
+          <button className="stage-back" onClick={() => setView(null)}>{t('‹ Voltar')}</button>
+          <div className="muted small">{t('Passe · nível {0}', view.level)} · {t(view.premium ? 'Premium' : 'Grátis')}{r.slot ? ` · ${t(r.slot)}` : ''}</div>
+          {r.rarity && r.color && <span className="stage-rarity" style={{ '--r': r.color, '--r-soft': r.color + '33', '--r-mid': r.color + '55', '--r-strong': r.color + '99' } as React.CSSProperties}>{t(r.rarity)}</span>}
+          <h2>{t(r.label ?? '')}</h2>
+          <p className="muted small">{t('A / D para rodar o boneco.')}</p>
+          <button className="btn ghost small pass-preview-reset" onClick={() => setView(null)}>{t('Voltar à minha roupa')}</button>
+        </div>
+      </ClothesStage>
     )
   }
 
@@ -113,9 +139,10 @@ export function PassPage({ run }: { run: Run }) {
 
 function Reward({ reward, claimed, locked, premium, busy, onClaim, onView }: { reward: PassReward; claimed: boolean; locked: boolean; premium?: boolean; busy: boolean; onClaim: () => void; onView: () => void }) {
   const style = reward.color ? ({ '--r': reward.color } as React.CSSProperties) : undefined
+  const viewable = !!reward.weaponId || (!!reward.clothing && !!reward.preview)
   return (
-    <div className={`pass-reward ${premium ? 'premium' : ''} ${claimed ? 'claimed' : ''} ${locked ? 'locked' : ''} ${reward.weaponId ? 'viewable' : ''}`} style={style}
-      onClick={reward.weaponId ? onView : undefined} title={reward.weaponId ? t('Ver a arma') : undefined}>
+    <div className={`pass-reward ${premium ? 'premium' : ''} ${claimed ? 'claimed' : ''} ${locked ? 'locked' : ''} ${viewable ? 'viewable' : ''}`} style={style}
+      onClick={viewable ? onView : undefined} title={reward.weaponId ? t('Ver a arma') : viewable ? t('Ver no boneco') : undefined}>
       {reward.icon ? (
         <img src={reward.icon} alt="" draggable={false} onError={e => { e.currentTarget.style.visibility = 'hidden' }} />
       ) : reward.crate ? (

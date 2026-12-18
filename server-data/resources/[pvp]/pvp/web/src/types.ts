@@ -517,6 +517,8 @@ export interface PassReward {
   /** Peça de roupa (a versão do sexo do jogador); slot = nome do campo (Casaco, Calças...). */
   clothing?: boolean
   slot?: string
+  /** Peça de roupa do sexo do jogador, para a vestir no boneco (pré-visualização). */
+  preview?: string
 }
 
 export interface PassLevel {

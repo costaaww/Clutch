@@ -58,17 +58,54 @@ const close = () => (isBrowser ? mockBuyClosed() : fetchNui('game:buyClose'))
 /** Clique direito = vender (como no Valorant). O servidor só aceita o que foi comprado nesta ronda. */
 const onSell = (sell: () => void) => (e: React.MouseEvent) => { e.preventDefault(); sell() }
 
-/** Menu de compra (tecla B na fase de compra). Uma arma principal e uma pistola; clique direito vende. O servidor valida tudo. */
+/** Tecla de atalho do n-ésimo cartão (1–9, depois 0). */
+const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
+
+/** Menu de compra (tecla B na fase de compra). Uma arma principal e uma pistola; clique direito vende. O servidor valida tudo.
+ *  Atalhos: 1–9/0 compram o cartão com esse número; B ou Esc fecham. */
 export function BuyMenu({ economy, items, run, leaving }: Props) {
   const buyKey = useBinds().find(b => b.id === 'buy')?.key ?? 'B' // a tecla do menu também o fecha
+  const money = useCountUp(economy.money)
+
+  // Todos os cartões pela ordem do ecrã (pistolas, principais, equipamento), para os atalhos de teclado.
+  type Card = { key: string; buy: () => void }
+  const cards: Card[] = []
+  const weapons = GROUPS.map(group => ({
+    group,
+    list: economy.catalog.filter(w => w.category === group.category).map(w => {
+      const owned = economy[w.category] === w.id
+      const card = { key: w.id, buy: () => { if (!owned) run('game:buy', { weapon: w.id }) } }
+      cards.push(card)
+      return { w, owned, sellable: owned && !!economy.sellable?.[w.category], hotkey: HOTKEYS[cards.length - 1] }
+    }),
+  }))
+  const gear = items.map(i => {
+    const full = i.count >= i.max
+    cards.push({ key: i.id, buy: () => { if (!full) run('game:buy', { item: i.id }) } })
+    return { i, full, hotkey: HOTKEYS[cards.length - 1] }
+  })
+  const latest = useRef(cards)
+  latest.current = cards
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || keyFromCode(e.code) === buyKey) close()
+      const key = keyFromCode(e.code)
+      if (e.key === 'Escape' || key === buyKey) return void close()
+      if (e.repeat) return
+      const n = HOTKEYS.indexOf(e.key)
+      if (n >= 0 && latest.current[n]) latest.current[n].buy()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [buyKey])
-  const money = useCountUp(economy.money)
+
+  const price = (cost: number, owned: boolean, sellable: boolean, ownedText: string) => {
+    if (sellable) return <span className="buy-price mono">{t('Vender · {0}', `$${cost}`)}</span>
+    if (owned) return <span className="buy-price mono">✓ {ownedText}</span>
+    if (cost === 0) return <span className="buy-price mono">{t('Grátis')}</span>
+    if (cost > economy.money) return <span className="buy-price mono">${cost} <small>{t('faltam {0}', `$${cost - economy.money}`)}</small></span>
+    return <span className="buy-price mono">${cost}</span>
+  }
 
   return (
     <div className={`buy-menu ${leaving ? 'leaving' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) close() }}>
@@ -79,51 +116,48 @@ export function BuyMenu({ economy, items, run, leaving }: Props) {
             <b className="buy-money mono">${money}</b>
             <span className="buy-min mono">{t('Mín. próxima ronda: {0}', `$${economy.nextMin}`)}</span>
           </div>
-          <span className="muted small">{t('Clique direito para vender o que compraste nesta ronda')} · {t('{0} ou Esc para fechar', keyLabel(buyKey))}</span>
+          <span className="muted small buy-help">
+            <kbd>1</kbd>–<kbd>9</kbd> {t('comprar')} · {t('clique direito vende')} · <kbd>{keyLabel(buyKey)}</kbd>/<kbd>Esc</kbd> {t('fechar')}
+          </span>
         </div>
-        {GROUPS.map(group => (
+        {weapons.map(({ group, list }) => (
           <section key={group.category}>
             <h4>{t(group.label)}</h4>
             <div className="buy-grid">
-              {economy.catalog.filter(w => w.category === group.category).map((w, n) => {
-                const owned = economy[w.category] === w.id
-                const sellable = owned && economy.sellable?.[w.category]
-                return (
-                  <button
-                    key={w.id}
-                    // Sem "disabled": trocar uma arma comprada nesta ronda devolve o dinheiro dela (o servidor decide).
-                    className={`buy-card ${owned ? 'selected' : ''} ${sellable ? 'sellable' : ''} ${!owned && w.price > economy.money ? 'expensive' : ''}`}
-                    onClick={() => !owned && run('game:buy', { weapon: w.id })}
-                    onContextMenu={onSell(() => sellable && run('game:sell', { weapon: w.id }))}
-                    style={{ backgroundImage: `url(${weaponImage(w.id)})`, animationDelay: `${60 + n * 25}ms` }}
-                  >
-                    <div className="buy-label">{t(w.label)}</div>
-                    <div className="buy-price mono">{sellable ? t('Vender · {0}', `$${w.price}`) : owned ? t('Equipada') : w.price === 0 ? t('Grátis') : `$${w.price}`}</div>
-                  </button>
-                )
-              })}
+              {list.map(({ w, owned, sellable, hotkey }, n) => (
+                <button
+                  key={w.id}
+                  // Sem "disabled": trocar uma arma comprada nesta ronda devolve o dinheiro dela (o servidor decide).
+                  className={`buy-card ${owned ? 'selected' : ''} ${sellable ? 'sellable' : ''} ${!owned && w.price > economy.money ? 'expensive' : ''}`}
+                  onClick={() => !owned && run('game:buy', { weapon: w.id })}
+                  onContextMenu={onSell(() => sellable && run('game:sell', { weapon: w.id }))}
+                  style={{ backgroundImage: `url(${weaponImage(w.id)})`, animationDelay: `${60 + n * 25}ms` }}
+                >
+                  {hotkey && <kbd className="buy-key">{hotkey}</kbd>}
+                  <div className="buy-label">{t(w.label)}</div>
+                  {price(w.price, owned, sellable, t('Equipada'))}
+                </button>
+              ))}
             </div>
           </section>
         ))}
         <section>
           <h4>{t('Equipamento')}</h4>
           <div className="buy-grid">
-            {items.map((i, n) => {
-              const full = i.count >= i.max
-              return (
-                <button
-                  key={i.id}
-                  className={`buy-card item ${full ? 'selected' : ''} ${i.sellable > 0 ? 'sellable' : ''} ${!full && i.price > economy.money ? 'expensive' : ''}`}
-                  onClick={() => !full && run('game:buy', { item: i.id })}
-                  onContextMenu={onSell(() => i.sellable > 0 && run('game:sell', { item: i.id }))}
-                  style={{ animationDelay: `${60 + n * 25}ms` }}
-                >
-                  <ItemIcon id={i.id} />
-                  <div className="buy-label">{t(i.label)} <span className="muted mono">{i.count}/{i.max}</span></div>
-                  <div className="buy-price mono">{full ? t('Máximo') : `$${i.price}`}</div>
-                </button>
-              )
-            })}
+            {gear.map(({ i, full, hotkey }, n) => (
+              <button
+                key={i.id}
+                className={`buy-card item ${full ? 'selected' : ''} ${i.sellable > 0 ? 'sellable' : ''} ${!full && i.price > economy.money ? 'expensive' : ''}`}
+                onClick={() => !full && run('game:buy', { item: i.id })}
+                onContextMenu={onSell(() => i.sellable > 0 && run('game:sell', { item: i.id }))}
+                style={{ animationDelay: `${60 + n * 25}ms` }}
+              >
+                {hotkey && <kbd className="buy-key">{hotkey}</kbd>}
+                <ItemIcon id={i.id} />
+                <div className="buy-label">{t(i.label)} <span className="muted mono">{i.count}/{i.max}</span></div>
+                {price(i.price, full, false, t('Máximo'))}
+              </button>
+            ))}
           </div>
         </section>
       </div>

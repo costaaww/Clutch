@@ -281,7 +281,10 @@ export default function App() {
           <PlayPage modes={lobby.modes} party={party} counts={counts} selfId={lobby.selfId} messages={messages} onInvite={() => setInviteOpen(true)} run={run} />
         )}
         {tab === 'loadout' && <LoadoutPage run={run} />}
-        {tab === 'pass' && <PassPage run={run} />}
+        {tab === 'pass' && (
+          <PassPage run={run} sections={Array.isArray(lobby.wardrobe) ? lobby.wardrobe : []}
+            skin={party.members.find(m => m.id === lobby.selfId)?.skin ?? {}} onView={setWardrobeView} />
+        )}
         {tab === 'wardrobe' && (
           <WardrobePage
             sections={Array.isArray(lobby.wardrobe) ? lobby.wardrobe : []}

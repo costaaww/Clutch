@@ -5,6 +5,7 @@ import type { ClothingData, ClothingRarity, Result, ShopItem, Skin, WardrobeSect
 import { normalizeClothing } from '../types'
 import type { WardrobeView } from './WardrobePage'
 import { useBack } from '../back'
+import { WeaponStage } from '../components/WeaponStage'
 import { ClothesStage, CrateArt, fanfare, REEL_LEN, REEL_TILE, REEL_TIME, REEL_WIN, tick, type Crate } from './ShopPage'
 
 type SkinView = ShopItem & { rarityId?: string }
@@ -51,7 +52,7 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
   const catalog = inv?.catalog ?? {}
   const rarities = inv?.rarities ?? []
 
-  useBack(reel?.spinning ? () => {} : reel ? () => setReel(null) : preview ? () => setPreview(null) : confirming ? () => setConfirming(false) : null)
+  useBack(reel?.spinning ? () => {} : preview ? () => setPreview(null) : reel ? () => setReel(null) : confirming ? () => setConfirming(false) : null)
 
   // Clique de cada peça que passa pela linha do meio enquanto a roleta gira.
   useEffect(() => {
@@ -139,6 +140,25 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
     requestAnimationFrame(() => requestAnimationFrame(() => setReel(r => (r ? { ...r, offset } : r))))
   }
 
+  // Skin de arma: a arma em 3D com a skin aplicada (como no Inventário e na Loja).
+  if (preview && catalog[preview]) {
+    const item = catalog[preview]
+    const r = rarityOf(preview)
+    const color = r?.color ?? item.color
+    return (
+      <div className="shop-stage">
+        <WeaponStage weapon={item.weapon} skin={item.model} layout="center" />
+        <div className="stage-head">
+          <button className="stage-back" onClick={() => setPreview(null)}>{t('‹ Voltar')}</button>
+          <div className="muted small">{t(crate?.label ?? '')} · {t(item.weaponLabel)}</div>
+          <span className="stage-rarity" style={{ '--r': color, '--r-soft': color + '33', '--r-mid': color + '55', '--r-strong': color + '99' } as React.CSSProperties}>{t(r?.label ?? item.rarity)}</span>
+          <h2>{t(item.label)}</h2>
+          <p className="muted small">{t('Pode sair nesta caixa · {0}%', chance(preview))}</p>
+        </div>
+      </div>
+    )
+  }
+
   if (preview) {
     const r = rarityOf(preview)
     const [, s, k, n] = preview.split(':')
@@ -217,6 +237,7 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
                   {(reel.count ?? 1) > 1 && <span className="cr-dup">{t('Repetido · agora tens ×{0}', reel.count ?? 1)}</span>}
                   <div className="cp-hero-actions">
                     {left > 0 && <button className="btn" disabled={!canOpen} onClick={() => (price > 0 ? setConfirming(true) : open())}>{t('Abrir outra')}{price > 0 && <> · <CoinIcon /> {fmt(price)}</>}</button>}
+                    <button className="btn ghost" onClick={() => setPreview(reel.won)}>{t('Ver')}</button>
                     <button className="btn ghost" onClick={() => setReel(null)}>{t('Fechar')}</button>
                   </div>
                   {confirming && (
@@ -242,11 +263,12 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
                     <span className="mono">{groupPct(g)}%</span>
                   </div>
                   {g.items.map(pid => (
-                    <div key={pid} className={`cp-odds-item ${catalog[pid] ? '' : 'clickable'}`} style={{ '--r': g.r.color } as React.CSSProperties}
-                      onClick={catalog[pid] || reel?.spinning ? undefined : () => setPreview(pid)} title={catalog[pid] ? nameOf(pid) : t('Ver no boneco')}>
+                    <div key={pid} className={`cp-odds-item ${reel?.spinning ? '' : 'clickable'}`} style={{ '--r': g.r.color } as React.CSSProperties}
+                      onClick={reel?.spinning ? undefined : () => setPreview(pid)} title={catalog[pid] ? t('Ver a arma com esta skin') : t('Ver no boneco')}>
                       <span className="cp-odds-art"><img src={photo(pid)} alt="" decoding="async" draggable={false} onError={e => { e.currentTarget.style.visibility = 'hidden' }} /></span>
                       <span className="cp-odds-name">{nameOf(pid)}</span>
                       <span className="cp-odds-pct mono">{chance(pid)}%</span>
+                      {!reel?.spinning && <span className="cp-odds-eye" aria-hidden>{t('Ver')}</span>}
                     </div>
                   ))}
                 </div>

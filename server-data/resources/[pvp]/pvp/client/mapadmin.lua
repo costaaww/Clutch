@@ -46,6 +46,7 @@ RegisterNUICallback('maps:action', function(data, cb)
         preview = data.value == true and data.id or nil
         return cb({ ok = true, state = state })
     end
+    if action == 'fixed_place' then return MapAdmin.StartFixedPlace(data, cb) end
     if action == 'goto' or action == 'photo' then
         local res = request({ action = 'goto' }) -- só para confirmar o admin
         if not res.ok then return cb(res) end
@@ -152,4 +153,139 @@ CreateThread(function()
             Wait(0)
         end
     end
+end)
+
+-- Carro fixo da defesa (gestor de mapas → Carros): o admin escolhe o modelo e o lado; aqui cria-se um carro de TESTE
+-- local (só ele o vê, em qualquer bucket) e põe-no ao volante. Conduz até ao sítio certo e confirma com E (ou
+-- /pvpfixo confirmar): a posição, a direção e o modelo vão para o servidor (Admin.Is + validação em pvp:mapadmin,
+-- ação fixed_save) e ficam em data/stormmaps.json como os outros fixos. X ou /pvpfixo cancelar apaga sem gravar.
+local placing -- { id, side, index, model, hash, veh }
+
+local MODEL_PATTERN = '^[%w_]+$'
+
+local function modelHash(model)
+    if type(model) == 'number' then return math.tointeger(model) end
+    if type(model) ~= 'string' then return nil end
+    if tonumber(model) then return math.tointeger(tonumber(model)) end
+    model = model:lower()
+    if #model < 2 or #model > 32 or not model:match(MODEL_PATTERN) then return nil end
+    return joaat(model)
+end
+
+local function endPlace(reopen)
+    local p = placing
+    placing = nil
+    if p and p.veh and DoesEntityExist(p.veh) then
+        SetEntityAsMissionEntity(p.veh, true, true)
+        DeleteVehicle(p.veh)
+    end
+    if p then SetModelAsNoLongerNeeded(p.hash) end
+    if reopen then CreateThread(openMenu) end
+end
+
+local function confirmPlace()
+    local p = placing
+    if not p then return notify('error', 'Não estás a colocar nenhum carro fixo.') end
+    if not DoesEntityExist(p.veh) then
+        endPlace(true)
+        return notify('error', 'O carro de teste desapareceu. Tenta outra vez.')
+    end
+    local c = GetEntityCoords(p.veh)
+    local res = request({ action = 'fixed_save', id = p.id, side = p.side, index = p.index, model = p.model,
+        x = c.x, y = c.y, z = c.z, w = GetEntityHeading(p.veh) })
+    if not res.ok then return notify('error', res.error or 'Não foi possível gravar.') end
+    notify('success', res.message or 'Carro fixo gravado.')
+    endPlace(true)
+end
+
+local function cancelPlace()
+    if not placing then return end
+    endPlace(true)
+    notify('info', 'Carro fixo cancelado: nada foi gravado.')
+end
+
+function MapAdmin.StartFixedPlace(data, cb)
+    if placing then return cb({ ok = false, error = 'Já estás a colocar um carro fixo (E grava, X cancela).' }) end
+    if Game and Game.active then return cb({ ok = false, error = 'Não podes usar isto durante uma partida.' }) end
+    local side = (data.side == 'a' or data.side == 'b') and data.side or nil
+    local hash = modelHash(data.model)
+    if not side or not hash then return cb({ ok = false, error = 'Modelo ou lado inválido.' }) end
+    if not IsModelInCdimage(hash) or not IsModelAVehicle(hash) then
+        return cb({ ok = false, error = ('O modelo %s não existe ou não é um veículo.'):format(tostring(data.model)) })
+    end
+    local res = request({ action = 'goto' }) -- só para confirmar o admin
+    if not res.ok then return cb(res) end
+    cb({ ok = true, state = state })
+    setOpen(false)
+    CreateThread(function()
+        RequestModel(hash)
+        local deadline = GetGameTimer() + 8000
+        while not HasModelLoaded(hash) and GetGameTimer() < deadline do Wait(0) end
+        if not HasModelLoaded(hash) then
+            notify('error', 'Não consegui carregar o modelo.')
+            return openMenu()
+        end
+        local ped = PlayerPedId()
+        -- Mover um fixo já gravado: começa onde ele está; senão, onde o admin está (e na direção dele).
+        local x, y, z, w
+        local m = findMap(data.id)
+        local index = math.tointeger(tonumber(data.index))
+        local cur = index and m and m.fixed and m.fixed[side] and m.fixed[side][index]
+        if cur then
+            x, y, z, w = cur.x, cur.y, cur.z, cur.w or 0.0
+        else
+            local ent = GetVehiclePedIsIn(ped, false)
+            if ent == 0 then ent = ped end
+            local c = GetEntityCoords(ent)
+            x, y, z, w = c.x, c.y, c.z, GetEntityHeading(ent)
+        end
+        local old = GetVehiclePedIsIn(ped, false)
+        if old ~= 0 then TaskLeaveVehicle(ped, old, 16) end
+        local veh = CreateVehicle(hash, x, y, z + 0.3, w, false, false) -- local: só o admin o vê
+        if veh == 0 then
+            SetModelAsNoLongerNeeded(hash)
+            notify('error', 'Não consegui criar o carro de teste.')
+            return openMenu()
+        end
+        SetVehicleOnGroundProperly(veh)
+        SetVehicleEngineOn(veh, true, true, false)
+        SetPedIntoVehicle(ped, veh, -1)
+        placing = { id = data.id, side = side, index = cur and index or nil, model = data.model, hash = hash, veh = veh }
+        notify('info', 'Conduz o carro até ao sítio. E grava a posição, X cancela.')
+    end)
+end
+
+RegisterCommand('pvpfixo', function(_, args)
+    local arg = (args[1] or ''):lower()
+    if arg == 'confirmar' then CreateThread(confirmPlace)
+    elseif arg == 'cancelar' then CreateThread(cancelPlace)
+    else notify('info', 'Usa /pvpfixo confirmar ou /pvpfixo cancelar.') end
+end, false)
+
+CreateThread(function()
+    while true do
+        if not placing then
+            Wait(300)
+        else
+            -- E (buzina no carro / interagir a pé) grava; X (no carro) cancela.
+            DisableControlAction(0, 86, true)
+            DisableControlAction(0, 38, true)
+            DisableControlAction(0, 73, true)
+            BeginTextCommandDisplayHelp('STRING')
+            AddTextComponentSubstringPlayerName(('Carro fixo %s (lado %s): ~INPUT_CONTEXT~ gravar aqui · ~INPUT_VEH_DUCK~ cancelar'):format(tostring(placing.model), placing.side))
+            EndTextCommandDisplayHelp(0, false, false, -1)
+            if IsDisabledControlJustPressed(0, 86) or IsDisabledControlJustPressed(0, 38) then
+                confirmPlace()
+            elseif IsDisabledControlJustPressed(0, 73) then
+                cancelPlace()
+            elseif Game and Game.active then
+                endPlace(false)
+            end
+            Wait(0)
+        end
+    end
+end)
+
+AddEventHandler('onResourceStop', function(name)
+    if name == GetCurrentResourceName() and placing then endPlace(false) end
 end)

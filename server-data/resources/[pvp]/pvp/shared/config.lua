@@ -97,7 +97,11 @@ Config.Storm = {
     },
     -- Carros de cada equipa, à frente do spawn e virados para o centro. PerPlayers = 1 → 1 carro por jogador
     -- (2 → 1 carro por cada 2). Qualquer jogador os pode usar ou destruir; são apagados no fim da ronda.
-    Cars = { Model = 'sultan', PerPlayers = 1, Spacing = 6.0, SearchRadius = 40.0 },
+    -- Models = modelo de cada carro, pela ordem (1.º carro → Models[1], 2.º → Models[2]...; volta ao início se houver
+    -- mais carros do que modelos): 1v1 → 1 Brioso; 2v2 → Brioso + Kuruma; 5v5 → 2 Brioso + 3 Kuruma.
+    -- Model = só o modelo de recurso dos carros fixos de defesa gravados sem modelo (não mexe nos já gravados).
+    Cars = { Models = { 'brioso', 'kuruma', 'kuruma', 'brioso', 'kuruma' }, Model = 'sultan', PerPlayers = 1,
+        Spacing = 6.0, SearchRadius = 40.0 },
     -- Parede da tempestade em quadriculado: linhas finas (cor r, g, b e opacidade 0-255) a formar quadrados de Cell metros,
     -- com Height metros de altura. Só se desenha o arco a menos de Range metros da câmara (para não pesar).
     -- Color/Alpha = linhas do quadriculado; FillColor/Fill = véu por trás (0-255); GlowColor = faixa clara junto ao chão

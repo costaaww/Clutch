@@ -630,6 +630,23 @@ const en: Record<string, string> = {
   'Todas as roupas estão incluídas no teu VIP até {0}. Comprar fica teu para sempre.': "All clothing is included in your VIP until {0}. Buying keeps it forever.",
   'VIP ativo até {0}: as skins com VIP podes usar enquanto durar.': "VIP active until {0}: skins marked VIP are yours to use while it lasts.",
   'VIP ativo até {0}: podes vestir todas as roupas no Vestuário.': "VIP active until {0}: you can wear all clothing in the Wardrobe.",
+  'Ver': "View",
+  'Pode sair nesta caixa · {0}%': "Can drop from this crate · {0}%",
+  'Ver a arma com esta skin': "View the weapon with this skin",
+  'Voltar à minha roupa': "Back to my outfit",
+  'faltam {0}': "{0} short",
+  'comprar': "buy",
+  'clique direito vende': "right click sells",
+  'fechar': "close",
+  'Colocar carro fixo': "Place fixed car",
+  'Escolhe o modelo e o lado: ficas ao volante de um carro de teste. Conduz até ao sítio e carrega em E para gravar (X ou /pvpfixo cancelar para desistir).': "Pick the model and side: you get behind the wheel of a test car. Drive it to the spot and press E to save (X or /pvpfixo cancelar to give up).",
+  'Modelo': "Model",
+  'Lado': "Side",
+  'outro modelo': "other model",
+  'Criar carro de teste': "Spawn test car",
+  'Cria um carro de teste neste sítio para o mudares de lugar': "Spawns a test car here so you can move it",
+  'Mover': "Move",
+  'Passar a {0}': "Change to {0}",
 }
 
 const DICTS: Record<string, Record<string, string>> = { en }

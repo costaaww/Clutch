@@ -49,8 +49,8 @@ export function LoadoutPage({ run }: { run: Run }) {
 
   return (
     <div className="lo">
-      {/* Pistolas e corpo a corpo lado a lado, principais por baixo: cabe tudo sem scroll. */}
-      {(['pistol', 'melee', 'primary'] as const).map(cat => (
+      {/* Pistolas em cima, armas principais a seguir e a faca (corpo a corpo) por baixo das principais. */}
+      {(['pistol', 'primary', 'melee'] as const).map(cat => (
         <section key={cat} className={`lo-section lo-${cat}`}>
           <h3 className="lo-kicker">{t(cat === 'pistol' ? 'Pistolas' : cat === 'primary' ? 'Armas principais' : 'Corpo a corpo')}</h3>
           <div className="lo-grid">
