@@ -286,6 +286,13 @@ Config.Crates = {
     },
 }
 
+-- Códigos promocionais (campo "Código" no Inventário). Chave = o código em minúsculas (o jogador escreve como
+-- quiser). Cada jogador só o usa uma vez (tabela pvp_codes_used). starts/ends = 'AAAA-MM-DD HH:MM:SS' na hora do
+-- servidor (Lisboa). crate/boxes = caixas dadas; keys = chaves grátis dessa caixa (abrem-na sem pagar Coins).
+Config.Codes = {
+    abertura = { starts = '2026-12-18 00:00:00', ends = '2026-12-18 23:59:59', crate = 'amberforge', boxes = 5, keys = 5 },
+}
+
 Config.Clothing = {
     -- Raridades (por esta ordem). price = Coins na compra direta no Vestuário; weight = probabilidade nas caixas
     -- (também para as skins de armas que estejam numa caixa, pela raridade da skin).
@@ -838,6 +845,11 @@ Config.Text = {
     DropDone = 'Drop de teste dado a %s: %s.',
     ClothNotToday = 'Esta peça não está na tua loja de hoje.',
     BoxNone = 'Não tens nenhuma caixa destas.',
+    CodeInvalid = 'Código inválido.',
+    CodeNotStarted = 'Este código ainda não está ativo.',
+    CodeExpired = 'Este código já expirou.',
+    CodeUsed = 'Já usaste este código.',
+    CodeRedeemed = 'Código ativado: recebeste %d caixas (%s) e %d chaves grátis.',
     StoreInvalid = 'Dados inválidos: verifica o id (letras, números, _ ou -), o nome, o preço, a data e as peças.',
     StoreLastBundle = 'Tem de ficar pelo menos um pacote de skins.',
     StoreSaveFailed = 'Não foi possível gravar data/shop.json.',

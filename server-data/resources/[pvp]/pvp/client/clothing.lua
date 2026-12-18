@@ -3,6 +3,7 @@ PVP.Forward('clothing:get', 'pvp:clothing:get')
 PVP.Forward('clothing:buy', 'pvp:clothing:buy')
 PVP.Forward('inventory:get', 'pvp:inventory:get')
 PVP.Forward('inventory:openBox', 'pvp:inventory:openBox')
+PVP.Forward('code:redeem', 'pvp:code:redeem') -- códigos promocionais (campo Código no Inventário)
 RegisterNUICallback('inventory:useSound', function(data, cb)
     local res = PVP.Localize(lib.callback.await('pvp:inventory:useSound', false, data))
     if res.ok then PVP.settings = res.settings end

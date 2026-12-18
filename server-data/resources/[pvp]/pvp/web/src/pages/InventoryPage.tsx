@@ -40,7 +40,9 @@ export function InventoryPage({ coins, run, onCoins, onSettings, sections, skin,
   const boxes = inv?.boxes ?? []
   // Quantas vezes tem cada item (só os repetidos vêm do servidor).
   const countBadge = (id: string) => { const n = inv?.counts?.[id] ?? 0; return n > 1 ? <span className="inv-count mono">×{n}</span> : null }
+  const [cratesKey, setCratesKey] = useState(0)
   const tabs = (
+    <div className="inv-bar">
     <nav className="shop-tabs">
       {INV_TABS.map(([id, label]) => (
         <button key={id} className={`shop-tab ${tab === id ? 'active' : ''}`} onClick={() => { setPreview(null); setTab(id) }}>
@@ -48,6 +50,8 @@ export function InventoryPage({ coins, run, onCoins, onSettings, sections, skin,
         </button>
       ))}
     </nav>
+    <RedeemCode run={run} onDone={() => { load(); setCratesKey(k => k + 1); setPreview(null); setTab('crates') }} />
+    </div>
   )
 
   if (preview?.kind === 'skin') {
@@ -71,7 +75,7 @@ export function InventoryPage({ coins, run, onCoins, onSettings, sections, skin,
       <div className="shop inv">
         {tabs}
         {/* Caixas: destaque com a abertura, o que pode sair e as caixas do jogador (CratesPage). */}
-        <CratesPage coins={coins} run={run} onCoins={onCoins} sections={sections} skin={skin} onView={onView} onChanged={load} embedded />
+        <CratesPage key={cratesKey} coins={coins} run={run} onCoins={onCoins} sections={sections} skin={skin} onView={onView} onChanged={load} embedded />
       </div>
     )
   }
@@ -180,5 +184,28 @@ export function InventoryPage({ coins, run, onCoins, onSettings, sections, skin,
         </section>
       ))}
     </div>
+  )
+}
+
+/** Campo "Código" (códigos promocionais, Config.Codes). O servidor valida tudo: existe, está dentro do prazo, ainda não foi usado. */
+function RedeemCode({ run, onDone }: { run: (event: string, data?: object) => Promise<Result>; onDone: () => void }) {
+  const [code, setCode] = useState('')
+  // A mensagem (sucesso, inválido, expirado, já usado) aparece como aviso: run() já a mostra.
+  const [busy, setBusy] = useState(false)
+  const clean = code.trim()
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!clean || busy) return
+    setBusy(true)
+    const res = await run('code:redeem', { code: clean })
+    setBusy(false)
+    if (res.ok) { setCode(''); onDone() }
+  }
+  return (
+    <form className="inv-code" onSubmit={submit}>
+      <input className="coin-redeem-input" placeholder={t('Código')} value={code} spellCheck={false} maxLength={32}
+        onChange={e => setCode(e.target.value)} />
+      <button className="btn" type="submit" disabled={!clean || busy}>{busy ? t('A verificar…') : t('Usar código')}</button>
+    </form>
   )
 }

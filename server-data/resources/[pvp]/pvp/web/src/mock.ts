@@ -46,7 +46,7 @@ const mockShop: ShopData = {
 }
 
 const mockRarities = [{ id: 'Common', label: 'Comum', color: '#b9bec7', price: 50, weight: 70 }, { id: 'Rare', label: 'Rara', color: '#5b9dff', price: 150, weight: 22 }, { id: 'Epic', label: 'Épica', color: '#bd7bff', price: 400, weight: 7 }, { id: 'Legendary', label: 'Lendária', color: '#ffb938', price: 1000, weight: 1 }]
-const mockBoxes = [{ id: 'roupa', label: 'Caixa de roupa', price: 120, items: [] as string[], count: 2 }, { id: 'armas', label: 'Caixa de Armas', price: 300, items: ['skin:combatpdw:boiler', 'cloth:m:torso_1:4'], weights: { 'skin:combatpdw:boiler': 5, 'cloth:m:torso_1:4': 95 } as Record<string, number>, count: 1 }]
+const mockBoxes: { id: string; label: string; price: number; items: string[]; weights?: Record<string, number>; count: number; keys?: number }[] = [{ id: 'roupa', label: 'Caixa de roupa', price: 120, items: [] as string[], count: 2 }, { id: 'armas', label: 'Caixa de Armas', price: 300, items: ['skin:combatpdw:boiler', 'cloth:m:torso_1:4'], weights: { 'skin:combatpdw:boiler': 5, 'cloth:m:torso_1:4': 95 } as Record<string, number>, count: 1 }]
 const mockEquipped: Record<string, string> = { assaultsmg: 'skin:assaultsmg:ember' }
 // Loadout no browser: duas armas com acessórios (o jogo envia todas, de shared/loadout.lua).
 const mockLoadout: LoadoutWeapon[] = [
@@ -179,11 +179,19 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
       sounds: [{ id: 'perfect', label: 'Perfeito' }, { id: 'beep', label: 'Bip' }], soundId: 'perfect', counts: { [owned[0]?.id ?? '']: 3 }, boxes: mockBoxes, howToEarn: ['Desafios diários e semanais', 'Passe de batalha (grátis e premium)', 'Oferecidas pela staff em eventos'], catalog: Object.fromEntries(mockShop.daily.map(s => [s.id, { ...s, rarityId: 'Rare' }])) } as Result
   } else if (event === 'inventory:useSound') {
     return { ok: true, settings: { killSound: true, killSoundId: String(payload.id), language: 'pt', weather: 'EXTRASUNNY', hour: 12, friendRequests: true, boostFps: false, radioVolume: 60, radioClicks: true } } as Result
+  } else if (event === 'code:redeem') {
+    if (String(payload.code).trim().toLowerCase() !== 'abertura') return { ok: false, error: 'Código inválido.' }
+    const box = mockBoxes.find(b => b.id === 'amberforge') ?? mockBoxes[0]
+    box.count = (box.count ?? 0) + 5
+    box.keys = (box.keys ?? 0) + 5
+    return { ok: true, message: 'Código ativado: recebeste 5 caixas (Caixa Amberforge) e 5 chaves grátis.' }
   } else if (event === 'inventory:openBox') {
     const box = mockBoxes.find(b => b.id === payload.id)!
     box.count -= 1
-    mockShop.coins -= box.price
-    return { ok: true, coins: mockShop.coins, id: 'cloth:m:torso_1:4', rarity: 'Rare', count: 2, result: 'Caixa aberta: recebeste Casaco 4 (Rara).' } as Result
+    const free = (box.keys ?? 0) > 0
+    if (free) box.keys = (box.keys ?? 0) - 1
+    else mockShop.coins -= box.price
+    return { ok: true, coins: mockShop.coins, keys: box.keys ?? 0, id: 'cloth:m:torso_1:4', rarity: 'Rare', count: 2, result: 'Caixa aberta: recebeste Casaco 4 (Rara).' } as Result
   } else if (event === 'admin:store') {
     const rar = [{ id: 'Common', label: 'Comum', color: '#b9bec7', price: 1000 }, { id: 'Rare', label: 'Rara', color: '#5b9dff', price: 3500 }, { id: 'Epic', label: 'Épica', color: '#bd7bff', price: 5000 }]
     return { ok: true, message: payload.action === 'get' ? undefined : 'Loja atualizada.', today: '2026-12-17', bundleNow: 'sunken',

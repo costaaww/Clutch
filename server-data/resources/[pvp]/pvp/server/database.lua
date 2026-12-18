@@ -170,6 +170,22 @@ function DB.Migrate()
         MySQL.query.await('ALTER TABLE `pvp_equipped` DROP FOREIGN KEY `fk_pvp_equipped_owned`')
         print('^2[pvp] base de dados: skins do VIP já podem ficar equipadas (pvp_equipped sem a FK do inventário)^7')
     end
+    -- Códigos promocionais (Config.Codes): a chave primária impede usar o mesmo código duas vezes, mesmo com cliques rápidos.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_codes_used` (
+  `identifier` VARCHAR(60) NOT NULL,
+  `code` VARCHAR(32) NOT NULL,
+  `used_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`identifier`, `code`),
+  CONSTRAINT `fk_pvp_codes_used_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    -- Chaves grátis por caixa (dadas pelos códigos): abrir uma caixa dessas gasta uma chave antes de cobrar Coins.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_crate_keys` (
+  `identifier` VARCHAR(60) NOT NULL,
+  `crate_id` VARCHAR(32) NOT NULL,
+  `amount` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`identifier`, `crate_id`),
+  CONSTRAINT `fk_pvp_crate_keys_player` FOREIGN KEY (`identifier`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
     -- Compras Tebex (server/tebex.lua): as pendentes (conta cfx.re que ainda não entrou) ficam sem identifier.
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_tebex_transactions` (
   `transaction_id` VARCHAR(64) NOT NULL,
@@ -412,16 +428,44 @@ function DB.Purchase(identifier, itemIds, price, balanceAfter, reference)
 end
 
 --- Abre uma caixa: tira a caixa do inventário, dá a recompensa e cobra a chave, tudo na mesma transação.
-function DB.OpenBox(identifier, boxId, rewardId, price, balanceAfter, reference)
+--- keyCrate = id da caixa: gasta uma chave grátis (pvp_crate_keys) em vez de cobrar (price deve vir a 0).
+function DB.OpenBox(identifier, boxId, rewardId, price, balanceAfter, reference, keyCrate)
     local queries = {
         { query = 'DELETE FROM pvp_inventory WHERE identifier = ? AND item_id = ?', values = { identifier, boxId } },
         -- Repetido: soma 1 à quantidade (as caixas podem dar o que o jogador já tem).
         { query = "INSERT INTO pvp_inventory (identifier, item_id, source) VALUES (?, ?, 'reward') ON DUPLICATE KEY UPDATE quantity = quantity + 1", values = { identifier, rewardId } },
     }
+    if keyCrate then
+        -- amount é UNSIGNED: sem chaves, o UPDATE falha e a transação inteira também.
+        queries[#queries + 1] = { query = 'UPDATE pvp_crate_keys SET amount = amount - 1 WHERE identifier = ? AND crate_id = ?', values = { identifier, keyCrate } }
+    end
     if price > 0 then
-        queries[3] = { query = 'UPDATE pvp_players SET coins = coins - ? WHERE identifier = ?', values = { price, identifier } }
-        queries[4] = { query = "INSERT INTO pvp_coin_log (identifier, delta, balance_after, reason, reference) VALUES (?, ?, ?, 'shop', ?)",
+        queries[#queries + 1] = { query = 'UPDATE pvp_players SET coins = coins - ? WHERE identifier = ?', values = { price, identifier } }
+        queries[#queries + 1] = { query = "INSERT INTO pvp_coin_log (identifier, delta, balance_after, reason, reference) VALUES (?, ?, ?, 'shop', ?)",
             values = { identifier, -price, balanceAfter, reference } }
+    end
+    return MySQL.transaction.await(queries)
+end
+
+--- Chaves grátis do jogador: { [caixa] = n } (só as que tem).
+function DB.CrateKeys(identifier)
+    local keys = {}
+    for _, row in ipairs(MySQL.query.await('SELECT crate_id, amount FROM pvp_crate_keys WHERE identifier = ? AND amount > 0', { identifier }) or {}) do
+        keys[row.crate_id] = math.tointeger(row.amount)
+    end
+    return keys
+end
+
+--- Usa um código: regista-o, dá as caixas e as chaves grátis, tudo na mesma transação. Se o jogador já o usou,
+--- a chave primária de pvp_codes_used faz falhar a transação inteira (não dá nada). Devolve true se gravou.
+function DB.RedeemCode(identifier, code, boxIds, crateId, keys)
+    local queries = { { query = 'INSERT INTO pvp_codes_used (identifier, code) VALUES (?, ?)', values = { identifier, code } } }
+    for _, id in ipairs(boxIds) do
+        queries[#queries + 1] = { query = "INSERT INTO pvp_inventory (identifier, item_id, source) VALUES (?, ?, 'reward')", values = { identifier, id } }
+    end
+    if keys > 0 then
+        queries[#queries + 1] = { query = 'INSERT INTO pvp_crate_keys (identifier, crate_id, amount) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE amount = amount + VALUES(amount)',
+            values = { identifier, crateId, keys } }
     end
     return MySQL.transaction.await(queries)
 end

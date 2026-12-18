@@ -586,18 +586,81 @@ function Store.GiveBoxes(src, crateId, count, by)
     local p, crate = PVP.Players[src], Store.Crate(crateId)
     if not p then return nil, T.PlayerNotFound end
     if not crate then return nil, T.CrateUnknown end
-    -- ids únicos 'box:<caixa>:<tempo><n>' (n sequencial a partir de um número ao acaso; salta os que já tem)
-    local ids, seq, now = {}, math.random(0, 9999), os.time()
-    while #ids < count do
-        seq = seq + 1
-        local id = ('box:%s:%d%04d'):format(crate.id, now, seq % 10000)
-        if not p.inventory[id] then ids[#ids + 1] = id end
-    end
+    local ids = Store.BoxIds(p.inventory, crate.id, count)
     if not DB.GiveItems(p.identifier, ids, by or 'admin') then return nil, T.ServerError end
     for _, id in ipairs(ids) do p.inventory[id] = os.time() end
     PVP.Notify(src, 'success', count == 1 and T.BoxReceived:format(crate.label) or T.BoxesReceived:format(count, crate.label))
     return count
 end
+
+--- `count` ids novos de caixa 'box:<caixa>:<tempo><n>' (n sequencial a partir de um número ao acaso; salta os que já tem).
+function Store.BoxIds(inventory, crateId, count)
+    local ids, seq, now = {}, math.random(0, 9999), os.time()
+    while #ids < count do
+        seq = seq + 1
+        local id = ('box:%s:%d%04d'):format(crateId, now, seq % 10000)
+        if not inventory[id] then ids[#ids + 1] = id end
+    end
+    return ids
+end
+
+-- ---------------------------------------------------------------------------
+-- Códigos promocionais (Config.Codes): campo "Código" no Inventário. Tudo validado aqui; a NUI só envia o texto.
+
+--- 'AAAA-MM-DD HH:MM:SS' (hora do servidor) → os.time, ou nil.
+local function codeTime(s)
+    local y, mo, d, h, mi, se = tostring(s or ''):match('^(%d%d%d%d)%-(%d%d)%-(%d%d) (%d%d):(%d%d):(%d%d)$')
+    return y and os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = tonumber(se) })
+end
+
+--- Estado de um código num instante: código normalizado e definição, ou nil e o erro.
+function Store.CheckCode(raw, now)
+    local code = type(raw) == 'string' and raw:gsub('^%s+', ''):gsub('%s+$', ''):lower() or ''
+    local def = #code <= 32 and code:match('^[%w_%-]+$') and Config.Codes[code]
+    if not def then return nil, T.CodeInvalid end
+    local starts, ends = codeTime(def.starts), codeTime(def.ends)
+    if starts and now < starts then return nil, T.CodeNotStarted end
+    if ends and now > ends then return nil, T.CodeExpired end
+    return code, def
+end
+
+do -- autoverificação (código de teste temporário: não depende do que está em Config.Codes)
+    Config.Codes.__teste = { starts = '2026-12-18 00:00:00', ends = '2026-12-18 23:59:59' }
+    local noon = codeTime('2026-12-18 12:00:00')
+    assert(Store.CheckCode('  __TESTE ', noon) == '__teste')
+    assert(select(2, Store.CheckCode('__teste', codeTime('2026-12-19 00:00:00'))) == T.CodeExpired)
+    assert(select(2, Store.CheckCode('__teste', codeTime('2026-12-17 23:59:59'))) == T.CodeNotStarted)
+    assert(select(2, Store.CheckCode('nada', noon)) == T.CodeInvalid and select(2, Store.CheckCode(nil, noon)) == T.CodeInvalid)
+    Config.Codes.__teste = nil
+    assert(#Store.BoxIds({}, 'amberforge', 5) == 5)
+end
+
+lib.callback.register('pvp:code:redeem', function(src, data)
+    local p = PVP.Players[src]
+    if not p then return { ok = false, error = T.NotLoaded } end
+    if buying[src] or not Utils.Throttle(src, 'code:redeem', 2000) then return { ok = false, error = T.TooFast } end
+    local code, def = Store.CheckCode(type(data) == 'table' and data.code, os.time())
+    if not code then return { ok = false, error = def } end
+    local crate = Store.Crate(def.crate)
+    if not crate then return { ok = false, error = T.CrateUnknown } end
+    if MySQL.scalar.await('SELECT 1 FROM pvp_codes_used WHERE identifier = ? AND code = ?', { p.identifier, code }) then
+        return { ok = false, error = T.CodeUsed }
+    end
+    local boxes, keys = math.tointeger(def.boxes) or 0, math.tointeger(def.keys) or 0
+    local ids = Store.BoxIds(p.inventory, crate.id, boxes)
+    buying[src] = true
+    local ok = DB.RedeemCode(p.identifier, code, ids, crate.id, keys)
+    buying[src] = nil
+    -- Falhou: quase sempre porque já estava usado (dois pedidos ao mesmo tempo); a chave primária não deixou duplicar.
+    if not ok then
+        local used = MySQL.scalar.await('SELECT 1 FROM pvp_codes_used WHERE identifier = ? AND code = ?', { p.identifier, code })
+        return { ok = false, error = used and T.CodeUsed or T.ServerError }
+    end
+    if PVP.Players[src] ~= p then return { ok = false } end
+    for _, id in ipairs(ids) do p.inventory[id] = os.time() end
+    print(('[pvp] código %s usado por %s (pid %s): %dx %s + %d chaves'):format(code, GetPlayerName(src) or '?', tostring(p.pid), boxes, crate.id, keys))
+    return { ok = true, message = T.CodeRedeemed:format(boxes, crate.label, keys), crate = crate.id }
+end)
 
 --- Recompensas que ainda podem sair a este jogador: { id, ... }. items vazio = todas as peças de roupa pagas.
 function Store.Drops(crate, sex, inventory)
@@ -703,6 +766,8 @@ lib.callback.register('pvp:inventory:get', function(src)
         end
     end
     table.sort(boxes, function(a, b) return a.label < b.label end)
+    local keys = DB.CrateKeys(p.identifier)
+    for _, b in ipairs(boxes) do b.keys = keys[b.id] end -- chaves grátis (códigos)
     local sounds = {}
     for _, s in ipairs(Config.Settings.KillSounds) do
         if Settings.OwnsSound(p.inventory, s.id) then sounds[#sounds + 1] = { id = s.id, label = s.label } end
@@ -732,12 +797,15 @@ lib.callback.register('pvp:inventory:openBox', function(src, data)
     local box = crateId and (Store.Boxes(p.inventory)[crateId] or {})[1]
     if not box then return { ok = false, error = T.BoxNone } end
     local crate = Store.CrateFor(crateId)
-    if p.coins < crate.price then return { ok = false, error = T.NotEnoughCoins } end
-    local id = Store.Roll(Store.Drops(crate, Clothing.Sex(p.skin and p.skin.sex), p.inventory), math.random, crate.weights)
-    if not id then return { ok = false, error = T.CrateEmpty } end
-
     buying[src] = true
-    local ok = DB.OpenBox(p.identifier, box, id, crate.price, p.coins - crate.price, 'crate:' .. crate.id)
+    -- Chave grátis (códigos): gasta-se antes de cobrar Coins.
+    local keys = DB.CrateKeys(p.identifier)[crate.id] or 0
+    local price = keys > 0 and 0 or crate.price
+    if p.coins < price then buying[src] = nil return { ok = false, error = T.NotEnoughCoins } end
+    local id = Store.Roll(Store.Drops(crate, Clothing.Sex(p.skin and p.skin.sex), p.inventory), math.random, crate.weights)
+    if not id then buying[src] = nil return { ok = false, error = T.CrateEmpty } end
+
+    local ok = DB.OpenBox(p.identifier, box, id, price, p.coins - price, 'crate:' .. crate.id, keys > 0 and crate.id or nil)
     buying[src] = nil
     if not ok then return { ok = false, error = T.PurchaseFailed } end
     if PVP.Players[src] ~= p then return { ok = false } end
@@ -748,12 +816,13 @@ lib.callback.register('pvp:inventory:openBox', function(src, data)
     p.inventory[id] = p.inventory[id] or os.time()
     p.counts = p.counts or {}
     p.counts[id] = count > 1 and count or nil
-    p.coins = p.coins - crate.price
+    p.coins = p.coins - price
     TriggerClientEvent('pvp:coins', src, p.coins)
     if Clothing.Parse(id) then TriggerClientEvent('pvp:clothing:owned', src, id) end
     local rarity = Clothing.Rarity[Store.RarityOf(id)] or Clothing.Rarity.Common
     -- result (e não message): a NUI só o mostra quando a roleta pára, para não estragar a surpresa.
-    return { ok = true, result = T.CrateReceived:format(rewardName(id), rarity.label), coins = p.coins, id = id, rarity = rarity.id, count = count }
+    return { ok = true, result = T.CrateReceived:format(rewardName(id), rarity.label), coins = p.coins, id = id, rarity = rarity.id, count = count,
+        keys = math.max(0, keys - 1) }
 end)
 
 AddEventHandler('playerDropped', function() buying[source] = nil end)

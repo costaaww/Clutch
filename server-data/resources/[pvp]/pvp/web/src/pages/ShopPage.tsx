@@ -489,7 +489,7 @@ export function fanfare(level: number) {
 
 /** Caixas do Inventário: carregar mostra o que pode sair; abrir (paga a chave) roda a roleta (estilo CS). O sorteio é feito no servidor.
  *  Podem dar roupa (do sexo do jogador) e skins de armas (catalog = dados dessas skins; ownedSkins = as que já tem). */
-export interface Crate { id: string; label: string; price: number; items: string[]; weights?: Record<string, number>; count?: number }
+export interface Crate { id: string; label: string; price: number; items: string[]; weights?: Record<string, number>; count?: number; /** chaves grátis (códigos): abrem sem pagar */ keys?: number }
 
 /** Veste as peças no boneco do lobby (como no Vestuário) e põe a câmara na zona da peça. Ao sair, o boneco volta à skin guardada. */
 export function ClothesStage({ items, focus, skin, sections, onView, children }: { items: string[]; focus: string; skin: Skin; sections: WardrobeSection[]; onView: (view: WardrobeView) => void; children: React.ReactNode }) {
