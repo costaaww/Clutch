@@ -605,12 +605,13 @@ local function drawStormOverlay(z)
         if x1 <= x0 or y1 <= y0 then return end
         DrawRect((x0 + x1) / 2 / rx, (y0 + y1) / 2 / ry, (x1 - x0) / rx, (y1 - y0) / ry, c[1], c[2], c[3], a)
     end
-    local top, bottom = math.floor(cy - r), math.ceil(cy + r)
+    local top, bottom = math.floor(cy - r), math.floor(cy + r)
     box(Lp, Tp, Lp + Wp, top)          -- acima do círculo
     box(Lp, bottom, Lp + Wp, Tp + Hp)  -- abaixo do círculo
     local y0 = math.max(Tp, top)
-    while y0 < math.min(Tp + Hp, bottom) do
-        local y1 = y0 + 2
+    local yEnd = math.min(Tp + Hp, bottom)
+    while y0 < yEnd do
+        local y1 = math.min(y0 + 2, yEnd) -- a última faixa acaba onde começa o retângulo de baixo (sem risco)
         local d = (y0 + y1) / 2 - cy
         if math.abs(d) >= r then
             box(Lp, y0, Lp + Wp, y1)

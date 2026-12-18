@@ -118,7 +118,7 @@ Config.Storm = {
         -- vermelho não bater certo com a linha branca, afina em jogo com /pvpradar calib escala|x|y <valor> (imprime a
         -- linha para pôr aqui). Scale = metros que cabem em meia altura do radar ÷ Distance; X/Y = desvio do centro
         -- (fração da largura/altura do radar, + = direita/baixo). Colour/Alpha = cor do lado de fora; LineAlpha = linha.
-        Overlay = { Distance = 200.0, Scale = 1.0, X = 0.0, Y = 0.0, Colour = { 255, 55, 70 }, Alpha = 85, LineAlpha = { 255, 150 } },
+        Overlay = { Distance = 90.0, Scale = 1.0, X = 0.0, Y = 0.0, Colour = { 255, 55, 70 }, Alpha = 85, LineAlpha = { 255, 150 } },
         RingWidth = 9.0, -- 'thick': grossura da linha do anel, em metros do mapa
         RingAlpha = { 235, 150 }, -- 'thick': opacidade da linha da zona atual e da seguinte
         -- 'thick': fora da zona atual fica pintado até Depth metros para lá do anel (o que se vê no radar). Colour é
