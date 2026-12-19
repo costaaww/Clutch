@@ -1,6 +1,7 @@
 fx_version 'cerulean'
 game 'gta5'
 lua54 'yes'
+node_version '22' -- server/discord_bot.js usa o WebSocket e o fetch do Node 22
 
 name 'pvp'
 description 'Servidor PvP competitivo — resource único'
@@ -46,6 +47,8 @@ server_scripts {
     'server/progression.lua',
     'server/friends.lua',
     'server/whitelist.lua',
+    'server/playtime.lua',
+    'server/discord_bot.js', -- bot do Discord: comando /playtime (ligação ao gateway do Discord)
     'server/ruin.lua',
     'server/admin.lua',
     'server/anticheat.lua',

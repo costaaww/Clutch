@@ -97,6 +97,8 @@ pvp/
 │  ├─ wardrobe.lua           skins de armas (ver/equipar), state bag pvpSkins, gravar aparência
 │  ├─ loadout.lua            XP de arma, acessórios, comando pvp_setweaponlevel
 │  ├─ reports.lua            Reports: webhook do Discord (reports e alertas anti-batota)
+│  ├─ playtime.lua           Playtime: tempo de jogo (pvp_players.playtime), gravado a cada 5 min e ao sair
+│  ├─ discord_bot.js         bot do Discord (JS, Node 22): gateway + comando /playtime
 │  ├─ seasons.lua            Seasons: temporada ativa, mudança de temporada, comando pvp_newseason
 │  ├─ progression.lua        Progression: desafios diários/semanais e passe de batalha
 │  └─ friends.lua            Friends: amigos, pedidos, bloqueios
@@ -167,6 +169,8 @@ Ordem do manifesto: `@ox_lib/init.lua`, `@es_extended/imports.lua`, depois os sh
 ---
 
 **Avatar do Discord** (`PVP.FetchAvatar` em `server/main.lua`): ao entrar, o servidor pede o utilizador à API do Discord com o token do bot (convar só do servidor `discord:botToken`) e grava o URL validado (`PVP.AvatarUrl`, só `cdn.discordapp.com`) em `pvp_players.avatar`. Vai com o grupo, banimento de mapas, tabela da partida/resultado, amigos e ranking (campo `avatar`). Sem token ou sem Discord ligado ao FiveM: fica o último gravado ou a inicial do nome (`web/src/components/Avatar.tsx`). O URL contém o ID do Discord do jogador.
+
+**Tempo de jogo e /playtime no Discord**: `server/playtime.lua` conta os segundos com a conta carregada (de `loadPlayer` a `playerDropped`) e soma-os em `pvp_players.playtime` a cada 5 min, ao sair e no stop do resource (se o servidor cair perde-se no máximo 5 min). `server/discord_bot.js` liga o bot da whitelist (`discord:botToken`) ao gateway do Discord e regista no servidor `discord:guildId` o comando `/playtime` (só esse comando, por POST: os outros da aplicação ficam). Uso: `/playtime` (top 10), `/playtime utilizador:@membro`, `/playtime jogador:#123 | nome | ID do Discord | top`. Aberto a todos (só lê). Os ligados contam com o tempo ainda não gravado (export `playtimeLive`) e aparecem com 🟢. Desligar: `set pvp_discord_comandos 0`.
 
 ## 6. Comunicação client ↔ servidor ↔ NUI
 
@@ -707,7 +711,7 @@ Todas usam o `identifier` do ESX e têm chaves estrangeiras para `pvp_players` c
 | Tabela | Conteúdo |
 |---|---|
 | `pvp_seasons` | temporadas (id, name, starts_at, ends_at, active) |
-| `pvp_players` | conta: identifier, **pid**, name (FiveM), **nickname**, **coins**, datas |
+| `pvp_players` | conta: identifier, **pid**, name (FiveM), **nickname**, **coins**, **playtime** (segundos de jogo), datas |
 | `pvp_stats` | totais: kills, deaths, assists, headshots, matches_played, wins, losses, mvps |
 | `pvp_ranking` | por (identifier, season_id, mode='geral'): mmr, peak, wins, losses, streaks |
 | `pvp_season_history` | snapshot final da temporada + `rewarded` |

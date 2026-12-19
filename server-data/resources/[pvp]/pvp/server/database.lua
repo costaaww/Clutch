@@ -162,6 +162,11 @@ function DB.Migrate()
     if not hasColumn('pvp_players', 'avatar') then
         MySQL.query.await('ALTER TABLE pvp_players ADD COLUMN avatar VARCHAR(160) NULL')
     end
+    -- Tempo de jogo em segundos (server/playtime.lua; lido pelo /playtime do bot do Discord). Só acrescenta a coluna.
+    if not hasColumn('pvp_players', 'playtime') then
+        MySQL.query.await('ALTER TABLE pvp_players ADD COLUMN playtime INT UNSIGNED NOT NULL DEFAULT 0')
+        print('^2[pvp] base de dados: coluna de tempo de jogo criada (pvp_players.playtime)^7')
+    end
     -- Skins incluídas no VIP não estão no inventário: a FK (equipada => comprada) impedia gravá-las e a escolha
     -- perdia-se. Sai só a regra (nenhum dado é apagado); o servidor já valida (Vip.CanUse) e Vip.Enforce tira, ao
     -- entrar, as que deixaram de poder ser usadas.

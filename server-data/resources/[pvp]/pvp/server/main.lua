@@ -190,6 +190,7 @@ local function loadPlayer(src, xPlayer)
     Party.OnPlayerLoaded(src)
     PVP.FetchAvatar(src)
     Tebex.OnPlayerLoaded(src) -- compras Tebex feitas antes de a conta existir (ou com o jogador fora)
+    Playtime.Start(src, xPlayer.identifier) -- tempo de jogo (server/playtime.lua)
     TriggerClientEvent('pvp:client:ready', src, true)
 end
 
@@ -205,6 +206,7 @@ AddEventHandler('playerDropped', function()
     Matches.OnPlayerDropped(src)
     Game.OnPlayerDropped(src)
     Party.OnPlayerDropped(src)
+    Playtime.Stop(src)
     PVP.Players[src] = nil
     Utils.ClearThrottle(src)
 end)

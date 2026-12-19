@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS `pvp_players` (
   `name` VARCHAR(64) NOT NULL,
   `nickname` VARCHAR(16) NULL,
   `coins` INT UNSIGNED NOT NULL DEFAULT 0,
+  `playtime` INT UNSIGNED NOT NULL DEFAULT 0, -- segundos de jogo (server/playtime.lua)
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `last_seen` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`identifier`),
