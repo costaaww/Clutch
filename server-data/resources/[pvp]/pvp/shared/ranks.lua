@@ -10,13 +10,13 @@ Ranks = {
 
     -- Ordenados do mais baixo para o mais alto. max = nil no último rank.
     List = {
-        { id = 'bronze',   name = 'Bronze',    color = '#b8784a', min = 0,    max = 799 },
-        { id = 'silver',   name = 'Prata',     color = '#b4bec8', min = 800,  max = 1199 },
-        { id = 'gold',     name = 'Ouro',      color = '#e6b84a', min = 1200, max = 1599 },
-        { id = 'platinum', name = 'Platina',   color = '#46c1c4', min = 1600, max = 1999 },
-        { id = 'diamond',  name = 'Diamante',  color = '#7d8cff', min = 2000, max = 2399 },
-        { id = 'emerald',  name = 'Esmeralda', color = '#34d17d', min = 2400, max = 2799 },
-        { id = 'master',   name = 'Mestre',    color = '#d05cff', min = 2800 },
+        { id = 'bronze',   name = 'Bronze',    color = '#b8784a', min = 0,    max = 499 },
+        { id = 'silver',   name = 'Prata',     color = '#b4bec8', min = 500,  max = 749 },
+        { id = 'gold',     name = 'Ouro',      color = '#e6b84a', min = 750,  max = 999 },
+        { id = 'platinum', name = 'Platina',   color = '#46c1c4', min = 1000, max = 1249 },
+        { id = 'diamond',  name = 'Diamante',  color = '#7d8cff', min = 1250, max = 1499 },
+        { id = 'emerald',  name = 'Esmeralda', color = '#34d17d', min = 1500, max = 1749 },
+        { id = 'master',   name = 'Mestre',    color = '#d05cff', min = 1750 },
     },
 }
 
@@ -57,8 +57,8 @@ end
 
 -- Self-check (corre ao iniciar o resource).
 assert(Ranks.FromMMR(0).id == 'bronze' and Ranks.FromMMR(0).division == 1)
-assert(Ranks.FromMMR(799).id == 'bronze' and Ranks.FromMMR(799).division == 3 and Ranks.FromMMR(799).toNext == 1)
-assert(Ranks.FromMMR(266).division == 1 and Ranks.FromMMR(266).toNext == 1 and Ranks.FromMMR(267).division == 2)
-assert(Ranks.FromMMR(800).id == 'silver' and Ranks.FromMMR(800).division == 1)
+assert(Ranks.FromMMR(499).id == 'bronze' and Ranks.FromMMR(499).division == 3 and Ranks.FromMMR(499).toNext == 1)
+assert(Ranks.FromMMR(166).division == 1 and Ranks.FromMMR(166).toNext == 1 and Ranks.FromMMR(167).division == 2)
+assert(Ranks.FromMMR(500).id == 'silver' and Ranks.FromMMR(500).division == 1)
 assert(Ranks.FromMMR(-50).id == 'bronze')
 assert(Ranks.FromMMR(9000).id == 'master' and Ranks.FromMMR(9000).toNext == nil)

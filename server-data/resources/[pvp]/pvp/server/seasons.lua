@@ -109,4 +109,4 @@ RegisterCommand('pvp_newseason', function(source)
 end, true)
 
 assert(Seasons.SoftReset(Ranks.StartMMR) == Ranks.StartMMR and Seasons.SoftReset(Ranks.StartMMR + 1000) == math.floor(Ranks.StartMMR + 1000 * C.Keep))
-assert(rankCase():find("WHEN mmr >= 2800 THEN 'master'", 1, true))
+assert(rankCase():find("WHEN mmr >= 1750 THEN 'master'", 1, true))
