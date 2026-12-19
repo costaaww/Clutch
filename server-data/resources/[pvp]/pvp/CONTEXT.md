@@ -822,3 +822,19 @@ Muitos módulos têm blocos `assert` que correm no arranque: ranks, matchmaker, 
 - `pvp:wardrobe:saveSkin` recusa roupa que o jogador não tem (`Clothing.Unowned`). Na 1.ª entrada depois desta mudança cada jogador recebe as peças que tinha vestidas (`Clothing.Migrate`, marcador `cloth:migrated`).
 - Obter: compra direta no Vestuário pelo preço da raridade (`pvp:clothing:buy`); caixa de roupa (`Clothing.GiveCrate`, peça aleatória por obter) nos níveis 3/8/13/18 do passe grátis e nos desafios semanais (`crate = true`).
 - `/pvpfotos` (admin): mede quantas peças há (`data/clothing.json`, necessário para comprar e para as caixas) e fotografa cada uma num fundo verde com o screenshot-basic; a NUI tira o verde e o servidor grava `clothes/<m|f>_<campo>_<n>.webp`. Variantes: `/pvpfotos contar`, `/pvpfotos torso_1`, `/pvpfotos parar`. Depois: `refresh` + `restart pvp`.
+
+---
+
+## 23. Modo Ruína (só staff: `shared/ruin.lua`, `server/ruin.lua`, `client/ruin.lua`, `web/src/components/Ruin.tsx`)
+
+- Mundo aberto com zombies no bucket 7777. Entra-se pelo Jogar (botão só para staff com `Config.Ruin.StaffOnly`), sem fila. As mecânicas vêm de um modo de sobrevivência de outro servidor, mas o nome, os textos, o código e as imagens são do Clutch: não copiar nada de outros servidores.
+- **Bases** (zonas seguras, sem dano e sem zombies) com NPCs: loja, armeiro, garagem, cofre, médico, viagens e saída para o lobby. A posição por defeito é um ângulo e uma distância a partir do centro. A staff muda-a com `/ruina npc <papel> [reset]`, que grava em `data/ruin_npcs.json`.
+- **Inventário:** mochila (perde-se ao morrer fora de uma base e fica no chão como contentor `bag`), contentor protegido (3 kg, nunca se perde) e cofre (só nas bases; o mercado vende daqui e entrega aqui). A mochila leva mais peso com o nível (`BagLevels`).
+- **Teclas** (só com o painel fechado): TAB ou I inventário, 1–5 atalhos, F1 melhor cura, F2 melhor colete, K guardar veículo, E falar com um NPC, vasculhar um corpo ou abrir uma mochila no chão.
+- **Zombies:** tipos normal, corredor e bruto (`Zombies.Types`). Quando um morre, o servidor cria um contentor escondido ligado ao corpo pelos state bags `ruinLoot` e `ruinSearched`. Vasculha-se com E (`pvp:ruin:search`, que valida a distância).
+- **Zona quente:** só uma ativa, muda de hora a hora (`HotRotate`), com dinheiro e XP a dobrar e caixas do céu.
+- **Combate:** dano entre jogadores fora das bases liga o "em combate" (20 s). Sair do jogo em combate conta como morte e larga a mochila.
+- **Mercado** entre jogadores: tabela `pvp_ruin_market`, taxa de 5 %. O que se vende com o vendedor fora do modo fica em `pvp_ruin.market_pending` e entra no próximo `load`.
+- **Classificação:** top 30 por XP (cache de 30 s). Usa a coluna `pvp_ruin.name`, sem JOIN com `pvp_players`, por causa das collations diferentes na VPS.
+- **Tabelas:** `pvp_ruin` (as colunas novas são criadas com verificação em `information_schema`) e `pvp_ruin_market`.
+- **Staff:** `/ruina dinheiro|xp <valor>`, `/ruina caixa`, `/ruina zona`, `/ruina npc <papel> [reset]`.
