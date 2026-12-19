@@ -85,9 +85,9 @@ Shop.Vip = {
     days = 30,
     maxDays = 365, -- máximo acumulado
     tiers = {
-        { id = 'clothes', label = 'Acesso Roupas', price = 2000, clothes = true },
-        { id = 'weapons', label = 'Acesso Armas',  price = 2500, weapons = true },
-        { id = 'all',     label = 'Acesso All',    price = 3000, clothes = true, weapons = true, best = true },
+        { id = 'clothes', label = 'Acesso Roupas', price = 1000, clothes = true },
+        { id = 'weapons', label = 'Acesso Armas',  price = 1000, weapons = true },
+        { id = 'all',     label = 'Acesso All',    price = 1500, clothes = true, weapons = true, best = true },
     },
     exclude = {},
 }

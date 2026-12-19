@@ -18,9 +18,9 @@ const now = Math.floor(Date.now() / 1000)
 const mockVip = {
   days: 30, maxDays: 365, now, clothes: now + 18 * 86400,
   tiers: [
-    { id: 'clothes', label: 'Acesso Roupas', price: 2000, clothes: true, weapons: false, best: false, ends: now + 18 * 86400 },
-    { id: 'weapons', label: 'Acesso Armas', price: 2500, clothes: false, weapons: true, best: false },
-    { id: 'all', label: 'Acesso All', price: 3000, clothes: true, weapons: true, best: true },
+    { id: 'clothes', label: 'Acesso Roupas', price: 1000, clothes: true, weapons: false, best: false, ends: now + 18 * 86400 },
+    { id: 'weapons', label: 'Acesso Armas', price: 1000, clothes: false, weapons: true, best: false },
+    { id: 'all', label: 'Acesso All', price: 1500, clothes: true, weapons: true, best: true },
   ],
 } as { days: number; maxDays: number; now: number; clothes?: number; weapons?: number; tiers: { id: string; label: string; price: number; clothes: boolean; weapons: boolean; best: boolean; ends?: number }[] }
 
