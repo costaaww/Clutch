@@ -235,11 +235,10 @@ RegisterNetEvent('pvp:ffa:staffPoints', function(list)
     drawBlips()
 end)
 
-RegisterNetEvent('pvp:ffa:staffShow', function(list)
-    staffPoints = type(list) == 'table' and list or {}
-    staffShow = not staffShow
+local function setShow(on)
+    if staffShow == on then return end
+    staffShow = on
     drawBlips()
-    TriggerEvent('chat:addMessage', { args = { 'FFA', staffShow and ('%d spawns à vista. /pvpffa ver para esconder.'):format(#staffPoints) or 'Spawns escondidos.' } })
     if not staffShow then return end
     CreateThread(function()
         while staffShow do
@@ -266,6 +265,64 @@ RegisterNetEvent('pvp:ffa:staffShow', function(list)
             Wait(0)
         end
     end)
+end
+
+RegisterNetEvent('pvp:ffa:staffShow', function(list)
+    staffPoints = type(list) == 'table' and list or {}
+    setShow(not staffShow)
+    TriggerEvent('chat:addMessage', { args = { 'FFA', staffShow and ('%d spawns à vista. /pvpffa ver para esconder.'):format(#staffPoints) or 'Spawns escondidos.' } })
+end)
+
+-- Gestor de spawns do FFA (/pvpffa, só admins), como o gestor de mapas: a NUI só pede, o servidor confirma o
+-- admin e usa a posição dele. "Ir" fecha o menu e leva-te ao spawn; volta com /pvpffa.
+local menuOpen = false
+
+local function notify(kind, text) PVP.SendUI('notify', { type = kind, text = text }) end
+
+local function request(data)
+    local res = lib.callback.await('pvp:ffaadmin', false, data)
+    if type(res) ~= 'table' then return { ok = false, error = 'Sem resposta do servidor.' } end
+    if res.state then res.state.showing = staffShow end
+    return res
+end
+
+local function setMenu(on, state)
+    menuOpen = on
+    SetNuiFocus(on, on)
+    if on then PVP.SendUI('ffaspawns:open', state) else PVP.SendUI('ffaspawns:close') end
+end
+
+local function openMenu()
+    if Game and Game.active then return notify('error', 'Não podes usar isto durante uma partida.') end
+    local res = request({ action = 'list' })
+    if not res.ok then return notify('error', res.error or Config.Text.NoPermission) end
+    if Lobby and Lobby.open then PVP.CloseLobby() end
+    setMenu(true, res.state)
+end
+
+RegisterNetEvent('pvp:ffa:staffMenu', function() CreateThread(openMenu) end)
+
+RegisterNUICallback('ffaspawns:close', function(_, cb)
+    cb({})
+    setMenu(false)
+end)
+
+RegisterNUICallback('ffaspawns:action', function(data, cb)
+    if type(data) ~= 'table' then return cb({ ok = false }) end
+    if data.action == 'show' then
+        local res = request({ action = 'list' })
+        if not res.ok then return cb(res) end
+        staffPoints = res.state.spawns or {}
+        setShow(data.value == true)
+        res.state.showing = staffShow
+        return cb(res)
+    end
+    local res = request(data)
+    cb(res)
+    if res.ok and data.action == 'goto' then
+        setMenu(false)
+        notify('info', 'Estás no spawn. /pvpffa para voltar ao menu.')
+    end
 end)
 
 AddEventHandler('onResourceStop', function(res) if res == GetCurrentResourceName() then clearBlips() end end)

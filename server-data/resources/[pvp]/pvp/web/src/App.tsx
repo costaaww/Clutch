@@ -20,6 +20,7 @@ import { useToasts } from './hooks/useToasts'
 import { setBinds } from './binds'
 import { loadMock, mockRun, MOCK_MAPS } from './mock'
 import { MapManager, type MapManagerState } from './components/MapManager'
+import { FfaSpawnManager, type FfaSpawnState } from './components/FfaSpawnManager'
 import { processClothingPhoto } from './clothingPhoto'
 import { shrinkScreen } from './screenShrink'
 import { PlayPage } from './pages/PlayPage'
@@ -153,6 +154,10 @@ export default function App() {
   useNuiEvent<MapManagerState | null>('maps:open', data => setMapsState(data && Array.isArray(data.maps) ? data : (isBrowser ? (MOCK_MAPS as MapManagerState) : null)))
   useNuiEvent('maps:close', () => setMapsState(null))
   const closeMaps = useCallback(() => { setMapsState(null); fetchNui('maps:close') }, [])
+  const [ffaSpawns, setFfaSpawns] = useState<FfaSpawnState | null>(null) // spawns do FFA (/pvpffa)
+  useNuiEvent<FfaSpawnState | null>('ffaspawns:open', data => setFfaSpawns(data && Array.isArray(data.spawns) ? data : null))
+  useNuiEvent('ffaspawns:close', () => setFfaSpawns(null))
+  const closeFfaSpawns = useCallback(() => { setFfaSpawns(null); fetchNui('ffaspawns:close') }, [])
   const [adminView, setAdminView] = useState<SpectateView | null>(null)
   useNuiEvent<SpectateView | false>('admin:spectate', data => setAdminView(data || null))
   const [adminHud, setAdminHud] = useState<AdminSpectateHud | null>(null)
@@ -293,6 +298,7 @@ export default function App() {
         {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
           : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} closing={closing} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
         {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
+        {ffaSpawns && <FfaSpawnManager initial={ffaSpawns} onClose={closeFfaSpawns} notify={push} />}
         <WarningBanner warning={warning} onClose={() => setWarning(null)} />
         <Toasts toasts={toasts} />
       </>
@@ -391,6 +397,7 @@ export default function App() {
         <button className="esc-hint" onClick={() => { if (!goBack()) setTab('play') }}><kbd>ESC</kbd> {t('Voltar')}</button>
       )}
       {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
+        {ffaSpawns && <FfaSpawnManager initial={ffaSpawns} onClose={closeFfaSpawns} notify={push} />}
       <WarningBanner warning={warning} onClose={() => setWarning(null)} />
       <Toasts toasts={toasts} />
     </div>

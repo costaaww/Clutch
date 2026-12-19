@@ -168,18 +168,117 @@ end)
 
 AddEventHandler('playerDropped', function() leave(source, true) end)
 
--- /pvpffa: a staff define os spawns do FFA no sítio onde está (posição e direção do boneco).
---   adicionar            grava um spawn aqui
---   apagar [n]           apaga o spawn n (sem n: o mais perto de ti)
---   lista                mostra os spawns gravados (número, distância a ti)
---   ir <n>               teleporta-te para o spawn n
---   ver                  mostra/esconde os spawns no mapa e no chão (só para ti)
---   limpar confirmar     apaga todos (volta ao círculo à volta do centro)
-local USAGE = 'Uso: /pvpffa adicionar | apagar [n] | lista | ir <n> | ver | limpar confirmar'
+-- Spawns do FFA pela staff (Admin.Is): menu na NUI (/pvpffa sem nada, como o gestor de mapas) ou comandos.
+-- As posições são sempre as do próprio admin no momento (posição e direção do boneco), lidas aqui no servidor.
+--   /pvpffa                abre o gestor de spawns
+--   adicionar              grava um spawn aqui
+--   apagar [n]             apaga o spawn n (sem n: o mais perto de ti)
+--   lista                  mostra os spawns gravados (número, distância a ti)
+--   ir <n>                 teleporta-te para o spawn n
+--   ver                    mostra/esconde os spawns no mapa e no chão (só para ti)
+--   limpar confirmar       apaga todos (volta ao círculo à volta do centro)
+local USAGE = 'Uso: /pvpffa (menu) | adicionar | apagar [n] | lista | ir <n> | ver | limpar confirmar'
+local MAX_POINTS = 64
+
+local function here(src)
+    local ped = GetPlayerPed(src)
+    local c = GetEntityCoords(ped)
+    return { x = c.x, y = c.y, z = c.z }, ped
+end
+
+local function nearestTo(pos)
+    local best, bd
+    for i, p in ipairs(points) do
+        local d = dist2(p, pos) + (p.z - pos.z) ^ 2
+        if not bd or d < bd then best, bd = i, d end
+    end
+    return best, bd and math.sqrt(bd)
+end
+
+--- Estado para o menu: spawns (com a distância ao admin), centro, zona e quantos estão no FFA agora.
+local function adminState(src)
+    local pos = here(src)
+    local list = {}
+    for i, p in ipairs(points) do
+        list[i] = { x = p.x, y = p.y, z = p.z, h = p.h, by = p.by,
+            dist = math.floor(math.sqrt(dist2(p, pos) + (p.z - pos.z) ^ 2) + 0.5),
+            center = math.floor(math.sqrt(dist2(p, F.Center)) + 0.5) }
+    end
+    return { spawns = list, max = MAX_POINTS, center = { x = F.Center.x, y = F.Center.y, z = F.Center.z },
+        bounds = math.floor(Ffa.Bounds() + 0.5), radius = { min = F.MinRadius, max = F.MaxRadius },
+        players = Ffa.Count(), enabled = F.Enabled == true }
+end
+
+--- Ações partilhadas pelo comando e pelo menu. Devolve ok, mensagem.
+local Actions = {}
+
+function Actions.add(src)
+    local pos, ped = here(src)
+    if GetVehiclePedIsIn(ped, false) ~= 0 then return false, 'Sai do carro primeiro (o spawn fica onde está o boneco).' end
+    if #points >= MAX_POINTS then return false, ('Já há %d spawns (o máximo).'):format(MAX_POINTS) end
+    points[#points + 1] = { x = pos.x, y = pos.y, z = pos.z - 0.95, h = GetEntityHeading(ped) + 0.0, by = GetPlayerName(src) }
+    if not savePoints() then table.remove(points); return false, 'Não consegui gravar ' .. FILE end
+    return true, ('Spawn %d gravado (%d no total).'):format(#points, #points)
+end
+
+function Actions.move(src, n)
+    local pos, ped = here(src)
+    if not points[n] then return false, 'Esse spawn não existe.' end
+    if GetVehiclePedIsIn(ped, false) ~= 0 then return false, 'Sai do carro primeiro (o spawn fica onde está o boneco).' end
+    local old = points[n]
+    points[n] = { x = pos.x, y = pos.y, z = pos.z - 0.95, h = GetEntityHeading(ped) + 0.0, by = GetPlayerName(src) }
+    if not savePoints() then points[n] = old; return false, 'Não consegui gravar ' .. FILE end
+    return true, ('Spawn %d mudado para aqui.'):format(n)
+end
+
+function Actions.remove(src, n)
+    local d
+    if not n then n, d = nearestTo((here(src))) end
+    if not n or not points[n] then return false, #points == 0 and 'Não há spawns gravados.' or 'Esse spawn não existe.' end
+    local old = table.remove(points, n)
+    if not savePoints() then table.insert(points, n, old); return false, 'Não consegui gravar ' .. FILE end
+    return true, ('Spawn %d apagado%s. Ficam %d (os números a seguir desceram um).'):format(n,
+        d and (' (a %.0f m de ti)'):format(d) or '', #points)
+end
+
+function Actions.go(src, n)
+    local p = points[n]
+    if not p then return false, 'Esse spawn não existe.' end
+    local ped = GetPlayerPed(src)
+    SetEntityCoords(ped, p.x, p.y, p.z + 0.5, false, false, false, false)
+    SetEntityHeading(ped, p.h)
+    return true, ('No spawn %d.'):format(n)
+end
+
+function Actions.clear()
+    local old, n = points, #points
+    points = {}
+    if not savePoints() then points = old; return false, 'Não consegui gravar ' .. FILE end
+    return true, ('%d spawns apagados. O FFA volta a usar o círculo à volta do centro.'):format(n)
+end
 
 local function sendPoints(src)
     TriggerClientEvent('pvp:ffa:staffPoints', src, points)
 end
+
+lib.callback.register('pvp:ffaadmin', function(src, data)
+    if not Admin.Is(src) then return { ok = false, error = T.NoPermission } end
+    if type(data) ~= 'table' then return { ok = false, error = 'Pedido inválido.' } end
+    local action = data.action
+    if action ~= 'list' and not Utils.Throttle(src, 'ffaadmin', 200) then return { ok = false, error = T.TooFast } end
+    local n = math.tointeger(tonumber(data.index))
+    local ok, msg = true, nil
+    if action == 'add' then ok, msg = Actions.add(src)
+    elseif action == 'move' then ok, msg = Actions.move(src, n)
+    elseif action == 'remove' then
+        if not n then return { ok = false, error = 'Falta o número do spawn.' } end
+        ok, msg = Actions.remove(src, n)
+    elseif action == 'goto' then ok, msg = Actions.go(src, n)
+    elseif action == 'clear' then ok, msg = Actions.clear()
+    elseif action ~= 'list' then return { ok = false, error = 'Ação desconhecida.' } end
+    if ok and action ~= 'list' and action ~= 'goto' then sendPoints(src) end
+    return { ok = ok, error = not ok and msg or nil, message = ok and msg or nil, state = adminState(src) }
+end)
 
 RegisterCommand('pvpffa', function(src, args)
     local function reply(text, kind)
@@ -187,58 +286,31 @@ RegisterCommand('pvpffa', function(src, args)
     end
     if src == 0 or not Admin.Is(src) then return reply(T.NoPermission, 'error') end
     local action = (args[1] or ''):lower()
-    local ped = GetPlayerPed(src)
-    local c = GetEntityCoords(ped)
-    local here = { x = c.x, y = c.y, z = c.z }
-
-    local function nearest()
-        local best, bd
-        for i, p in ipairs(points) do
-            local d = dist2(p, here) + (p.z - here.z) ^ 2
-            if not bd or d < bd then best, bd = i, d end
-        end
-        return best, bd and math.sqrt(bd)
+    local n = math.tointeger(tonumber(args[2] or ''))
+    local function done(ok, msg)
+        if ok then sendPoints(src) end
+        reply(msg, ok and 'success' or 'error')
     end
 
-    if action == 'adicionar' or action == 'add' then
-        if GetVehiclePedIsIn(ped, false) ~= 0 then return reply('Sai do carro primeiro (o spawn fica onde está o boneco).', 'error') end
-        points[#points + 1] = { x = here.x, y = here.y, z = here.z - 0.95, h = GetEntityHeading(ped) + 0.0, by = GetPlayerName(src) }
-        if not savePoints() then table.remove(points); return reply('Não consegui gravar ' .. FILE, 'error') end
-        sendPoints(src)
-        return reply(('Spawn %d gravado (%d no total).'):format(#points, #points), 'success')
-    elseif action == 'apagar' or action == 'remove' then
-        local n = tonumber(args[2])
-        local d
-        if not n then n, d = nearest() end
-        if not n or not points[n] then return reply(#points == 0 and 'Não há spawns gravados.' or 'Esse spawn não existe.', 'error') end
-        table.remove(points, n)
-        if not savePoints() then return reply('Não consegui gravar ' .. FILE, 'error') end
-        sendPoints(src)
-        return reply(('Spawn %d apagado%s. Ficam %d (os números a seguir desceram um).'):format(n,
-            d and (' (a %.0f m de ti)'):format(d) or '', #points), 'success')
+    if action == '' or action == 'menu' then
+        return TriggerClientEvent('pvp:ffa:staffMenu', src)
+    elseif action == 'adicionar' or action == 'add' then return done(Actions.add(src))
+    elseif action == 'apagar' or action == 'remove' then return done(Actions.remove(src, n))
     elseif action == 'lista' or action == 'list' then
         if #points == 0 then return reply('Sem spawns gravados: o FFA usa o círculo à volta do centro de Stab City.') end
-        local parts = {}
+        local pos, parts = here(src), {}
         for i, p in ipairs(points) do
-            parts[#parts + 1] = ('%d (%.0f m)'):format(i, math.sqrt(dist2(p, here) + (p.z - here.z) ^ 2))
+            parts[#parts + 1] = ('%d (%.0f m)'):format(i, math.sqrt(dist2(p, pos) + (p.z - pos.z) ^ 2))
         end
         return reply(('%d spawns: %s'):format(#points, table.concat(parts, ', ')))
     elseif action == 'ir' or action == 'tp' then
-        local p = points[tonumber(args[2] or '') or 0]
-        if not p then return reply('Esse spawn não existe. Vê os números com /pvpffa lista.', 'error') end
-        SetEntityCoords(ped, p.x, p.y, p.z + 0.5, false, false, false, false)
-        SetEntityHeading(ped, p.h)
-        return reply(('No spawn %d.'):format(tonumber(args[2])))
+        local ok, msg = Actions.go(src, n or 0)
+        return reply(ok and msg or 'Esse spawn não existe. Vê os números com /pvpffa lista.', ok and 'info' or 'error')
     elseif action == 'ver' or action == 'show' then
-        TriggerClientEvent('pvp:ffa:staffShow', src, points)
-        return
+        return TriggerClientEvent('pvp:ffa:staffShow', src, points)
     elseif action == 'limpar' or action == 'clear' then
         if (args[2] or ''):lower() ~= 'confirmar' then return reply('Isto apaga todos os spawns. Para confirmar: /pvpffa limpar confirmar', 'error') end
-        local n = #points
-        points = {}
-        if not savePoints() then return reply('Não consegui gravar ' .. FILE, 'error') end
-        sendPoints(src)
-        return reply(('%d spawns apagados. O FFA volta a usar o círculo à volta do centro.'):format(n), 'success')
+        return done(Actions.clear())
     end
     reply(USAGE)
 end, false)
