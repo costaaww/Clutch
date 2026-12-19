@@ -179,7 +179,9 @@ end)
 
 -- Volta ao lobby depois de "Sair do lobby". Não faz nada a meio de uma partida ou enquanto assiste.
 RegisterCommand('lobby', function()
-    if Ruin.active then return Ruin.Leave() end -- Ruína: sai para o lobby (se não estiver em combate)
+    -- Na Ruína volta-se ao lobby só pelo NPC LOBBY de uma safe zone: uma tecla ligada ao /lobby (ex.: F2, que lá é o
+    -- curar colete) não faz nada, nem aviso.
+    if Ruin.active then return end
     if Game.active or watching then return end
     PVP.OpenLobby()
 end, false)

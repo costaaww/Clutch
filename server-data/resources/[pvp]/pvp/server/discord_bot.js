@@ -4,8 +4,12 @@
 //   /playtime utilizador:@alguém   → tempo de jogo de quem tem esse Discord ligado à FiveM
 //   /playtime jogador:<texto>      → "#123"/"123" (ID do jogador), menção/ID do Discord, nome, ou "top"
 //   /jogadores [lista:true]        → jogadores online / máximo, quantos no lobby, na fila, em partida e na Ruína
-// Aberto a todos no Discord (só lê o tempo de jogo; nada é alterado). O tempo vem de pvp_players.playtime
-// (server/playtime.lua) mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
+//   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
+//   /staff aviso mensagem:<texto> | kick jogador:#N [motivo]                (só staff, server/admin.lua)
+// /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
+// mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
+// /ruina e /staff: só quem tem um dos cargos de Config.Screens.Roles (os do painel dos ecrãs); as respostas só as vê quem
+// usou o comando. Os jogadores escolhem-se pelo ID permanente (#N), com sugestões enquanto se escreve.
 // Desligar sem tirar o token: set pvp_discord_comandos 0
 'use strict';
 
@@ -29,7 +33,46 @@ const COMMANDS = [{
     options: [
         { type: 5, name: 'lista', description: 'Mostrar também os nomes e IDs (por defeito: sim)', required: false },
     ],
+}, {
+    name: 'ruina',
+    description: 'Staff: gerir os jogadores da Ruína',
+    dm_permission: false,
+    options: [
+        { type: 1, name: 'jogadores', description: 'Quem está agora na Ruína (zona e Points)' },
+        { type: 1, name: 'points', description: 'Dar Points (negativo tira)', options: [
+            ruinPlayerOption(),
+            { type: 4, name: 'quantidade', description: 'Points a dar; negativo para tirar', required: true, min_value: -100000000, max_value: 100000000 },
+        ] },
+        { type: 1, name: 'item', description: 'Dar ou tirar uma arma ou um carro', options: [
+            ruinPlayerOption(),
+            { type: 3, name: 'item', description: 'Arma ou carro', required: true, autocomplete: true, max_length: 40 },
+            { type: 4, name: 'quantidade', description: '1 a 1000 (por defeito 1)', required: false, min_value: 1, max_value: 1000 },
+            { type: 3, name: 'acao', description: 'Dar (por defeito) ou tirar', required: false,
+                choices: [{ name: 'dar', value: 'dar' }, { name: 'tirar', value: 'tirar' }] },
+        ] },
+        { type: 1, name: 'curar', description: 'Encher a vida e o colete', options: [ruinPlayerOption()] },
+        { type: 1, name: 'reviver', description: 'Reviver no sítio onde morreu', options: [ruinPlayerOption()] },
+        { type: 1, name: 'lobby', description: 'Mandar para o lobby', options: [ruinPlayerOption()] },
+        { type: 1, name: 'inventario', description: 'Ver o inventário, o contentor protegido e o stash', options: [ruinPlayerOption()] },
+    ],
+}, {
+    name: 'staff',
+    description: 'Staff: avisos no jogo e expulsar jogadores',
+    dm_permission: false,
+    options: [
+        { type: 1, name: 'aviso', description: 'Aviso no ecrã de todos os jogadores ligados', options: [
+            { type: 3, name: 'mensagem', description: 'Até 200 caracteres', required: true, max_length: 200 },
+        ] },
+        { type: 1, name: 'kick', description: 'Expulsar um jogador ligado', options: [
+            { type: 3, name: 'jogador', description: 'ID do jogador (#123)', required: true, autocomplete: true, max_length: 12 },
+            { type: 3, name: 'motivo', description: 'Aparece ao jogador', required: false, max_length: 120 },
+        ] },
+    ],
 }];
+
+function ruinPlayerOption() {
+    return { type: 3, name: 'jogador', description: 'ID do jogador na Ruína (#123)', required: true, autocomplete: true, max_length: 12 };
+}
 
 // ---------------------------------------------------------------- base de dados
 
@@ -200,6 +243,149 @@ function jogadoresCommand(options) {
     };
 }
 
+// ---------------------------------------------------------------- staff: /ruina e /staff
+
+const STAFF_OK = 0x3ddc84;
+const STAFF_FAIL = 0xff4f5e;
+
+/** Lista vinda do Lua: uma tabela vazia chega como {}. */
+function arr(v) {
+    return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []);
+}
+
+function fmtPoints(n) {
+    return String(Math.floor(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+function staffRoles() {
+    try { return arr(global.exports[RES].staffRoles()).map(String); } catch (e) { return []; }
+}
+
+/** Quem usou o comando tem um dos cargos da staff (Config.Screens.Roles)? */
+function isStaff(it) {
+    const roles = it.member && Array.isArray(it.member.roles) ? it.member.roles.map(String) : [];
+    const allowed = staffRoles();
+    return allowed.length > 0 && roles.some((r) => allowed.includes(r));
+}
+
+function staffName(it) {
+    const m = it.member || {};
+    const u = m.user || it.user || {};
+    return String(m.nick || u.global_name || u.username || u.id || '?').slice(0, 32);
+}
+
+function staffBox(ok, text, title) {
+    return { color: ok ? STAFF_OK : STAFF_FAIL, title: title || (ok ? '✅ Feito' : '⛔ Não deu'), description: String(text || (ok ? 'Feito.' : 'Algo de errado aconteceu')).slice(0, 2000) };
+}
+
+/** Chama um export do Lua que responde por callback (o último argumento). */
+function callLua(fn, ...args) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('o servidor não respondeu')), 10000);
+        try {
+            global.exports[RES][fn](...args, (res) => { clearTimeout(timer); resolve(res); });
+        } catch (e) { clearTimeout(timer); reject(e); }
+    });
+}
+
+function subcommand(it) {
+    const sub = (it.data && Array.isArray(it.data.options) ? it.data.options : [])[0] || {};
+    const opts = {};
+    for (const o of sub.options || []) opts[o.name] = o.value;
+    return { sub: sub.name || '', opts };
+}
+
+function ruinPlayersEmbed() {
+    const list = arr(global.exports[RES].ruinPlayers());
+    if (list.length === 0) return { color: COLOR, title: '🧟 Ruína', description: 'Ninguém na Ruína agora.' };
+    const lines = list.map((p) => `${p.dead ? '💀' : p.hidden ? '👻' : '🟢'} ${clean(p.name || `Jogador #${p.pid}`, 32)} · \`#${p.pid}\` · ${clean(p.zone || '-', 24)} · **${fmtPoints(p.points)}** Points`);
+    let text = '', shown = 0;
+    for (const line of lines) {
+        if (text.length + line.length + 1 > 3900) break;
+        text += (text ? '\n' : '') + line;
+        shown++;
+    }
+    if (shown < lines.length) text += `\n… e mais ${lines.length - shown}`;
+    return { color: COLOR, title: `🧟 Ruína · ${list.length} ${list.length === 1 ? 'jogador' : 'jogadores'}`, description: text, footer: { text: '💀 morto · 👻 staff escondida (noclip/spectate)' } };
+}
+
+function inventoryEmbed(view) {
+    const items = (list) => {
+        const rows = arr(list).map((r) => `${r.count}x ${clean(r.label || r.name, 40)}`);
+        const text = rows.join('\n');
+        return text === '' ? '—' : text.length > 1000 ? text.slice(0, 990) + '\n…' : text;
+    };
+    return {
+        color: COLOR,
+        title: `🎒 ${clean(view.name || '?', 32)} · #${view.pid}`,
+        description: `**${fmtPoints(view.points)}** Points · ${view.kills || 0} kills · ${view.deaths || 0} mortes`,
+        fields: [
+            { name: 'Inventário', value: items(view.inventory), inline: true },
+            { name: 'Contentor protegido', value: items(view.protected), inline: true },
+            { name: 'Stash', value: items(view.stash), inline: true },
+        ],
+    };
+}
+
+const RUIN_ACTIONS = {
+    points: (o) => ['points', { value: o.quantidade }],
+    item: (o) => [o.acao === 'tirar' ? 'takeItem' : 'giveItem', { item: o.item, count: o.quantidade || 1 }],
+    curar: () => ['heal', {}],
+    reviver: () => ['revive', {}],
+    lobby: () => ['lobby', {}],
+    inventario: () => ['inventory', {}],
+};
+
+async function ruinaCommand(it) {
+    const { sub, opts } = subcommand(it);
+    if (sub === 'jogadores') return ruinPlayersEmbed();
+    const make = RUIN_ACTIONS[sub];
+    if (!make) return staffBox(false, 'Comando desconhecido.');
+    const [action, data] = make(opts);
+    data.pid = String(opts.jogador || '').trim();
+    const res = await callLua('ruinStaff', action, data, staffName(it));
+    if (!res || !res.ok) return staffBox(false, res && res.error);
+    if (action === 'inventory' && res.view) return inventoryEmbed(res.view);
+    return staffBox(true, res.message);
+}
+
+function staffCommand(it) {
+    const { sub, opts } = subcommand(it);
+    const by = staffName(it);
+    if (sub === 'aviso') {
+        const sent = global.exports[RES].staffWarn(String(opts.mensagem || ''), by);
+        return sent ? staffBox(true, `Aviso no ecrã de todos os jogadores:\n> ${clean(sent, 200)}`) : staffBox(false, 'Escreve uma mensagem.');
+    }
+    if (sub === 'kick') {
+        const res = global.exports[RES].staffKick(String(opts.jogador || ''), String(opts.motivo || ''), by);
+        return res && res.ok ? staffBox(true, res.message) : staffBox(false, res && res.error);
+    }
+    return staffBox(false, 'Comando desconhecido.');
+}
+
+/** Sugestões enquanto se escreve: jogadores (da Ruína ou todos, no kick) e itens da Ruína. */
+function autocompleteChoices(it) {
+    if (!isStaff(it)) return [];
+    const { sub } = subcommand(it);
+    const subOpts = ((it.data.options || [])[0] || {}).options || [];
+    const focused = subOpts.find((o) => o.focused);
+    if (!focused) return [];
+    const q = String(focused.value || '').trim().toLowerCase().replace(/^#/, '');
+    const short = (s) => String(s).slice(0, 100);
+    if (focused.name === 'jogador') {
+        const all = it.data.name === 'staff' ? arr(playersLive()) : arr(global.exports[RES].ruinPlayers());
+        return all.filter((p) => !q || String(p.pid).startsWith(q) || String(p.name || '').toLowerCase().includes(q))
+            .sort((a, b) => (a.pid || 0) - (b.pid || 0)).slice(0, 25)
+            .map((p) => ({ name: short(`${p.name || 'Jogador'} · #${p.pid}${p.zone ? ` · ${p.zone}` : ''}`), value: `#${p.pid}` }));
+    }
+    if (focused.name === 'item' && sub === 'item') {
+        return arr(global.exports[RES].ruinItems())
+            .filter((i) => !q || String(i.name).includes(q) || String(i.label || '').toLowerCase().includes(q)).slice(0, 25)
+            .map((i) => ({ name: short(`${i.label} (${i.type === 'weapon' ? 'arma' : 'carro'})`), value: String(i.name) }));
+    }
+    return [];
+}
+
 // ---------------------------------------------------------------- REST
 
 let token = '';
@@ -220,22 +406,40 @@ async function registerCommands() {
     // POST cria ou atualiza só este comando (pelo nome); os outros comandos da aplicação ficam como estão.
     const path = guild ? `/applications/${appId}/guilds/${guild}/commands` : `/applications/${appId}/commands`;
     for (const cmd of COMMANDS) await rest('POST', path, cmd);
-    console.log(`${TAG} comandos /playtime e /jogadores registados ${guild ? 'no servidor do Discord' : '(global)'}`);
+    console.log(`${TAG} comandos ${COMMANDS.map((c) => '/' + c.name).join(', ')} registados ${guild ? 'no servidor do Discord' : '(global)'}`);
 }
 
+const STAFF_COMMANDS = { ruina: true, staff: true };
+
 async function onInteraction(it) {
-    const name = it.type === 2 && it.data && it.data.name;
-    if (name !== 'playtime' && name !== 'jogadores') return;
-    // Resposta "a pensar" logo (o Discord só espera 3 s); depois edita com o resultado.
+    const name = it.data && it.data.name;
+    if (it.type === 4 && STAFF_COMMANDS[name]) { // autocompletar (tem de responder em 3 s, sem "a pensar")
+        let choices = [];
+        try { choices = autocompleteChoices(it); } catch (e) { console.log(`${TAG} erro nas sugestões do /${name}: ${e && e.message}`); }
+        return rest('POST', `/interactions/${it.id}/${it.token}/callback`, { type: 8, data: { choices } })
+            .catch((e) => console.log(`${TAG} ${e.message}`));
+    }
+    if (it.type !== 2 || (name !== 'playtime' && name !== 'jogadores' && !STAFF_COMMANDS[name])) return;
+    const staff = STAFF_COMMANDS[name] === true;
+    if (staff && !isStaff(it)) {
+        return rest('POST', `/interactions/${it.id}/${it.token}/callback`,
+            { type: 4, data: { flags: 64, embeds: [staffBox(false, 'Só a staff do Clutch pode usar este comando.')] } })
+            .catch((e) => console.log(`${TAG} ${e.message}`));
+    }
+    // Resposta "a pensar" logo (o Discord só espera 3 s); depois edita com o resultado. A da staff só a vê quem a pediu.
     try {
-        await rest('POST', `/interactions/${it.id}/${it.token}/callback`, { type: 5 });
+        await rest('POST', `/interactions/${it.id}/${it.token}/callback`, staff ? { type: 5, data: { flags: 64 } } : { type: 5 });
     } catch (e) { console.log(`${TAG} ${e.message}`); return; }
     let result;
     try {
-        result = name === 'jogadores' ? jogadoresCommand(it.data.options) : await playtimeCommand(it.data.options);
+        if (name === 'ruina') result = await ruinaCommand(it);
+        else if (name === 'staff') result = staffCommand(it);
+        else result = name === 'jogadores' ? jogadoresCommand(it.data.options) : await playtimeCommand(it.data.options);
+        if (staff) console.log(`${TAG} /${name} ${subcommand(it).sub} por ${staffName(it)}`);
     } catch (e) {
         console.log(`${TAG} erro no /${name}: ${e && e.message}`);
-        result = errorEmbed('Não consegui ler isso agora. Tenta de novo daqui a pouco.');
+        result = staff ? staffBox(false, 'Não consegui fazer isso agora. Tenta de novo daqui a pouco.')
+            : errorEmbed('Não consegui ler isso agora. Tenta de novo daqui a pouco.');
     }
     try {
         await rest('PATCH', `/webhooks/${it.application_id || appId}/${it.token}/messages/@original`,
@@ -309,7 +513,7 @@ function connect() {
                     console.log(`${TAG} ligado como ${msg.d.user.username}`);
                     if (!registered) {
                         registered = true;
-                        registerCommands().catch((e) => { registered = false; console.log(`${TAG} não consegui registar o /playtime: ${e.message}`); });
+                        registerCommands().catch((e) => { registered = false; console.log(`${TAG} não consegui registar os comandos: ${e.message}`); });
                     }
                 } else if (msg.t === 'RESUMED') {
                     retry = 0;
@@ -361,4 +565,6 @@ setTimeout(() => {
 }, 2000);
 
 // Para testes fora do FXServer (node): module.exports só existe aí.
-if (typeof module !== 'undefined' && module.exports) module.exports = { playtimeCommand, jogadoresCommand, formatTime, clean };
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { playtimeCommand, jogadoresCommand, formatTime, clean, ruinaCommand, staffCommand, autocompleteChoices, isStaff, COMMANDS };
+}

@@ -4,7 +4,7 @@
 // NUI: aqui só aparecem na consola do browser.
 import { createRoot } from 'react-dom/client'
 import { emitNui } from '../hooks/useNui'
-import { setRuinMock, type Crew, type MarketRow, type MyOfferRow, type OfferRow, type Other, type Place, type RuinInv, type RuinItem, type ShopItem } from './Ruin'
+import { setRuinMock, type Crew, type MarketRow, type MyOfferRow, type OfferRow, type Other, type Place, type RuinInv, type RuinItem, type ShopItem, type StaffData } from './Ruin'
 
 // ------------------------------------------------------------------ dados de exemplo (preços e nomes da LATINOS)
 
@@ -60,13 +60,13 @@ const myOffers: MyOfferRow[] = [
   { offerId: ++offerId, item: 'zr380', label: 'ZR380', type: 'carro', price: 9000, sold: false },
 ]
 const crew: Crew = {
-  name: 'Squad de Nox', members: 3, max: 4, leader: true,
+  name: 'Squad de Nox', owner: 'Nox', members: 3, max: 4, leader: true,
   players: [
     { id: 1, pid: 12, rank: 'Dono', name: 'Nox', online: true, me: true },
     { id: 2, pid: 31, rank: 'Membro', name: 'Kira', online: true },
     { id: 3, pid: 47, rank: 'Membro', name: 'Vasco', online: false },
   ],
-  candidates: [{ id: 7, name: 'Duarte' }, { id: 9, name: 'Miguel' }],
+  candidates: [{ id: 7, pid: 58, name: 'Duarte' }, { id: 9, pid: 63, name: 'Miguel' }],
   invites: [{ partyId: 55, from: 'Duarte' }],
 }
 const PLACES: Place[] = [
@@ -142,8 +142,33 @@ function handle(event: string, data: Record<string, unknown>) {
       send('ruin:close')
       break
     case 'ruin:page':
-      send('ruin:loading', true)
-      setTimeout(() => { sendPage(String(data.page)); send('ruin:loading', false) }, 250)
+      sendPage(String(data.page)) // no jogo os dados já estão guardados: a aba abre logo
+      break
+    case 'ruin:chat:send': {
+      screen = null
+      send('ruin:close')
+      const text = String(data.text ?? '').trim()
+      if (text) send('ruin:chat', { id: 1, pid: 12, name: 'Nox', text, staff: true })
+      break
+    }
+    case 'ruin:staff:action': {
+      const target = STAFF.players.find(p => p.pid === Number(data.pid))
+      if (!target) return { ok: false, error: 'Esse jogador não está na Ruína.' }
+      if (data.action === 'inventory') {
+        send('ruin:staffView', { pid: target.pid, name: target.name, points: target.points, kills: 9, deaths: 4,
+          inventory: inv.inventory, protected: inv.protected, stash: stash.items })
+        return { ok: true }
+      }
+      if (data.action === 'points') {
+        target.points = Math.max(0, target.points + Number(data.value))
+        send('ruin:staff', { ...STAFF, players: [...STAFF.players] })
+        return { ok: true, message: `${target.name} tem agora ${target.points} Points.` }
+      }
+      return { ok: true, message: `${String(data.action)}: ${target.name}` }
+    }
+    case 'ruin:staff:noclip':
+      STAFF.noclip = !STAFF.noclip
+      send('ruin:staff', { ...STAFF })
       break
     case 'ruin:move': {
       const action = String(data.action)
@@ -256,6 +281,23 @@ const SQUAD = [
 ]
 let squadOn = true
 
+// Menu da staff (F9): no jogo vem do servidor (server/ruin_staff.lua).
+const STAFF: StaffData = {
+  noclip: false,
+  players: [
+    { id: 1, pid: 12, name: 'Nox', zone: 'MAIN', points: 15250, dead: false, hidden: false },
+    { id: 2, pid: 31, name: 'Kira', zone: 'Mundo', points: 48200, dead: false, hidden: false },
+    { id: 4, pid: 47, name: 'Vasco', zone: 'Farm Zone', points: 3100, dead: true, hidden: false },
+    { id: 7, pid: 58, name: 'Duarte', zone: 'PALETO', points: 920, dead: false, hidden: false },
+  ],
+  items: [...WEAPONS.map(w => ({ name: w[0], label: w[1], type: 'weapon' })), ...VEHICLES.map(v => ({ name: v[0], label: v[1], type: 'vehicle' }))],
+}
+const CHAT = [
+  { id: 2, pid: 31, name: 'Kira', text: 'alguém para farmar na Farm Zone?' },
+  { id: 7, pid: 58, name: 'Duarte', text: 'vendo Deluxo no mercado, barato' },
+  { id: 1, pid: 12, name: 'Nox', text: 'cuidado no IKEA, está lá uma squad de 4', staff: true },
+]
+
 /** No jogo é uma notificação nativa do GTA (feed); aqui fica só na consola. */
 function feed(text: string) {
   console.info('[Ruína] aviso do GTA:', text.replace(/~[a-zA-Z_]+~/g, ''))
@@ -289,6 +331,14 @@ const BUTTONS: [string, () => void][] = [
   ['Squad', () => {
     squadOn = !squadOn
     send('ruin:squad', squadOn ? { players: SQUAD } : false)
+  }],
+  ['Painel squad (J)', () => { send('ruin:crew', crew); send('ruin:squadOpen'); screen = 'squad' }],
+  ['Chat (T)', () => { send('ruin:chatOpen'); screen = 'chat' }],
+  ['Mensagem', () => send('ruin:chat', CHAT[Math.floor(Math.random() * CHAT.length)])],
+  ['Staff (F9)', () => { send('ruin:staff', STAFF); send('ruin:staffOpen'); screen = 'staff' }],
+  ['Spectate', () => {
+    send('ruin:staffSpectate', { name: 'Kira' })
+    setTimeout(() => send('ruin:staffSpectate', false), 5000)
   }],
   ['Fechar', () => handle('ruin:close', {})],
 ]
@@ -331,8 +381,15 @@ export function startRuinPreview() {
     else if (!screen) { sendInv(); openPage('inventory') }
   })
 
-  send('ruin:start', { links: { discord: 'https://discord.gg/', tebex: 'https://tebex.io/' } })
+  send('ruin:start', { links: { discord: 'https://discord.gg/', tebex: 'https://tebex.io/' }, staff: true })
   send('ruin:squad', { players: SQUAD })
   sendInv()
-  setTimeout(() => openPage('inventory'), 50)
+  // ?ruina=squad | chat | staff | teleport abre logo esse ecrã (para as capturas)
+  const first = new URLSearchParams(window.location.search).get('ruina')
+  setTimeout(() => {
+    const run = BUTTONS.find(([label]) => label.toLowerCase().startsWith(first ?? '-'))
+    if (first === 'chat') CHAT.forEach(m => send('ruin:chat', m))
+    if (run) run[1]()
+    else openPage('inventory')
+  }, 50)
 }

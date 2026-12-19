@@ -25,6 +25,14 @@ Config.Ruin = {
     Plate = 'CLUTCH',
     Discord = nil,          -- convite do Discord no ícone da barra lateral do inventário (nil = sem ícone)
     LootPerMinute = 15,     -- zombies vasculhados por minuto, no máximo (aparece 1 a cada 5 s)
+    StaffKey = 'F9',        -- menu da staff na Ruína (noclip, spectate, dar points e itens...)
+
+    -- Chat da Ruína (tecla T): só existe aqui; no lobby, no veto e nas partidas não há chat.
+    Chat = { MaxLength = 200, Cooldown = 800 },
+
+    -- Mapa do teleporte, desenhado no client com a altura do terreno e a água do próprio jogo (sem imagens).
+    -- Uma célula a cada Step metros; LevelStep metros por cor de relevo.
+    Map = { MinX = -4200, MaxX = 4600, MinY = -4400, MaxY = 8600, Step = 40, LevelStep = 13 },
 
     -- Safe zones (raio SafeRadius): invencível, sem dano entre jogadores, com NPCs e stash. A primeira é o spawn.
     SafeZones = {

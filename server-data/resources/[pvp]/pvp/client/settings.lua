@@ -96,6 +96,7 @@ local ACTIONS = {
     medkit = function() Game.Use('medkit') end,
     scoreboard = function(down) PVP.SendUI('game:scoreboard', down and Game.active) end,
     radio = function(down) ExecuteCommand(down and '+radiotalk' or '-radiotalk') end, -- comandos do pma-voice
+    ping = function() Ping.Match() end, -- client/ping.lua
 }
 
 --- Tecla atual de cada ação: { buy = 'B', ... }.

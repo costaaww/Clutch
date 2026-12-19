@@ -201,6 +201,15 @@ Config.Game = {
     },
 
     ResyncOnRound = true, -- no início de cada ronda refaz as cópias dos outros jogadores (tira corpos "fantasma")
+    -- Recuo ao disparar de dentro de um carro (drive-by): a câmara sobe estes graus por tiro, conforme o tipo de arma,
+    -- e mexe um pouco para os lados (Jitter). Shake = abanão da câmara em cada tiro (0 = sem). 19/12: pedido do Antonio.
+    VehicleRecoil = {
+        Enabled = true,
+        Kick = { pistol = 1.6, smg = 1.1, rifle = 1.3, mg = 1.2, shotgun = 3.0, sniper = 4.0, heavy = 3.0 },
+        Default = 1.2,
+        Jitter = 0.5,
+        Shake = 0.08,
+    },
     -- Antitank: um tiro de um adversário na cabeça até esta distância (metros) mata logo e tira o colete.
     -- Aplicado no jogo de quem leva o tiro; nunca entre colegas de equipa. Arma sem entrada = dano normal do GTA.
     AntiTank = {
@@ -621,6 +630,7 @@ Config.Keys = {
         { id = 'medkit', label = 'Medkit', default = '6' },
         { id = 'scoreboard', label = 'Tabela da partida', default = 'TAB', hold = true },
         { id = 'radio', label = 'Falar na rádio', default = 'LEFTALT', hold = true },
+        { id = 'ping', label = 'Marcar (ping)', default = 'Z' }, -- marca para onde se aponta; aparece aos colegas da equipa
     },
 }
 

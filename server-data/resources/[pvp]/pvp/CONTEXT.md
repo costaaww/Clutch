@@ -405,9 +405,11 @@ O servidor é autoritário. O dinheiro, as armas, os consumíveis, as fases e o 
 | 6 | `pvp_slot6` | medkit |
 | B | `pvp_buy` | menu de compra |
 | TAB (segurar) | `+pvp_scoreboard` | tabela da partida |
+| Z | (Definições) | marcar (ping): ponto para onde se aponta, só para a equipa (`client/ping.lua`, `server/ping.lua`) |
 
 - Todas usam `RegisterKeyMapping`, por isso cada jogador pode mudá-las nas teclas do FiveM.
 - A roda de armas e as teclas nativas de troca ficam desativadas.
+- Recuo ao disparar de dentro de veículos: `Config.Game.VehicleRecoil` (subida da câmara por tiro, por tipo de arma, e um pouco de abanão). A pé fica o recuo normal do GTA.
 - Os ataques corpo a corpo (controlos 140–142) **só funcionam com a faca na mão**: não há coronhadas. Além disso, o servidor cancela todo o dano `WEAPON_UNARMED`.
 
 ### Consumíveis (`Config.Game.Items`)
@@ -825,18 +827,23 @@ Muitos módulos têm blocos `assert` que correm no arranque: ranks, matchmaker, 
 
 ---
 
-## 23. Modo Ruína (só staff: `shared/ruin.lua`, `server/ruin.lua`, `client/ruin.lua`, `web/src/components/Ruin.tsx`)
+## 23. Modo Ruína (só staff: `shared/ruin.lua`, `server/ruin.lua`, `server/ruin_staff.lua`, `client/ruin.lua`, `client/ruin_staff.lua`, `web/src/components/Ruin.tsx`)
 
 - Porte do modo extinction da LATINOS (o servidor antigo do Antonio; o código é dele) com a identidade do Clutch: os mesmos ecrãs, abas, fluxos, preços, NPCs e teclas, com as cores, as letras e o logótipo do Clutch. Não copiar as peças de terceiros que a LATINOS usava (seletor de spawn, LSC, HUD GPL, anti-cheat).
 - Entra-se pelo Jogar (botão só para staff com `Config.Ruin.StaffOnly`), sem fila, na safe zone MAIN. Mundo aberto no bucket 7777; a Farm Zone é o bucket 7778.
 - **Avisos:** sempre os nativos do GTA (feed, ajuda no canto com `~INPUT_PICKUP~`, textos 3D), nunca na NUI. O servidor manda `pvp:ruin:notify`; enquanto `Ruin.active`, o `pvp:notify` do Clutch e os convites de grupo também vão para o feed.
 - **Safe zones** (MAIN, PALETO, IKEA, RANCHO, 100 m): sem dano entre jogadores (`NetworkSetFriendlyFireOption(false)` e `weaponDamageEvent` cancelado no servidor) e 5 s invencível ao sair. NPCs ARMAS, CARROS, TELEPORTAR, FARM ZONE e LOBBY. A posição por defeito é um ângulo e uma distância a partir do centro; a staff muda-a com `/ruina npc <papel> [reset]`, que grava em `data/ruin_npcs.json`.
 - **Inventário (TAB):** 40 kg; contentor protegido de 25 kg (nunca se perde, não se mexe em combate); stash nas caixas das safe zones; atalhos 1–7 com armas e veículos (a mesma arma pode estar em vários; arrastar de um atalho para o protegido esvazia o atalho). Quem morre fora de uma safe zone deixa o inventário numa mala no chão (3 min) que qualquer um abre com E. Sair do jogo em combate conta como morte.
-- **Teclas:** TAB inventário, 1–7 atalhos, K guardar o veículo, F1 vida, F2 colete, E NPC/stash/mala/vasculhar, J menu da squad, Q marcador da squad.
+- **Teclas:** TAB inventário, 1–7 atalhos, K guardar o veículo, F1 vida, F2 colete, E NPC/stash/mala/vasculhar, J painel da squad (NUI), Z ping da squad (fixo; `client/ping.lua`), T chat da Ruína, F9 menu da staff. Ctrl é o modo furtivo do GTA: na Ruína não há agachar (`client/crouch.lua`). O `/lobby` não tira da Ruína: sai-se pelo NPC LOBBY.
+- **Veículos:** na Ruína não se dispara de dentro de veículos, nem as armas dos veículos (mísseis e metralhadoras da Oppressor, etc.): o client desliga os controlos e o drive-by, e o servidor cancela o dano de quem está num veículo (menos atropelar e embater), os projéteis e as explosões dele. Ao tirar um veículo de um atalho o servidor espera até 5 s que ele apareça (`st.spawning`); se não aparecer, volta ao inventário e o client apaga o dele (`pvp:ruin:vehicleGone`). O K durante essa espera responde "ainda está a carregar".
+- **Mapa do teleporte:** desenhado com os dados do próprio jogo (heightmap e água do GTA, `Config.Ruin.Map`), em fundo, 8 s depois de entrar; a NUI pinta-o num canvas com as cores do Clutch. Sem imagens de terceiros.
+- **Chat (T):** só dentro da Ruína (`pvp:ruin:chat`, 200 caracteres, 800 ms entre mensagens, etiqueta STAFF). O T do chat do FiveM fica desligado no lobby, no veto e nas partidas.
 - **Farm Zone:** os zombies são criados só no client (até 29) e o jogador fica invencível. Vasculha-se com E (`pvp:ruin:loot`; o servidor aceita 15 por minuto) e dá Points ou um item.
 - **Mercado:** uma oferta = 1 unidade, com preço máximo por item. A venda fica `sold` até o vendedor resgatar os Points. As linhas mudam de `state` (`open`, `sold`, `claimed`, `cancelled`) e nunca se apagam.
 - **Squads:** são os grupos do lobby (`Party.Do` e `Party.PendingInvites` em `server/party.lua`), até 4 na Ruína. Lá convida-se, entra-se e sai-se a meio do jogo; quem volta ao lobby sai da squad se ficarem outros a jogar. Na mesma squad não há dano; há nomes e vida por cima, blips, HUD à esquerda e marcador no Q.
 - **Anti-batota:** as explosões (menos as invisíveis) e os projéteis de quem está na Ruína passam, por causa do RPG, do lança-mísseis e dos veículos com mísseis.
 - **Tabelas:** `pvp_ruin` (money = Points, bag = inventário, pocket = protegido, stash, shortcuts = atalhos, `version` 3; as linhas das versões antigas ficam em `v2_backup` e recomeçam com 5000 Points) e `pvp_ruin_market` (colunas `state` e `buyer`). As colunas novas são criadas com verificação em `information_schema`.
-- **Staff:** `/ruina givepoints <id> <points>`, `/ruina giveitem <id> <item> <quantidade>`, `/ruina npc <papel> [reset]`.
+- **Staff (F9 ou `/ruina`):** menu com a lista dos jogadores da Ruína (ID, zona, Points), noclip (Espaço sobe, Ctrl desce, Shift mais rápido), ir para o ponto do mapa, ir ter, trazer, spectate (Backspace sai), curar, reviver, dar/tirar Points e itens, ver o inventário e mandar para o lobby. Comandos: `/ruina noclip | tpm | tp <id> | bring <id> | spec [id] | heal <id> | revive <id> | lobby <id> | givepoints <id> <points> | giveitem <id> <item> [n] | takeitem <id> <item> [n] | inv <id> | npc <papel> [reset]`. Tudo validado no servidor (`Admin.IsMod`); a staff em noclip ou spectate fica invisível e sem dano.
+- **Discord (só cargos de `Config.Screens.Roles`):** `/ruina jogadores | points | item | curar | reviver | lobby | inventario` (exports `ruinPlayers`, `ruinItems`, `ruinStaff`) e `/staff aviso | kick` (exports `staffWarn`, `staffKick` em `server/admin.lua`). Respostas só para quem usou o comando; os jogadores escolhem-se pelo ID com sugestões.
+- **Idiomas:** os textos do Lua estão em `Lang.en` (`shared/lang.lua`, secção Ruína) e os da NUI em `web/src/i18n.ts`.
 - **Pré-visualização dos ecrãs:** `npm run dev` em `web/` e abrir `http://localhost:5173/?ruina` (`RuinPreview.tsx`, só em modo dev; não entra no build).

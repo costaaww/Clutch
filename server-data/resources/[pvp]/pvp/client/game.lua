@@ -865,6 +865,29 @@ local function setStormTint(on)
     end
 end
 
+-- Recuo no drive-by (Config.Game.VehicleRecoil): cada tiro de dentro de um carro sobe a câmara uns graus, um pouco por
+-- frame, e mexe-a para os lados. A pé fica o normal do GTA.
+local VR = cfg.VehicleRecoil or {}
+local RECOIL_GROUPS = {}
+for name, kick in pairs(VR.Kick or {}) do RECOIL_GROUPS[GetHashKey('GROUP_' .. name:upper()) & 0xFFFFFFFF] = kick end
+local recoilLeft = 0.0
+
+local function vehicleRecoil(ped)
+    if VR.Enabled == false then return end
+    if IsPedShooting(ped) and IsPedInAnyVehicle(ped, false) then
+        local group = GetWeapontypeGroup(GetSelectedPedWeapon(ped)) & 0xFFFFFFFF
+        recoilLeft = recoilLeft + (RECOIL_GROUPS[group] or VR.Default or 1.0)
+        local jitter = (VR.Jitter or 0.0) * (math.random() * 2.0 - 1.0)
+        if jitter ~= 0.0 then SetGameplayCamRelativeHeading(GetGameplayCamRelativeHeading() + jitter) end
+        if (VR.Shake or 0) > 0 then ShakeGameplayCam('SMALL_EXPLOSION_SHAKE', VR.Shake) end
+    end
+    if recoilLeft > 0.0 then
+        local step = math.min(recoilLeft, 0.5)
+        recoilLeft = recoilLeft - step
+        SetGameplayCamRelativePitch(GetGameplayCamRelativePitch() + step, 0.2)
+    end
+end
+
 local function gameLoop()
     local nextZoneCheck, outside, slot, lastVitals, nextVitals = 0, false, nil, nil, 0
     local lastPublished, lastSpecLoadout, specSlot -- pvpHud publicado; armas do observado enviadas à NUI; arma dele
@@ -978,6 +1001,7 @@ local function gameLoop()
         end
 
         drawTeammateNames()
+        if alive then vehicleRecoil(ped) end
 
         if alive and isDead(ped) then reportDeath(ped) end
         if alive and (Config.Game.AntiTank or {}).Enabled then
@@ -1089,6 +1113,7 @@ local function stop()
     SetPedSuffersCriticalHits(ped, true) -- versões antigas desligavam os críticos: fica o normal do GTA
     clearOutlines()
     clearFarBlips()
+    Ping.Clear()
 end
 
 --- Veste o próprio PED com a skin do lobby (vinda do servidor). O ESX aplica a skin gravada ao entrar, mas num jogador

@@ -293,13 +293,13 @@ local function crewPayload(src)
     end
     local candidates = {}
     for other, o in pairs(players) do
-        if not inParty[other] then candidates[#candidates + 1] = { id = other, name = o.name } end
+        if not inParty[other] then candidates[#candidates + 1] = { id = other, pid = o.pid, name = o.name } end
     end
     table.sort(candidates, function(a, b) return a.name:lower() < b.name:lower() end)
     local leader = party and PVP.Players[party.leader]
     local leaderName = leader and leader.name or (players[src] and players[src].name) or ''
     return {
-        name = ('Squad de %s'):format(leaderName), members = #members, max = R.SquadMax,
+        name = ('Squad de %s'):format(leaderName), owner = leaderName, members = #members, max = R.SquadMax,
         leader = party ~= nil and party.leader == src, players = members, candidates = candidates,
         invites = Party.PendingInvites(src),
     }
@@ -356,7 +356,8 @@ lib.callback.register('pvp:ruin:enter', function(src)
         if st.first then notify(src, ('Bem-vindo à Ruína. Tens %s Points para começar.'):format(fmt(R.StartPoints)), 'success') end
     end)
     local z = R.SafeZones[1]
-    return { ok = true, spawn = { x = z.x, y = z.y, z = z.z, h = z.h }, inv = invPayload(st), npcs = npcPos, links = links() }
+    return { ok = true, spawn = { x = z.x, y = z.y, z = z.z, h = z.h }, inv = invPayload(st), npcs = npcPos, links = links(),
+        staff = Admin.IsMod(src) }
 end)
 
 --- Sai da Ruína (dropped = saiu do jogo). Grava tudo e devolve o jogador ao lobby.
@@ -580,6 +581,10 @@ lib.callback.register('pvp:ruin:slot', function(src, data)
 end)
 
 -- O client criou o veículo: fica registado para se poder guardar com K (por quem o estiver a conduzir).
+-- O aviso do client chega muitas vezes antes do próprio veículo (a rede ainda não o passou ao servidor), por isso
+-- espera-se até 5 s por ele. Se nunca aparecer, volta ao inventário e o client apaga o dele: nunca ficam dois.
+local SPAWN_WAIT = 5000
+
 RegisterNetEvent('pvp:ruin:vehicleSpawned', function(token, netId)
     local src = source
     local st = players[src]
@@ -587,13 +592,37 @@ RegisterNetEvent('pvp:ruin:vehicleSpawned', function(token, netId)
     if not pending or pending.token ~= token then return end
     st.pendingVehicle = nil
     netId = math.tointeger(tonumber(netId)) or 0
-    local veh = netId ~= 0 and NetworkGetEntityFromNetworkId(netId)
-    if veh and veh ~= 0 and DoesEntityExist(veh) and GetEntityType(veh) == 2 and sameHash(GetEntityModel(veh), GetHashKey(pending.item)) and not vehicles[netId] then
-        vehicles[netId] = { item = pending.item, owner = src }
-    else
+    st.spawning = netId
+    CreateThread(function()
+        local veh, deadline = 0, now() + SPAWN_WAIT
+        while netId ~= 0 and players[src] == st do
+            local e = NetworkGetEntityFromNetworkId(netId)
+            if e and e ~= 0 and DoesEntityExist(e) then veh = e break end
+            if now() >= deadline then break end
+            Wait(100)
+        end
+        if st.spawning == netId then st.spawning = nil end
+        local cur = players[src]
+        if cur ~= st then
+            -- Saiu da Ruína (ou do jogo) enquanto se esperava: o veículo não fica no mundo e volta ao inventário.
+            if veh ~= 0 then DeleteEntity(veh) end
+            if cur then
+                add(cur.inv, pending.item, 1)
+                changed(src, cur)
+            else
+                add(st.inv, pending.item, 1)
+                save(st)
+            end
+            return
+        end
+        if veh ~= 0 and GetEntityType(veh) == 2 and sameHash(GetEntityModel(veh), GetHashKey(pending.item)) and not vehicles[netId] then
+            vehicles[netId] = { item = pending.item, owner = src }
+            return
+        end
+        if netId ~= 0 then TriggerClientEvent('pvp:ruin:vehicleGone', src, netId) end
         add(st.inv, pending.item, 1) -- não apareceu: volta ao inventário
         changed(src, st)
-    end
+    end)
 end)
 
 lib.callback.register('pvp:ruin:storeVehicle', function(src)
@@ -604,6 +633,7 @@ lib.callback.register('pvp:ruin:storeVehicle', function(src)
     if st.dead or veh == 0 or GetPedInVehicleSeat(veh, -1) ~= ped then return { ok = false } end
     local netId = NetworkGetNetworkIdFromEntity(veh)
     local v = vehicles[netId]
+    if not v and st.spawning == netId then return fail('O veículo ainda está a carregar. Tenta outra vez.') end
     if not v then return fail('Este veículo não pode ser guardado') end
     if #GetEntityVelocity(veh) * 3.6 >= R.StoreMaxSpeed then return fail('Estás a andar demasiado rápido!') end
     if not fits(st.inv, R.MaxWeight, v.item, 1) then return fail('Não tens espaço suficiente') end
@@ -912,7 +942,7 @@ for action, partyAction in pairs({ leave = 'leave', kick = 'kick', owner = 'prom
     end)
 end
 
--- Marcador da squad (Q): vai para os outros membros da squad que estão na Ruína.
+-- Ping da squad (Z): vai para os outros membros da squad que estão na Ruína.
 RegisterNetEvent('pvp:ruin:marker', function(x, y, z, netId)
     local src = source
     local st = players[src]
@@ -931,18 +961,55 @@ lib.callback.register('pvp:ruin:profile', function(src)
     return { ok = true, profile = { points = st.points, kills = st.kills, deaths = st.deaths, kd = (('%.2f'):format(kd):gsub('%.?0+$', '')) } }
 end)
 
+-- ------------------------------------------------------------------ chat (só na Ruína, tecla T)
+
+--- Texto limpo para o chat: sem as cores do chat do FiveM (^1...), sem caracteres de controlo e com limite. nil se vazio.
+function Ruin.CleanChat(text)
+    if type(text) ~= 'string' then return nil end
+    text = text:gsub('%^%d', ''):gsub('%c', ' '):match('^%s*(.-)%s*$')
+    if text == '' then return nil end
+    return Utils.Truncate(text, R.Chat.MaxLength)
+end
+assert(Ruin.CleanChat(' ^1olá\n^7mundo ') == 'olá mundo' and Ruin.CleanChat(' ^2 ') == nil and Ruin.CleanChat(3) == nil)
+
+-- Vai para todos os jogadores da Ruína (o mundo e a Farm Zone). No lobby, no veto e nas partidas não há chat.
+RegisterNetEvent('pvp:ruin:chat', function(text)
+    local src = source
+    local st = players[src]
+    text = st and Ruin.CleanChat(text)
+    if not text then return end
+    if not Utils.Throttle(src, 'ruin:chat', R.Chat.Cooldown) then return notify(src, T.TooFast, 'error') end
+    local msg = { id = src, pid = st.pid, name = st.name, text = text, staff = Admin.IsMod(src) == true }
+    for other in pairs(players) do TriggerClientEvent('pvp:ruin:chat', other, msg) end
+    print(('[pvp] ruína chat %s (#%s): %s'):format(st.name, tostring(st.pid), text))
+end)
+
 -- ------------------------------------------------------------------ dano entre jogadores e mortes
+
+-- Dentro de um veículo não se dispara na Ruína (nem armas do veículo, nem drive-by): só atropelar e bater contam.
+local VEHICLE_HITS = { [GetHashKey('WEAPON_RUN_OVER_BY_CAR') & 0xFFFFFFFF] = true, [GetHashKey('WEAPON_RAMMED_BY_CAR') & 0xFFFFFFFF] = true }
+
+local function inVehicle(src)
+    local ped = GetPlayerPed(src)
+    return ped ~= 0 and GetVehiclePedIsIn(ped, false) ~= 0
+end
 
 AddEventHandler('weaponDamageEvent', function(sender, data)
     sender = math.tointeger(tonumber(sender)) or sender
     local st = players[sender]
     if not st or type(data) ~= 'table' then return end
+    local weapon = (math.tointeger(tonumber(data.weaponType)) or 0) & 0xFFFFFFFF
+    if st.staffHidden or (not VEHICLE_HITS[weapon] and inVehicle(sender)) then
+        CancelEvent()
+        return
+    end
     local netId = math.tointeger(tonumber(data.hitGlobalId or (type(data.hitGlobalIds) == 'table' and data.hitGlobalIds[1])))
     local victim = netId and NetworkGetEntityFromNetworkId(netId)
     if not victim or victim == 0 or not DoesEntityExist(victim) or not IsPedAPlayer(victim) then return end
     local target = NetworkGetEntityOwner(victim)
     local vt = players[target]
     if not vt or target == sender then return end
+    if vt.staffHidden then CancelEvent() return end
     local t = now()
     -- Safe zones, os 5 s à saída delas e a Farm Zone: sem dano entre jogadores. Na mesma squad também não.
     if st.safe or vt.safe or st.farm or vt.farm or (st.protectUntil or 0) > t or (vt.protectUntil or 0) > t or sameSquad(sender, target) then
@@ -955,6 +1022,8 @@ end)
 
 local function died(src, st, ped)
     st.dead = true
+    st.deathId = (st.deathId or 0) + 1
+    local deathId = st.deathId
     local pos = GetEntityCoords(ped)
     local killerPed = GetPedSourceOfDeath(ped)
     local killer
@@ -977,7 +1046,7 @@ local function died(src, st, ped)
     end
     changed(src, st)
     SetTimeout(R.RespawnSeconds * 1000, function()
-        if players[src] ~= st then return end
+        if players[src] ~= st or st.deathId ~= deathId or not st.dead then return end -- saiu ou a staff já o reviveu
         local z = st.farm and nil or Ruin.RespawnFor(pos.x, pos.y)
         local spawn = z and { x = z.x, y = z.y, z = z.z, h = z.h } or R.Farm
         if z then st.safe = z.id end
@@ -999,7 +1068,7 @@ CreateThread(function()
                     died(src, st, ped)
                 elseif st.dead and st.respawnAt and t - st.respawnAt > 1000 and hp > 100 then
                     st.dead, st.respawnAt = false, nil
-                elseif not st.dead then
+                elseif not st.dead and not st.staffHidden then -- a staff em noclip ou spectate não muda de zona
                     local pos = GetEntityCoords(ped)
                     st.lastPos = pos
                     if not st.farm then
@@ -1050,48 +1119,30 @@ end)
 
 -- ------------------------------------------------------------------ staff
 
--- /ruina givepoints <id> <points> | giveitem <id> <item> <quantidade> | npc <papel> [reset]
-RegisterCommand('ruina', function(src, args)
-    if src == 0 or not Admin.IsMod(src) then return end
-    local action = args[1]
-    if action == 'givepoints' or action == 'giveitem' then
-        local target = math.tointeger(tonumber(args[2]))
-        local ts = target and players[target]
-        if not ts then return notify(src, 'Nenhum player com esse id foi encontrado', 'error') end
-        if action == 'givepoints' then
-            local v = math.tointeger(tonumber(args[3]))
-            if not v then return notify(src, 'Algo de errado aconteceu', 'error') end
-            ts.points = math.max(0, ts.points + v)
-            ts.dirty = true
-        else
-            local name = type(args[3]) == 'string' and args[3]:lower() or ''
-            local n = math.tointeger(tonumber(args[4])) or 1
-            if not ITEMS[name] or n < 1 then return notify(src, 'Algo de errado aconteceu', 'error') end
-            add(ts.inv, name, n)
-            changed(target, ts)
-        end
-        return notify(src, 'Feito', 'success')
-    elseif action == 'npc' and (Ruin.NpcRoles[args[2] or ''] or args[2] == R.FarmNpc.role) then
-        local st = players[src]
-        if not st then return end
-        local zone = st.farm and 'farm' or st.safe
-        if not zone then return notify(src, 'Tens de estar numa safe zone ou na Farm Zone.', 'error') end
-        local role = args[2]
-        npcPos[zone] = npcPos[zone] or {}
-        if args[3] == 'reset' then
-            npcPos[zone][role] = nil
-        else
-            local ped = GetPlayerPed(src)
-            local pos = GetEntityCoords(ped)
-            local function r2(v) return math.floor(v * 100 + 0.5) / 100 end
-            npcPos[zone][role] = { x = r2(pos.x), y = r2(pos.y), z = r2(pos.z - 1.0), h = r2(GetEntityHeading(ped)) }
-        end
-        SaveResourceFile(GetCurrentResourceName(), NPC_FILE, json.encode(npcPos, { indent = true }), -1)
-        for other in pairs(players) do TriggerClientEvent('pvp:ruin:npcs', other, npcPos) end
-        return notify(src, ('NPC %s %s (%s).'):format(role, args[3] == 'reset' and 'voltou ao sítio de origem' or 'mudado para aqui', zone), 'success')
+--- /ruina npc <papel> [reset]: o NPC da safe zone (ou da Farm Zone) onde a staff está passa para a posição dela.
+local function setNpc(src, role, reset)
+    local st = players[src]
+    if not st then return false, 'Não estás na Ruína.' end
+    if not (Ruin.NpcRoles[role or ''] or role == R.FarmNpc.role) then return false, 'Papel desconhecido.' end
+    local zone = st.farm and 'farm' or st.safe
+    if not zone then return false, 'Tens de estar numa safe zone ou na Farm Zone.' end
+    npcPos[zone] = npcPos[zone] or {}
+    if reset then
+        npcPos[zone][role] = nil
+    else
+        local ped = GetPlayerPed(src)
+        local pos = GetEntityCoords(ped)
+        local function r2(v) return math.floor(v * 100 + 0.5) / 100 end
+        npcPos[zone][role] = { x = r2(pos.x), y = r2(pos.y), z = r2(pos.z - 1.0), h = r2(GetEntityHeading(ped)) }
     end
-    local roles = {}
-    for _, n in ipairs(R.Npcs) do roles[#roles + 1] = n.role end
-    roles[#roles + 1] = R.FarmNpc.role
-    notify(src, 'uso: /ruina givepoints <id> <points> | giveitem <id> <item> <quantidade> | npc <' .. table.concat(roles, '|') .. '> [reset]')
-end, false)
+    SaveResourceFile(GetCurrentResourceName(), NPC_FILE, json.encode(npcPos, { indent = true }), -1)
+    for other in pairs(players) do TriggerClientEvent('pvp:ruin:npcs', other, npcPos) end
+    return true, (reset and 'NPC %s voltou ao sítio de origem (%s).' or 'NPC %s mudado para aqui (%s).'):format(role, zone)
+end
+
+-- Para o menu e os comandos da staff (server/ruin_staff.lua) e para o bot do Discord.
+Ruin.Server = {
+    players = players, add = add, take = take, fits = fits, changed = changed, save = save, leave = leave,
+    notify = notify, fmt = fmt, list = list, fail = fail, now = now, setNpc = setNpc, sendBags = sendBags,
+    pushSquads = pushSquads, returnVehicles = returnVehicles,
+}

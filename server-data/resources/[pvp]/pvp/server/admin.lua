@@ -412,6 +412,27 @@ lib.callback.register('pvp:admin:warn', function(src, data)
     return { ok = true, message = T.WarningSent }
 end)
 
+-- Bot do Discord (server/discord_bot.js): /staff aviso e /staff kick. Só quem tem um dos cargos de Config.Screens.Roles
+-- (os mesmos do painel dos ecrãs) no Discord; o bot verifica os cargos antes de chamar estes exports.
+exports('staffRoles', function() return Config.Screens.Roles end)
+
+--- Aviso a todos os jogadores, pedido no Discord. Devolve o texto enviado (já limpo) ou nil se estiver vazio.
+exports('staffWarn', function(text, by)
+    return broadcastWarning(type(text) == 'string' and text or '', ('%s (Discord)'):format(tostring(by or '?')))
+end)
+
+--- Expulsar pelo ID permanente (#N), pedido no Discord. Devolve { ok, message } ou { ok = false, error }.
+exports('staffKick', function(pid, reason, by)
+    local target = PVP.SourceFromPid(math.tointeger(tonumber((tostring(pid or ''):gsub('^#', '')))))
+    if not target or not PVP.Players[target] then return fail(T.AdminNotOnline) end
+    if Admin.IsMod(target) then return fail(T.AdminCannotTarget) end
+    local tname = PVP.Players[target].name
+    reason = Reports.Clean(type(reason) == 'string' and reason or '', 120)
+    print(('[pvp] %s (Discord) expulsou %s: %s'):format(tostring(by or '?'), tname, reason))
+    DropPlayer(tostring(target), T.KickMessage:format(reason ~= '' and reason or '-'))
+    return { ok = true, message = T.AdminKicked:format(tname) }
+end)
+
 -- Autoverificação
 do
     local r, h = Admin.ValidateBan({ reason = '  batota\n', hours = 24 })

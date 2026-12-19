@@ -1,5 +1,6 @@
 -- Agachar (script do Antonio): Ctrl (INPUT_DUCK) alterna o andar agachado. Sem as verificações de hostage
 -- (ESX.holdingHostage / beingHeldHostage não existem no nosso ESX).
+-- Na Ruína não há agachar: o Ctrl fica para o modo furtivo do GTA.
 local crouched = false
 
 Citizen.CreateThread( function()
@@ -12,7 +13,12 @@ Citizen.CreateThread( function()
     while true do
         local ped <const> = PlayerPedId()
 
-        if DoesEntityExist(ped) and not IsEntityDead(ped) then
+        if Ruin and Ruin.active then
+            if crouched then
+                ResetPedMovementClipset(ped, 0.25)
+                crouched = false
+            end
+        elseif DoesEntityExist(ped) and not IsEntityDead(ped) then
             DisableControlAction(0, 36, true) -- INPUT_DUCK
 
             if not IsPauseMenuActive() and not IsPedInAnyVehicle(ped, true) then

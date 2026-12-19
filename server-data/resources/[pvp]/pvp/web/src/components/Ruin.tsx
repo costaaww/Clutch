@@ -16,18 +16,19 @@ export type RuinInv = {
   protMax: number
 }
 export type RuinPage = 'inventory' | 'mercado' | 'crew' | 'perfil'
-export type RuinScreen = 'main' | 'stash' | 'shop' | 'teleport'
+export type RuinScreen = 'main' | 'stash' | 'shop' | 'teleport' | 'squad' | 'chat' | 'staff'
 export type MarketRow = { item: string; label: string; type: string; offers: number }
 export type OfferRow = { offerId: number; item: string; sellerName: string; price: number }
 export type MyOfferRow = { offerId: number; item: string; label: string; type: string; price: number; sold: boolean }
 export type CrewPlayer = { id: number; pid?: number; rank: string; name: string; online: boolean; me?: boolean }
 export type Crew = {
   name: string
+  owner?: string // nome do dono, para traduzir "Squad de {0}"
   members: number
   max: number
   leader: boolean
   players: CrewPlayer[]
-  candidates: { id: number; name: string }[]
+  candidates: { id: number; pid?: number; name: string }[]
   invites: { partyId: number; from: string }[]
 }
 export type Profile = { points: number; kills: number; deaths: number; kd: string }
@@ -39,6 +40,15 @@ export type Progress = { text: string; time: number; key: number }
 export type Other = { kind: 'stash' | 'bag'; id: number; items: RuinItem[] }
 /** Um colega da squad no HUD: id = o ID do jogador; sem vida/colete quando está longe (o jogo não o tem por perto). */
 export type SquadMate = { id: number; name: string; health?: number; armour?: number }
+/** Mensagem do chat da Ruína (tecla T): vai para todos os jogadores da Ruína. */
+export type ChatMsg = { key: number; id?: number; pid?: number; name: string; text: string; staff?: boolean }
+/** Mapa do teleporte feito no Lua com o terreno do próprio jogo: uma letra por célula ('.' água, '0'–'z' terra pela
+ *  altura). Linhas = x a descer (leste → oeste); colunas = y a descer (norte → sul), como os pinos. */
+export type RuinMap = { minX: number; maxX: number; minY: number; maxY: number; rows: string[] }
+export type StaffPlayer = { id: number; pid: number; name: string; zone: string; points: number; dead: boolean; hidden: boolean }
+export type StaffItem = { name: string; label: string; type: string }
+export type StaffData = { players: StaffPlayer[]; items: StaffItem[]; noclip: boolean; spectating?: number }
+export type StaffView = { pid: number; name: string; points: number; kills: number; deaths: number; inventory: RuinItem[]; protected: RuinItem[]; stash: RuinItem[] }
 type Links = { discord?: string; tebex?: string }
 
 // ------------------------------------------------------------------ ligação ao Lua
@@ -74,8 +84,17 @@ function openUrl(url?: string) {
 
 // ------------------------------------------------------------------ estado
 
+const CHAT_KEEP = 60 // mensagens guardadas no chat da Ruína
+
+function validMap(m: RuinMap | null | undefined): RuinMap | null {
+  if (!m || !Array.isArray(m.rows) || !m.rows.length || typeof m.rows[0] !== 'string') return null
+  const nums = [m.minX, m.maxX, m.minY, m.maxY]
+  if (!nums.every(n => typeof n === 'number' && Number.isFinite(n)) || m.maxX <= m.minX || m.maxY <= m.minY) return null
+  return m
+}
+
 export function useRuin() {
-  const [state, setState] = useState<{ links: Links } | null>(null) // não nulo enquanto está no modo
+  const [state, setState] = useState<{ links: Links; staff: boolean } | null>(null) // não nulo enquanto está no modo
   const [screen, setScreen] = useState<RuinScreen | null>(null)
   const [page, setPageState] = useState<RuinPage>('inventory')
   const [inv, setInv] = useState<RuinInv | null>(null)
@@ -87,16 +106,21 @@ export function useRuin() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [shop, setShop] = useState<Shop | null>(null)
   const [places, setPlaces] = useState<Place[]>([])
+  const [map, setMap] = useState<RuinMap | null>(null) // fica entre entradas: o terreno não muda
   const [death, setDeath] = useState<DeathCam | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
-  const [loading, setLoading] = useState(false)
   const [squad, setSquad] = useState<SquadMate[]>([])
+  const [chat, setChat] = useState<ChatMsg[]>([])
+  const [staff, setStaff] = useState<StaffData | null>(null)
+  const [staffView, setStaffView] = useState<StaffView | null>(null)
+  const [spectating, setSpectating] = useState<string | null>(null) // a staff está a ver este jogador
   const progressKey = useRef(0)
+  const chatKey = useRef(0)
 
-  useNuiEvent<{ links?: Links }>('ruin:start', data => setState({ links: data?.links ?? {} }))
+  useNuiEvent<{ links?: Links; staff?: boolean }>('ruin:start', data => setState({ links: data?.links ?? {}, staff: data?.staff === true }))
   useNuiEvent('ruin:stop', () => {
     setState(null); setScreen(null); setInv(null); setOther(null); setOffers(null); setShop(null)
-    setDeath(null); setProgress(null); setLoading(false); setSquad([])
+    setDeath(null); setProgress(null); setSquad([]); setChat([]); setStaff(null); setStaffView(null); setSpectating(null)
   })
   useNuiEvent<{ page?: RuinPage }>('ruin:open', data => {
     setPageState(data?.page ?? 'inventory')
@@ -118,34 +142,56 @@ export function useRuin() {
   })
   useNuiEvent<{ items: ShopItem[] }>('ruin:shopSell', data => setShop(s => (s ? { ...s, sell: Array.isArray(data?.items) ? data.items : [] } : s)))
   useNuiEvent<{ locations: Place[] }>('ruin:teleport', data => { setPlaces(Array.isArray(data?.locations) ? data.locations : []); setScreen('teleport') })
-  useNuiEvent<boolean>('ruin:loading', on => setLoading(on === true))
+  useNuiEvent<RuinMap>('ruin:map', data => setMap(validMap(data)))
   useNuiEvent<DeathCam | false>('ruin:deathcam', data => setDeath(data || null))
   useNuiEvent<{ players?: SquadMate[] } | false>('ruin:squad', data =>
     setSquad(data && Array.isArray(data.players) ? data.players.filter(m => m && typeof m.name === 'string') : []))
-  useNuiEvent<{ text: string; time: number } | false>('ruin:progress', data =>
-    setProgress(data ? { text: data.text, time: Math.max(100, data.time), key: ++progressKey.current } : null))
+  useNuiEvent('ruin:squadOpen', () => setScreen('squad'))
+  useNuiEvent('ruin:chatOpen', () => setScreen('chat'))
+  useNuiEvent<ChatMsg>('ruin:chat', data => {
+    if (!data || typeof data.text !== 'string' || typeof data.name !== 'string') return
+    const msg = { ...data, key: ++chatKey.current }
+    setChat(list => [...list.slice(-(CHAT_KEEP - 1)), msg])
+  })
+  useNuiEvent('ruin:staffOpen', () => { setStaffView(null); setScreen('staff') })
+  useNuiEvent<StaffData>('ruin:staff', data =>
+    setStaff(data && Array.isArray(data.players) ? { ...data, items: Array.isArray(data.items) ? data.items : [] } : null))
+  useNuiEvent<StaffView>('ruin:staffView', data => setStaffView(data ?? null))
+  useNuiEvent<{ name?: string } | false>('ruin:staffSpectate', data => setSpectating(data ? data.name ?? '' : null))
+  useNuiEvent<{ text: string; time: number } | false>('ruin:progress', data => {
+    if (!data) { setProgress(null); return }
+    const key = ++progressKey.current
+    const time = Math.max(100, Number(data.time) || 0)
+    setProgress({ text: data.text, time, key })
+    // A barra sai sozinha pouco depois de encher, mesmo que o fim não chegue do Lua.
+    window.setTimeout(() => setProgress(p => (p && p.key === key ? null : p)), time + 400)
+  })
 
   const setPage = useCallback((p: RuinPage) => {
     setPageState(p)
     setOffers(null)
-    call('ruin:page', { page: p }) // o Lua envia os dados desta aba (mercado, crew, perfil)
+    call('ruin:page', { page: p }) // o Lua envia os dados desta aba (mercado, crew, perfil), já guardados ao abrir
   }, [])
   const close = useCallback(() => { call('ruin:close') }, [])
 
   return {
     state, screen, page, setPage, inv, other, market, offers, setOffers, myOffers, crew, profile,
-    shop, places, death, progress, loading, squad, close,
+    shop, places, map, death, progress, squad, chat, staff, staffView, spectating, close,
   }
 }
 export type RuinView = ReturnType<typeof useRuin>
 
 // ------------------------------------------------------------------ HUD (por cima do jogo)
 
-/** Squad, barra de progresso (F1/F2) e ecrã de morte. Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
+/** Squad, chat, barra de progresso (F1/F2) e ecrã de morte. Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
 export function RuinHud({ view }: { view: RuinView }) {
   return (
     <div className="rx-overlay">
       {view.squad.length > 0 && <SquadHud squad={view.squad} />}
+      <ChatFeed messages={view.chat} open={view.screen === 'chat'} />
+      {view.spectating !== null && (
+        <div className="rx-spec">{t('A ver {0}', view.spectating)} <kbd>Backspace</kbd> {t('para sair')}</div>
+      )}
       {view.progress && <ProgressBar key={view.progress.key} progress={view.progress} />}
       {view.death && <DeathCard death={view.death} />}
     </div>
@@ -238,6 +284,9 @@ export function RuinPanel({ view }: { view: RuinView }) {
     }
   }, [])
 
+  if (screen === 'chat') return null // o chat desenha-se no HUD (ChatFeed), por cima do jogo e sem rato
+  if (screen === 'squad') return <SquadPanel view={view} />
+  if (screen === 'staff') return <StaffPanel view={view} />
   if (screen === 'shop' && view.shop) return <ShopScreen view={view} shop={view.shop} />
   if (screen === 'teleport') return <TeleportScreen view={view} />
   return <MainScreen view={view} />
@@ -464,7 +513,6 @@ function MainScreen({ view }: { view: RuinView }) {
         <ProfilePage profile={view.profile} />
       )}
 
-      {view.loading && <Loading />}
       {dragging && (
         <div ref={ghostRef} className="rx-ghost" style={{ left: mouse.current.x / z, top: mouse.current.y / z }}>
           <ItemImage name={dragging.item.name} />
@@ -604,6 +652,12 @@ function MarketPage({ view }: { view: RuinView }) {
 
 // ------------------------------------------------------------------ crew
 
+/** Nome da squad no idioma do jogador ("Squad de Rafa"). */
+function crewTitle(crew: Crew | null | undefined) {
+  if (!crew) return ''
+  return typeof crew.owner === 'string' ? t('Squad de {0}', crew.owner) : crew.name
+}
+
 function CrewPage({ crew }: { crew: Crew | null }) {
   const [inviting, setInviting] = useState(false)
   const [actionsFor, setActionsFor] = useState<number | null>(null)
@@ -648,7 +702,7 @@ function CrewPage({ crew }: { crew: Crew | null }) {
       </div>
 
       <div className="rx-crew-info">
-        <div className="rx-crew-name">{crew?.name ?? ''}</div>
+        <div className="rx-crew-name">{crewTitle(crew)}</div>
         <div className="rx-crew-members">{crew ? `${crew.members}/${crew.max}` : ''}<UsersIcon /></div>
       </div>
 
@@ -708,15 +762,6 @@ function ProfilePage({ profile }: { profile: Profile | null }) {
   )
 }
 
-function Loading() {
-  const [dots, setDots] = useState(1)
-  useEffect(() => {
-    const id = setInterval(() => setDots(d => (d % 3) + 1), 500)
-    return () => clearInterval(id)
-  }, [])
-  return <div className="rx-loading">{t('A carregar')}{'.'.repeat(dots)}</div>
-}
-
 // ------------------------------------------------------------------ lojas (NPC das armas e dos carros)
 
 function ShopCard({ item, sell }: { item: ShopItem; sell: boolean }) {
@@ -765,16 +810,67 @@ function ShopScreen({ view, shop }: { view: RuinView; shop: Shop }) {
 
 // ------------------------------------------------------------------ teleporte (NPC das viagens)
 
-// Limites do mapa do GTA (coordenadas do mundo) para pôr os pontos no sítio certo. O mapa fica deitado, com o norte
-// para a esquerda, como o do teleporte da LATINOS (Paleto à esquerda, a cidade à direita).
+// Limites do mapa do GTA (coordenadas do mundo) para pôr os pontos no sítio certo enquanto o mapa desenhado não chega
+// do Lua. O mapa fica deitado, com o norte para a esquerda, como o do teleporte da LATINOS (Paleto à esquerda, a
+// cidade à direita).
 const MAP = { minX: -3800, maxX: 4400, minY: -4200, maxY: 8200 }
+
+// Cores do mapa (as do Clutch): água escura, terra do cinzento-escuro ao claro com a altura, costa mais clara.
+const WATER: [number, number, number] = [9, 12, 17]
+const LAND_LOW: [number, number, number] = [30, 36, 45]
+const LAND_HIGH: [number, number, number] = [104, 113, 126]
+const COAST: [number, number, number] = [128, 137, 150]
+const LEVELS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+
+function levelOf(c: string | undefined) { return c === undefined || c === '.' ? -1 : Math.max(0, LEVELS.indexOf(c)) }
+
+/** Desenha o mapa (1 píxel por célula; o CSS estica-o suave). Relevo: mais claro em cima, sombra a noroeste. */
+function drawMap(canvas: HTMLCanvasElement, map: RuinMap) {
+  const rows = map.rows.length
+  const cols = map.rows[0].length
+  canvas.width = cols
+  canvas.height = rows
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const img = ctx.createImageData(cols, rows)
+  const top = Math.max(1, ...map.rows.map(r => Math.max(...Array.from(r, levelOf))))
+  for (let i = 0; i < rows; i++) {
+    const row = map.rows[i]
+    for (let j = 0; j < cols; j++) {
+      const lv = levelOf(row[j])
+      let c: [number, number, number]
+      if (lv < 0) c = WATER
+      else {
+        const coast = levelOf(row[j - 1]) < 0 || levelOf(row[j + 1]) < 0 || levelOf(map.rows[i - 1]?.[j]) < 0 || levelOf(map.rows[i + 1]?.[j]) < 0
+        if (coast) c = COAST
+        else {
+          const k = Math.sqrt(lv / top)
+          const nw = levelOf(map.rows[i - 1]?.[j - 1])
+          const shade = nw < 0 ? 0 : Math.max(-14, Math.min(14, (lv - nw) * 4))
+          c = [0, 1, 2].map(n => Math.round(LAND_LOW[n] + (LAND_HIGH[n] - LAND_LOW[n]) * k + shade)) as [number, number, number]
+        }
+      }
+      const o = (i * cols + j) * 4
+      img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+}
+
+function MapCanvas({ map }: { map: RuinMap }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => { if (ref.current) drawMap(ref.current, map) }, [map])
+  return <canvas ref={ref} className="rx-tp-canvas" />
+}
 
 function TeleportScreen({ view }: { view: RuinView }) {
   const [hover, setHover] = useState<string | null>(null)
+  const bounds = view.map ?? MAP
   const pos = (p: Place) => ({
-    left: `${((MAP.maxY - p.y) / (MAP.maxY - MAP.minY)) * 100}%`,
-    top: `${((MAP.maxX - p.x) / (MAP.maxX - MAP.minX)) * 100}%`,
+    left: `${((bounds.maxY - p.y) / (bounds.maxY - bounds.minY)) * 100}%`,
+    top: `${((bounds.maxX - p.x) / (bounds.maxX - bounds.minX)) * 100}%`,
   })
+  const ratio = view.map ? `${view.map.rows[0].length} / ${view.map.rows.length}` : undefined
   return (
     <div className="rx rx-tp" onContextMenu={e => e.preventDefault()}>
       <div className="rx-tp-side">
@@ -793,8 +889,9 @@ function TeleportScreen({ view }: { view: RuinView }) {
         <button className="rx-tp-close" onClick={view.close}>{t('Fechar')} <kbd>ESC</kbd></button>
       </div>
       <div className="rx-tp-mapwrap">
-        <div className="rx-tp-map">
-          <div className="rx-tp-grid" />
+        <div className={`rx-tp-map${view.map ? ' drawn' : ''}`} style={ratio ? { aspectRatio: ratio } : undefined}>
+          {view.map ? <MapCanvas map={view.map} /> : <div className="rx-tp-grid" />}
+          {!view.map && <div className="rx-tp-wait">{t('A desenhar o mapa...')}</div>}
           <div className="rx-tp-north">← N</div>
           {view.places.map(p => (
             <button key={p.id} className={`rx-tp-pin ${hover === p.id ? 'hover' : ''}`} style={pos(p)}
@@ -804,6 +901,311 @@ function TeleportScreen({ view }: { view: RuinView }) {
               <span className="rx-tp-label">{p.label}</span>
             </button>
           ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ chat (T, só na Ruína)
+
+const CHAT_SHOW = 10000 // ms que as mensagens ficam à vista depois da última, com o chat fechado
+
+/** As mensagens por cima do jogo (somem 10 s depois da última) e, com o T, a caixa para escrever. */
+function ChatFeed({ messages, open }: { messages: ChatMsg[]; open: boolean }) {
+  const [visible, setVisible] = useState(false)
+  const listRef = useRef<HTMLDivElement>(null)
+  const last = messages.length ? messages[messages.length - 1].key : 0
+  useEffect(() => {
+    if (!last) return
+    setVisible(true)
+    const id = window.setTimeout(() => setVisible(false), CHAT_SHOW)
+    return () => window.clearTimeout(id)
+  }, [last])
+  useEffect(() => {
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [last, open])
+  if (!open && (!visible || !messages.length)) return null
+  const shown = open ? messages : messages.slice(-8)
+  return (
+    <div className={`rx-chat${open ? ' open' : ''}`}>
+      <div className="rx-chat-list" ref={listRef}>
+        {shown.map(m => (
+          <div key={m.key} className="rx-chat-msg">
+            {m.staff && <span className="rx-chat-tag">STAFF</span>}
+            <b>{m.name}{m.pid ? <small>#{m.pid}</small> : null}</b>
+            <span>{m.text}</span>
+          </div>
+        ))}
+      </div>
+      {open && <ChatInput />}
+    </div>
+  )
+}
+
+function ChatInput() {
+  const [text, setText] = useState('')
+  const ref = useRef<HTMLInputElement>(null)
+  const openedAt = useRef(Date.now())
+  useEffect(() => {
+    ref.current?.focus()
+    const id = window.setTimeout(() => ref.current?.focus(), 60)
+    return () => window.clearTimeout(id)
+  }, [])
+  return (
+    <input
+      ref={ref}
+      className="rx-chat-input"
+      maxLength={200}
+      value={text}
+      placeholder={t('Escreve uma mensagem... (Enter envia, ESC fecha)')}
+      onChange={e => {
+        const v = e.target.value
+        if (Date.now() - openedAt.current < 150 && v.toLowerCase() === 't') return // a tecla que abriu o chat
+        setText(v)
+      }}
+      onKeyDown={e => {
+        if (e.key === 'Enter') { e.preventDefault(); call('ruin:chat:send', { text }); setText('') }
+      }}
+    />
+  )
+}
+
+// ------------------------------------------------------------------ painel da squad (J)
+
+/** Membros com a vida e o colete, convites, convidar pelo ID ou da lista de quem está na Ruína, sair, e para o líder
+ *  expulsar e passar a líder. Anda-se com ele aberto (como o inventário). */
+function SquadPanel({ view }: { view: RuinView }) {
+  const crew = view.crew
+  const [pid, setPid] = useState('')
+  const vitals = useMemo(() => new Map(view.squad.map(m => [m.id, m])), [view.squad])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key === 'j' || e.key === 'J') && !(e.target instanceof HTMLInputElement)) view.close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [view])
+
+  const members = useMemo(() => [...(crew?.players ?? [])].sort((a, b) =>
+    (a.rank === 'Dono' ? 0 : 1) - (b.rank === 'Dono' ? 0 : 1) || Number(!!b.me) - Number(!!a.me) || a.name.localeCompare(b.name)), [crew])
+  const invite = () => {
+    const n = Number(pid.replace('#', ''))
+    if (Number.isInteger(n) && n > 0) call('ruin:crew:invite', { pid: n })
+    setPid('')
+  }
+  const together = members.length > 1
+
+  return (
+    <div className="rx-sq" onContextMenu={e => e.preventDefault()}>
+      <div className="rx-sq-head">
+        <div className="rx-sq-title">
+          <small>{t('Squad')}</small>
+          <strong>{together ? crewTitle(crew) : t('Sem squad')}</strong>
+        </div>
+        <span className="rx-sq-count">{crew ? `${Math.max(1, crew.members)}/${crew.max}` : ''}<UsersIcon /></span>
+      </div>
+
+      <div className="rx-sq-list">
+        {members.map(p => {
+          const v = p.pid !== undefined ? vitals.get(p.pid) : undefined
+          const away = !p.online
+          return (
+            <div key={p.id} className={`rx-sq-member${away ? ' away' : ''}`}>
+              <div className="rx-sq-name">
+                {p.rank === 'Dono' && <span className="rx-sq-crown" title={t('Líder')}><CrownIcon /></span>}
+                <span>{p.name}</span>
+                {p.pid !== undefined && <small>#{p.pid}</small>}
+                {p.me && <em>{t('tu')}</em>}
+                <span className={`rx-sq-state ${away ? 'off' : 'on'}`}>{away ? t('Lobby') : t('Na Ruína')}</span>
+              </div>
+              {!away && v && v.health !== undefined && (
+                <div className="rx-sq-bars">
+                  <div className="rx-squad-bar hp"><i style={{ width: `${pct(v.health)}%` }} /></div>
+                  <div className="rx-squad-bar armour"><i style={{ width: `${pct(v.armour)}%` }} /></div>
+                </div>
+              )}
+              {crew?.leader && !p.me && (
+                <div className="rx-sq-actions">
+                  <button onClick={() => call('ruin:crew:owner', { target: p.id })}><SwapIcon /> {t('Passar a líder')}</button>
+                  <button className="danger" onClick={() => call('ruin:crew:kick', { target: p.id })}><UserIcon /> {t('Expulsar')}</button>
+                </div>
+              )}
+            </div>
+          )
+        })}
+        {!members.length && <div className="rx-sq-empty">{t('Estás sozinho. Convida alguém pelo ID.')}</div>}
+      </div>
+
+      {!!crew?.invites.length && (
+        <div className="rx-sq-invites">
+          {crew.invites.slice(0, 3).map(i => (
+            <div key={i.partyId} className="rx-sq-invite">
+              <span>{t('Convite de {0}', i.from)}</span>
+              <button className="accent" onClick={() => call('ruin:crew:respond', { partyId: i.partyId, accept: true })}>{t('Aceitar')}</button>
+              <button onClick={() => call('ruin:crew:respond', { partyId: i.partyId, accept: false })}>{t('Recusar')}</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="rx-sq-add">
+        <input placeholder={t('ID do jogador')} value={pid} inputMode="numeric"
+          onChange={e => setPid(e.target.value.replace(/[^0-9#]/g, '').slice(0, 9))}
+          onKeyDown={e => { if (e.key === 'Enter') invite() }} />
+        <button className="accent" onClick={invite}><UserPlusIcon /> {t('Convidar')}</button>
+      </div>
+      {!!crew?.candidates.length && (
+        <div className="rx-sq-cands">
+          {crew.candidates.slice(0, 8).map(c => (
+            <button key={c.id} onClick={() => call('ruin:crew:invite', { target: c.id })} title={t('Convidar')}>
+              <UserPlusIcon /> {c.name}{c.pid !== undefined && <small>#{c.pid}</small>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="rx-sq-foot">
+        {together && <button className="danger" onClick={() => call('ruin:crew:leave')}>{t('Sair da squad')}</button>}
+        <button onClick={view.close}>{t('Fechar')} <kbd>J</kbd></button>
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ menu da staff (F9)
+
+type StaffAction = 'goTo' | 'bring' | 'spectate' | 'heal' | 'revive' | 'points' | 'giveItem' | 'takeItem' | 'inventory' | 'lobby'
+type StaffResult = { ok?: boolean; error?: string; message?: string }
+
+function StaffPanel({ view }: { view: RuinView }) {
+  const data = view.staff
+  const players = useMemo(() => data?.players ?? [], [data])
+  const [sel, setSel] = useState<number | null>(null)
+  const [search, setSearch] = useState('')
+  const [amount, setAmount] = useState(1000)
+  const [item, setItem] = useState('')
+  const [count, setCount] = useState(1)
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
+  const [confirmLobby, setConfirmLobby] = useState(false)
+  const selected = players.find(p => p.pid === sel) ?? null
+  const items = data?.items ?? []
+  useEffect(() => { if (!item && items.length) setItem(items[0].name) }, [items, item])
+  useEffect(() => { setConfirmLobby(false) }, [sel])
+
+  const q = search.trim().toLowerCase().replace('#', '')
+  const list = players.filter(p => !q || p.name.toLowerCase().includes(q) || String(p.pid).startsWith(q))
+
+  const act = (action: StaffAction, extra: Record<string, unknown> = {}) => {
+    if (!selected) return
+    call('ruin:staff:action', { action, pid: selected.pid, ...extra }).then(res => {
+      const r = res as StaffResult | undefined
+      if (r) setStatus({ ok: !!r.ok, text: r.ok ? r.message ?? t('Feito.') : r.error ?? t('Algo de errado aconteceu') })
+    })
+  }
+  const inspected = view.staffView && selected && view.staffView.pid === selected.pid ? view.staffView : null
+
+  return (
+    <div className="rx rx-staff" onContextMenu={e => e.preventDefault()}>
+      <div className="rx-staff-box">
+        <div className="rx-staff-head">
+          <div>
+            <small>{t('Ruína')}</small>
+            <h2>{t('Menu da staff')}</h2>
+          </div>
+          <div className="rx-staff-tools">
+            <button className={data?.noclip ? 'on' : ''} onClick={() => call('ruin:staff:noclip')}>{t('Noclip')} {data?.noclip ? t('ligado') : t('desligado')}</button>
+            <button onClick={() => call('ruin:staff:tpm')}>{t('Ir para o ponto do mapa')}</button>
+            <button onClick={() => call('ruin:staff:refresh')}>{t('Atualizar')}</button>
+            <button onClick={view.close}>{t('Fechar')} <kbd>ESC</kbd></button>
+          </div>
+        </div>
+
+        <div className="rx-staff-body">
+          <div className="rx-staff-list">
+            <input className="rx-search" placeholder={t('Procurar por nome ou ID...')} value={search} onChange={e => setSearch(e.target.value)} />
+            <div className="rx-staff-rows">
+              <table className="rx-table">
+                <thead><tr><th>ID</th><th>{t('Nome')}</th><th>{t('Zona')}</th><th>Points</th></tr></thead>
+                <tbody>
+                  {list.map(p => (
+                    <tr key={p.pid} className={`rx-row ${sel === p.pid ? 'selected' : ''}`} onClick={() => { setSel(p.pid); setStatus(null) }}>
+                      <td>#{p.pid}</td>
+                      <td>{p.name}{p.dead && <span className="rx-staff-flag dead">{t('morto')}</span>}{p.hidden && <span className="rx-staff-flag">{t('escondido')}</span>}</td>
+                      <td>{t(p.zone)}</td>
+                      <td>{points(p.points)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!list.length && <div className="rx-empty">{t('Ninguém na Ruína.')}</div>}
+            </div>
+          </div>
+
+          <div className="rx-staff-side">
+            {!selected ? (
+              <div className="rx-empty">{t('Escolhe um jogador da lista.')}</div>
+            ) : (
+              <>
+                <div className="rx-staff-who">
+                  <strong>{selected.name}</strong> <small>#{selected.pid}</small>
+                  <span>{t(selected.zone)} · {points(selected.points)} Points{selected.dead ? ` · ${t('morto')}` : ''}</span>
+                </div>
+                <div className="rx-staff-grid">
+                  <button onClick={() => act('goTo')}>{t('Ir ter')}</button>
+                  <button onClick={() => act('bring')}>{t('Trazer')}</button>
+                  <button onClick={() => act('spectate')}>{t('Ver (spectate)')}</button>
+                  <button onClick={() => act('heal')}>{t('Curar')}</button>
+                  <button onClick={() => act('revive')} disabled={!selected.dead}>{t('Reviver')}</button>
+                  <button onClick={() => act('inventory')}>{t('Ver inventário')}</button>
+                </div>
+
+                <div className="rx-staff-field">
+                  <span>Points</span>
+                  <input type="number" min={1} value={amount} onChange={e => setAmount(Math.max(1, Math.floor(Number(e.target.value)) || 1))} />
+                  <button className="ok" onClick={() => act('points', { value: amount })}>{t('Dar')}</button>
+                  <button className="danger" onClick={() => act('points', { value: -amount })}>{t('Tirar')}</button>
+                </div>
+                <div className="rx-staff-field">
+                  <span>{t('Item')}</span>
+                  <select value={item} onChange={e => setItem(e.target.value)}>
+                    {items.map(i => <option key={i.name} value={i.name}>{i.label} ({t(i.type === 'weapon' ? 'arma' : 'carro')})</option>)}
+                  </select>
+                  <input type="number" min={1} max={1000} value={count} onChange={e => setCount(Math.max(1, Math.min(1000, Math.floor(Number(e.target.value)) || 1)))} />
+                  <button className="ok" onClick={() => act('giveItem', { item, count })}>{t('Dar')}</button>
+                  <button className="danger" onClick={() => act('takeItem', { item, count })}>{t('Tirar')}</button>
+                </div>
+
+                <div className="rx-staff-lobby">
+                  {!confirmLobby
+                    ? <button className="danger" onClick={() => setConfirmLobby(true)}>{t('Mandar para o lobby')}</button>
+                    : (
+                      <>
+                        <span>{t('Tirar {0} da Ruína?', selected.name)}</span>
+                        <button className="danger" onClick={() => { setConfirmLobby(false); act('lobby') }}>{t('Sim, mandar')}</button>
+                        <button onClick={() => setConfirmLobby(false)}>{t('Cancelar')}</button>
+                      </>
+                    )}
+                </div>
+
+                {status && <div className={`rx-staff-status ${status.ok ? 'ok' : 'err'}`}>{status.text}</div>}
+
+                {inspected && (
+                  <div className="rx-staff-inv">
+                    {([['Inventário', inspected.inventory], ['Contentor protegido', inspected.protected], ['Stash', inspected.stash]] as [string, RuinItem[]][]).map(([title, rows]) => (
+                      <div key={title}>
+                        <h4>{t(title)}</h4>
+                        {rows.length ? rows.map(r => <div key={r.name} className="rx-staff-invrow"><ItemImage name={r.name} /><span>{r.label}</span><b>{r.count}x</b></div>)
+                          : <div className="rx-muted">-</div>}
+                      </div>
+                    ))}
+                    <div className="rx-staff-kd">Kills {inspected.kills} · Deaths {inspected.deaths}</div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -832,4 +1234,5 @@ function UsersIcon() { return <svg {...svg} width={30} height={30}><circle cx="9
 function UserIcon() { return <svg {...svg}><circle cx="12" cy="8" r="4" /><path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5" /></svg> }
 function UserPlusIcon() { return <svg {...svg}><circle cx="10" cy="8" r="4" /><path d="M2.5 21c.8-4.2 3.8-6.5 7.5-6.5 1.4 0 2.7.3 3.8.9M19 14v6M16 17h6" /></svg> }
 function SwapIcon() { return <svg {...svg}><path d="M4 8h14l-3-3M20 16H6l3 3" /></svg> }
+function CrownIcon() { return <svg {...svg} width={14} height={14} fill="currentColor" stroke="none"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5L3 7z" /></svg> }
 function PinIcon() { return <svg {...svg}><path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg> }
