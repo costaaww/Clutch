@@ -117,6 +117,9 @@ export function SettingsPage({ initial, weathers, hours, languages, keyOptions, 
 
       <section className="panel">
         <div className="panel-head"><h3>{t('Gameplay')}</h3></div>
+        <Option label={t('Hitmarker')} hint={t('Mostra o dano que fazes a flutuar onde acertas: vermelho na vida, azul no colete.')}>
+          <Toggle value={settings.hitmarker ?? false} onChange={v => save({ hitmarker: v })} />
+        </Option>
         {weathers.length > 0 && (
           <Option label={t('Clima')} hint={t('Clima das partidas. Só muda no teu ecrã.')}>
             <div className="picker">

@@ -61,6 +61,7 @@ const en: Record<string, string> = {
   'Madrugada': "Late night",
   'Pedidos de amizade': "Friend requests",
   'Boost FPS': 'FPS boost',
+  'Mostra o dano que fazes a flutuar onde acertas: vermelho na vida, azul no colete.': 'Shows the damage you deal floating where you hit: red on health, blue on armour.',
   'Menos sombras, luzes, detalhe ao longe e efeitos de ecrã. Mais FPS, imagem mais simples.': 'Fewer shadows, lights, distant detail and screen effects. More FPS, simpler image.',
   'Desliga para ninguém te poder enviar pedidos de amizade (útil para streamers).': "Turn off so nobody can send you friend requests (useful for streamers).",
   'Clima seguinte': 'Next weather',

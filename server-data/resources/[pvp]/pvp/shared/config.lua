@@ -544,7 +544,7 @@ do
 end
 
 Config.Settings = {
-    Defaults = { killSound = true, killSoundId = 'perfect', language = 'pt', weather = 'EXTRASUNNY', hour = 12, friendRequests = true, boostFps = false, radioVolume = 60, radioClicks = true, keys = {} }, -- radio*: pma-voice -- keys: Config.Keys (servidor completa e valida) -- language: shared/lang.lua
+    Defaults = { killSound = true, killSoundId = 'perfect', language = 'pt', weather = 'EXTRASUNNY', hour = 12, friendRequests = true, boostFps = false, hitmarker = false, radioVolume = 60, radioClicks = true, keys = {} }, -- radio*: pma-voice -- hitmarker: números de dano (client/hitmarker.lua) -- keys: Config.Keys (servidor completa e valida) -- language: shared/lang.lua
     -- Clima que cada jogador vê nas partidas (só no seu ecrã: SetOverrideWeather). id = tipo de clima do GTA.
     Weathers = {
         { id = 'EXTRASUNNY', label = 'Sol' },

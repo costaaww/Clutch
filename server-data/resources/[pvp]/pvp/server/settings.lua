@@ -78,5 +78,6 @@ do
     assert(Settings.Sanitize({ friendRequests = false }).friendRequests == false and Settings.Sanitize({}).friendRequests == true)
     assert(Settings.Sanitize({ killSoundId = 'bell' }, {}).killSoundId == defaults.killSoundId) -- som que não tem
     assert(Settings.Sanitize({ killSoundId = 'bell' }, { ['sound:bell'] = 1 }).killSoundId == 'bell')
-    assert(defaults.hitmarker == nil and s.killSoundId == defaults.killSoundId and s.killSound == defaults.killSound and s.extra == nil and s.language == defaults.language)
+    assert(defaults.hitmarker == false and Settings.Sanitize({ hitmarker = true }).hitmarker == true and Settings.Sanitize({ hitmarker = 1 }).hitmarker == false)
+    assert(s.killSoundId == defaults.killSoundId and s.killSound == defaults.killSound and s.extra == nil and s.language == defaults.language)
 end

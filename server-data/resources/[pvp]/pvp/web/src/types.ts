@@ -331,6 +331,8 @@ export interface Settings {
   /** Aceita pedidos de amizade. */
   friendRequests: boolean
   boostFps: boolean
+  /** Números de dano a flutuar onde acertas (vermelho: vida, azul: colete). */
+  hitmarker?: boolean
   /** Rádio (pma-voice): volume 0-100 e bips ao falar. */
   radioVolume?: number
   radioClicks?: boolean

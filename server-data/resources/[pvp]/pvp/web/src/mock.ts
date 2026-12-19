@@ -178,7 +178,7 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     return { ok: true, skins: owned.map(s => ({ ...s, rarityId: 'Epic' })), rarities: mockRarities,
       sounds: [{ id: 'perfect', label: 'Perfeito' }, { id: 'beep', label: 'Bip' }], soundId: 'perfect', counts: { [owned[0]?.id ?? '']: 3 }, boxes: mockBoxes, howToEarn: ['Desafios diários e semanais', 'Passe de batalha (grátis e premium)', 'Oferecidas pela staff em eventos'], catalog: Object.fromEntries(mockShop.daily.map(s => [s.id, { ...s, rarityId: 'Rare' }])) } as Result
   } else if (event === 'inventory:useSound') {
-    return { ok: true, settings: { killSound: true, killSoundId: String(payload.id), language: 'pt', weather: 'EXTRASUNNY', hour: 12, friendRequests: true, boostFps: false, radioVolume: 60, radioClicks: true } } as Result
+    return { ok: true, settings: { killSound: true, killSoundId: String(payload.id), language: 'pt', weather: 'EXTRASUNNY', hour: 12, friendRequests: true, boostFps: false, hitmarker: false, radioVolume: 60, radioClicks: true } } as Result
   } else if (event === 'code:redeem') {
     if (String(payload.code).trim().toLowerCase() !== 'abertura') return { ok: false, error: 'Código inválido.' }
     const box = mockBoxes.find(b => b.id === 'amberforge') ?? mockBoxes[0]
@@ -504,7 +504,7 @@ export function loadMock() {
       { id: 'specialcarbine', label: 'Carabina Especial' }, { id: 'specialcarbine_mk2', label: 'Carabina Especial MK2' },
       { id: 'bullpuprifle', label: 'Bullpup Rifle' }, { id: 'bullpuprifle_mk2', label: 'Bullpup Rifle MK2' },
     ],
-    settings: { killSound: true, killSoundId: 'perfect', language: 'pt', weather: 'EXTRASUNNY', hour: 12, friendRequests: true, boostFps: false, radioVolume: 60, radioClicks: true },
+    settings: { killSound: true, killSoundId: 'perfect', language: 'pt', weather: 'EXTRASUNNY', hour: 12, friendRequests: true, boostFps: false, hitmarker: false, radioVolume: 60, radioClicks: true },
     hours: [{ id: 6, label: 'Amanhecer' }, { id: 9, label: 'Manhã' }, { id: 12, label: 'Meio-dia' }, { id: 16, label: 'Tarde' }, { id: 19, label: 'Pôr do sol' }, { id: 22, label: 'Noite' }, { id: 2, label: 'Madrugada' }],
     weathers: [{ id: 'EXTRASUNNY', label: 'Sol' }, { id: 'CLEAR', label: 'Limpo' }, { id: 'CLOUDS', label: 'Nublado' }, { id: 'RAIN', label: 'Chuva' }, { id: 'FOGGY', label: 'Nevoeiro' }],
     languages: [{ id: 'pt', label: 'Português' }, { id: 'en', label: 'English' }],
