@@ -781,32 +781,7 @@ end
 -- Com jogadores ligados o HTTP do FXServer deixa de acabar respostas grandes (o admin.html parava nos ~21 KB de 56 KB).
 -- Por isso a página vai aos bocados: um carregador pequeno pede ?part=0..N-1 (12 KB cada), junta-os e escreve a página.
 local PartSize = 12 * 1024
-local LOADER = [[<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b0d12"><title>Clutch · Administração</title></head>
-<body style="background:#0b0d12;color:#9aa3b5;font:15px -apple-system,system-ui,sans-serif;padding:28px">A carregar o painel… <span id="p"></span>
-<script>(async () => {
-  const n = __N__, v = '__V__', parts = [], el = document.getElementById('p');
-  for (let i = 0; i < n; i++) {
-    let ok = false;
-    for (let t = 0; t < 8 && !ok; t++) {
-      try {
-        const c = new AbortController(), to = setTimeout(() => c.abort(), 6000);
-        const r = await fetch(location.pathname + '?part=' + i + '&v=' + v + '&r=' + Date.now(), { cache: 'no-store', signal: c.signal });
-        clearTimeout(to);
-        if (r.status === 409) return location.reload();
-        if (!r.ok) throw new Error(r.status);
-        parts[i] = new Uint8Array(await r.arrayBuffer()); ok = true;
-      } catch (e) { await new Promise(f => setTimeout(f, 400 * (t + 1))); }
-    }
-    if (!ok) { el.textContent = '— não deu, recarrega a página.'; return; }
-    el.textContent = (i + 1) + '/' + n;
-  }
-  const all = new Uint8Array(parts.reduce((a, b) => a + b.length, 0)); let o = 0;
-  for (const b of parts) { all.set(b, o); o += b.length; }
-  const html = new TextDecoder().decode(all);
-  document.open(); document.write(html); document.close();
-})();</script></body></html>]]
+-- O carregador está em staff/admin-loader.html (lido a cada pedido, como o admin.html: mudá-lo não precisa de restart).
 
 Screens.ServeAdmin = function(_, res, query)
     local html = LoadResourceFile(RES, 'staff/admin.html')
@@ -816,7 +791,7 @@ Screens.ServeAdmin = function(_, res, query)
         res.writeHead(404, headers)
         return res.send('staff/admin.html não encontrado')
     end
-    local n, v = math.ceil(#html / PartSize), tostring(#html)
+    local n, v = math.ceil(#html / PartSize), hash(html):sub(1, 12) -- versão: muda com o ficheiro (o browser guarda a página)
     local part = query and tonumber(query.part)
     if part then
         if query.v ~= v then res.writeHead(409, headers) return res.send('') end -- o ficheiro mudou a meio: o carregador recomeça
@@ -828,7 +803,8 @@ Screens.ServeAdmin = function(_, res, query)
     end
     headers['Content-Type'] = 'text/html; charset=utf-8'
     res.writeHead(200, headers)
-    res.send((LOADER:gsub('__N__', tostring(n)):gsub('__V__', v)))
+    local loader = LoadResourceFile(RES, 'staff/admin-loader.html') or 'staff/admin-loader.html não encontrado'
+    res.send((loader:gsub('__N__', tostring(n)):gsub('__V__', v)))
 end
 
 local loginTries = {} -- [ip] = { n, at }
