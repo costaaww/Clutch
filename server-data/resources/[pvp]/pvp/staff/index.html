@@ -54,8 +54,8 @@
 <div id="login" hidden>
   <div class="box">
     <h1>CLUTCH · <span style="color:var(--accent)">STAFF</span></h1>
-    <p>Entra com a tua conta do Discord. Só quem tem o cargo de Staff ou Owner no Discord do Clutch consegue ver os ecrãs.</p>
-    <a class="discord" href="api/discord">Entrar com o Discord</a>
+    <p>Só entra quem abre esta página a partir do IP com que joga no Clutch como staff (admin ou moderador). Entra no servidor com a tua conta de staff e tenta outra vez daqui a 1 minuto.</p>
+    <a class="discord" href="./">Tentar outra vez</a>
     <div class="error" id="loginError"></div>
   </div>
 </div>
@@ -74,7 +74,6 @@
     </select>
     <input id="size" type="range" min="200" max="560" value="300" title="Tamanho">
     <span class="count" id="me"></span>
-    <button id="logout">Sair</button>
   </header>
   <div id="grid"></div>
   <div class="empty" id="empty" hidden>Ninguém ligado.</div>
@@ -110,7 +109,7 @@
     catch (e) { throw new Error('O servidor não respondeu. Tenta outra vez.') }
     finally { clearTimeout(timeout) }
     const data = await res.json().catch(() => ({}))
-    if (res.status === 401) { const had = !!token || started; logout(had ? 'Sessão terminada (' + (data.why || '?') + '). Entra outra vez com o Discord.' : ''); throw new Error('401') }
+    if (res.status === 401) { logout('Sem acesso: ' + (data.why || 'IP desconhecido') + '.'); throw new Error('401') }
     if (!res.ok) throw new Error(data.error || ('Erro ' + res.status))
     return data
   }
@@ -119,7 +118,6 @@
   function showApp() { $('login').hidden = true; $('app').hidden = false; poll() }
   function logout(msg) { token = ''; started = false; localStorage.removeItem('clutchStaffToken'); clearTimeout(timer); closeLive(); players.clear(); since = 0; $('grid').innerHTML = ''; showLogin(); $('loginError').textContent = typeof msg === 'string' ? msg : '' }
 
-  $('logout').addEventListener('click', () => { fetch('api/logout?t=' + encodeURIComponent(token)).catch(() => {}); logout() })
 
   async function poll() {
     clearTimeout(timer)
