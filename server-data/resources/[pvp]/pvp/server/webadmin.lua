@@ -479,6 +479,61 @@ local function devicesList()
 end
 
 -- ===========================================================================
+-- Consola: as últimas linhas do log do servidor (em memória) e comandos. Segredos que apareçam são tapados.
+
+local ConsoleMax = 1500
+local consoleLines, consoleSeq, consolePartial = {}, 0, ''
+
+local SECRET_VARS = { 'sv_licensekey', 'mysql_connection_string', 'discord:bottoken', 'sv_tebexsecret', 'rcon_password',
+    'whitelist:webhook', 'pvp_painel_discord_secret', 'steam_webapikey', 'adhesive_cdnkey' }
+
+--- Tapa segredos numa linha da consola (licenças, tokens, connection strings, passwords, webhooks).
+function WebAdmin.Redact(line)
+    local low = line:lower()
+    for _, v in ipairs(SECRET_VARS) do
+        if low:find(v, 1, true) then return '[linha escondida: fala de ' .. v .. ']' end
+    end
+    line = line:gsub('cfxk_[%w_]+', 'cfxk_***')
+    line = line:gsub('[%w_%-]+%.[%w_%-]+%.[%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-]+', function(t)
+        return #t >= 50 and '***token***' or t end)
+    line = line:gsub('(mysql://)[^%s"\']+', '%1***')
+    line = line:gsub('([Pp]ass[%w]*%s*[=:]%s*)[^;%s"\']+', '%1***')
+    line = line:gsub('([Bb]ot%s+)[%w_%-%.]+', '%1***')
+    line = line:gsub('(discord%.com/api/webhooks/)[^%s"\']+', '%1***')
+    line = line:gsub('(tbx%-)[%w%-]+', '%1***')
+    return line
+end
+
+local function consolePush(text)
+    text = (consolePartial .. text):gsub('\27%[[%d;]*m', ''):gsub('%^%d', '')
+    consolePartial = ''
+    for line, nl in text:gmatch('([^\n]*)(\n?)') do
+        if nl == '' then consolePartial = line break end
+        line = line:gsub('\r', '')
+        if line ~= '' then
+            consoleSeq = consoleSeq + 1
+            consoleLines[#consoleLines + 1] = { seq = consoleSeq, t = os.time(), text = WebAdmin.Redact(line):sub(1, 2000) }
+            if #consoleLines > ConsoleMax then table.remove(consoleLines, 1) end
+        end
+    end
+    if #consolePartial > 4000 then consolePush('\n') end
+end
+WebAdmin.ConsolePush = consolePush
+
+if RegisterConsoleListener then
+    RegisterConsoleListener(function(channel, message)
+        pcall(consolePush, ((channel and channel ~= '' and channel ~= 'script:' .. RES) and ('[' .. channel .. '] ') or '') .. tostring(message or ''))
+    end)
+end
+
+local function consoleSince(since)
+    local out = {}
+    for _, l in ipairs(consoleLines) do if l.seq > since then out[#out + 1] = l end end
+    if #out > 500 then out = { table.unpack(out, #out - 499) } end
+    return out
+end
+
+-- ===========================================================================
 -- Ações (cada uma corre numa thread; devolve { ok, message } ou { ok = false, error })
 
 local GROUPS = { admin = true, moderator = true, user = true }
@@ -654,6 +709,15 @@ function Actions.dcmember(s, q)
         roles = m.roles or {}, joined = m.joined_at } }
 end
 
+function Actions.cmd(s, q)
+    local cmd = tostring(q.cmd or ''):gsub('[\r\n]', ' '):sub(1, 500):match('^%s*(.-)%s*$')
+    if cmd == '' then return fail('Escreve um comando.') end
+    PVP.Audit(by(s), 'consola', WebAdmin.Redact(cmd))
+    consolePush(('> %s\n'):format(cmd))
+    ExecuteCommand(cmd)
+    return { ok = true }
+end
+
 function Actions.pairstart(s)
     return { ok = true, code = startPairing(), seconds = PairSeconds }
 end
@@ -680,6 +744,7 @@ end
 -- Rotas
 
 local R = Screens.Routes
+Screens.AdminSession = session -- os ecrãs (api/players e api/live do server/screens.lua) também aceitam esta sessão
 local reply = Screens.Reply
 
 local function api(path, fn)
@@ -776,6 +841,9 @@ end)
 api('discord', function(_, res, q)
     if q.fresh == '1' then cache.discord = nil end
     serveCached(res, cached('discord', 300, discordInfo))
+end)
+api('console', function(_, res, q)
+    reply(res, 200, { lines = consoleSince(int(q.since) or 0), seq = consoleSeq, listening = RegisterConsoleListener ~= nil })
 end)
 api('devices', function(_, res) reply(res, 200, { list = devicesList(), pairing = pairing and { left = pairing.exp - now() } or nil }) end)
 api('meta', function(_, res)

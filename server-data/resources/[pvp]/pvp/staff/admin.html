@@ -72,6 +72,17 @@ label.f{display:flex;flex-direction:column;gap:5px;color:var(--mute);font-size:1
 .code{font-size:28px;letter-spacing:6px;font-weight:800;font-variant-numeric:tabular-nums}
 .bar{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
 .empty{color:var(--mute);padding:14px 0;text-align:center}
+.shots{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(var(--sw,240px),1fr))}
+.shot{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer}
+.shot .im{aspect-ratio:16/9;background:#05070a center/cover no-repeat;display:grid;place-items:center;color:var(--mute);font-size:12px;position:relative}
+.shot .im span{position:absolute;right:6px;bottom:6px;background:#000a;padding:2px 6px;border-radius:6px;font-size:11px;color:#ccd}
+.shot .mt{display:flex;gap:6px;align-items:center;padding:7px 9px;font-size:13px}.shot .mt b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live{position:fixed;inset:0;background:#000e;z-index:45;display:flex;flex-direction:column}
+.live header{display:flex;gap:10px;align-items:center;padding:12px 14px}.live header b{flex:1}
+.con{background:#05070a;border:1px solid var(--line);border-radius:10px;height:calc(100vh - 230px);min-height:300px;overflow:auto;padding:10px;
+  font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.con .e{color:#ff8a95}.con .w{color:#ffcf7a}.con .c{color:#7fb2ff}.con .t{color:#4d5468}
+.live img{flex:1;min-height:0;width:100%;object-fit:contain}
 nav.bottom{display:none}
 @media (max-width:820px){
   nav.side{display:none}
@@ -94,8 +105,8 @@ nav.bottom{display:none}
 'use strict';
 const BASE = location.pathname.replace(/\/admin\/?$/, '/');
 const VIEWS = [
-  ['resumo', '📊', 'Resumo'], ['jogadores', '🎮', 'Jogadores'], ['contas', '👤', 'Contas'], ['retencao', '📈', 'Retenção'],
-  ['pagamentos', '💶', 'Pagamentos'], ['staff', '🛡️', 'Staff'], ['alertas', '📣', 'Alertas'], ['discord', '💬', 'Discord'], ['servidor', '⚙️', 'Servidor'],
+  ['resumo', '📊', 'Resumo'], ['jogadores', '🎮', 'Jogadores'], ['ecras', '🖥️', 'Ecrãs'], ['contas', '👤', 'Contas'], ['retencao', '📈', 'Retenção'],
+  ['pagamentos', '💶', 'Pagamentos'], ['staff', '🛡️', 'Staff'], ['alertas', '📣', 'Alertas'], ['discord', '💬', 'Discord'], ['consola', '⌨️', 'Consola'], ['servidor', '⚙️', 'Servidor'],
 ];
 let S = sessionStorage.getItem('clutch-admin-s') || '';
 let ME = null, view = location.hash.slice(1) || 'resumo', META = null, refreshTimer = null;
@@ -217,6 +228,7 @@ function go(v) {
   history.replaceState(null, '', '#' + view);
   document.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === view));
   $('#title').textContent = VIEWS.find((x) => x[0] === view)[2];
+  liveId = null; document.querySelector('.live')?.remove();
   clearInterval(refreshTimer);
   $('#view').innerHTML = loading;
   (R[view])().catch((e) => { $('#view').innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
@@ -284,6 +296,77 @@ R.jogadores = async () => {
   await draw();
   refreshTimer = setInterval(() => { if (document.activeElement?.id !== 'pf') draw().catch(() => {}); }, 8000);
 };
+
+// ---------- Ecrãs (as rotas api/players e api/live do painel dos ecrãs, com a sessão deste painel) ----------
+async function raw(path, params = {}, again) {
+  const u = new URL(BASE + 'api/' + path, location.origin);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  u.searchParams.set('s', S);
+  const r = await fetch(u, { cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && !again && await login()) return raw(path, params, true);
+  if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
+  return j;
+}
+let shots = new Map(), shotSince = 0, liveId = null, shotNow = 0;
+R.ecras = async () => {
+  shots = new Map(); shotSince = 0;
+  $('#view').innerHTML = `<div class="row" style="margin-bottom:12px"><input id="sf" placeholder="Filtrar por nome ou #ID" style="flex:1">
+    <select id="ss"><option value="">Todos</option><option value="available">Lobby</option><option value="searching">Na fila</option><option value="in_match">Em partida</option></select>
+    <span class="mute" id="sc"></span></div>
+    <div class="mute" style="font-size:12px;margin-bottom:10px">Miniatura de cada jogador a cada poucos segundos, só enquanto esta página está aberta. Toca num jogador para o ver ao vivo (no máximo 2 ao mesmo tempo).</div>
+    <div class="shots" id="sg"></div><div class="empty" id="se" hidden>Ninguém ligado.</div>`;
+  const draw = () => {
+    const q = $('#sf').value.trim().toLowerCase(), f = $('#ss').value;
+    const list = [...shots.values()].filter((p) => (!f || p.status === f) && (!q || String(p.name).toLowerCase().includes(q) || String(p.pid) === q.replace('#', '')));
+    const g = $('#sg'), now = shotNow || Date.now() / 1000;
+    g.innerHTML = list.map((p) => `<div class="shot" data-id="${p.id}"><div class="im" style="${p.img ? `background-image:url('${p.img}')` : ''}">${p.img ? '' : 'À espera da captura…'}<span>${p.at ? Math.max(0, Math.round(now - p.at)) + ' s · ' : ''}${p.ping} ms</span></div>
+      <div class="mt"><b>${esc(p.name)}</b><span class="tag">#${p.pid}</span><span class="tag ${p.staff ? 'blue' : p.status === 'in_match' ? 'good' : ''}">${p.staff ? 'Staff' : (STATUS[p.status] || esc(p.status)) + (p.match ? ' ' + p.match : '')}</span></div></div>`).join('');
+    $('#se').hidden = list.length > 0;
+    $('#sc').textContent = shots.size + (shots.size === 1 ? ' jogador' : ' jogadores');
+    g.querySelectorAll('[data-id]').forEach((el) => el.onclick = () => openScreen(Number(el.dataset.id)));
+  };
+  $('#sf').oninput = draw; $('#ss').onchange = draw;
+  const poll = async () => {
+    if (view !== 'ecras') return;
+    try {
+      const d = await raw('players', { since: shotSince });
+      shotNow = d.now;
+      const seen = new Set();
+      for (const p of d.players) {
+        seen.add(p.id);
+        const old = shots.get(p.id);
+        shots.set(p.id, { ...p, img: p.img || (old && old.img) || null });
+        if (p.seq > shotSince) shotSince = p.seq;
+      }
+      for (const id of [...shots.keys()]) if (!seen.has(id)) shots.delete(id);
+      if (view === 'ecras') draw();
+    } catch (e) { $('#sc').textContent = e.message; }
+  };
+  await poll();
+  refreshTimer = setInterval(poll, 2000);
+};
+async function openScreen(id) {
+  const p = shots.get(id);
+  liveId = id;
+  let seq = 0, frames = [];
+  const o = document.createElement('div'); o.className = 'live';
+  o.innerHTML = `<header><b>${esc(p ? p.name + ' #' + p.pid : '')}</b><span class="mute" id="lf">A ligar…</span><button class="btn" data-acc="${p ? p.pid : ''}">Conta</button><button class="btn p" id="lx">Fechar</button></header><img id="li" alt="">`;
+  document.body.appendChild(o);
+  const close = () => { liveId = null; o.remove(); };
+  $('#lx').onclick = close;
+  o.querySelector('[data-acc]').onclick = () => { close(); if (p) openUser(p.pid); };
+  while (liveId === id && document.body.contains(o)) {
+    const t0 = performance.now();
+    try {
+      const d = await raw('live', { id, after: seq });
+      if (d.img) { $('#li').src = d.img; seq = d.seq; frames.push(performance.now()); }
+      const t = performance.now(); frames = frames.filter((x) => t - x < 3000);
+      $('#lf').textContent = (frames.length / 3).toFixed(1) + ' imagens/s';
+    } catch (e) { if ($('#lf')) $('#lf').textContent = e.message; await sleep(1500); continue; }
+    await sleep(Math.max(60, 120 - (performance.now() - t0)));
+  }
+}
 
 // ---------- Contas ----------
 R.contas = async () => {
@@ -473,6 +556,53 @@ R.discord = async () => {
   </div>`;
   await sendForm('#df', g);
   $('#ag').checked = false;
+};
+
+// ---------- Consola ----------
+R.consola = async () => {
+  let since = 0, stick = true;
+  const QUICK = ['pvpjogadores', 'pvp_restart'];
+  $('#view').innerHTML = `<div class="row" style="margin-bottom:8px">${QUICK.map((c) => `<button class="btn sm" data-c="${c}">${c}</button>`).join('')}<span class="sp" style="flex:1"></span>
+    <input id="cf" placeholder="Filtrar" style="width:140px"><button class="btn sm" id="cc">Limpar</button></div>
+    <div class="con" id="cl"></div>
+    <form class="row" id="cform" style="margin-top:8px"><input id="ci" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Comando (ex.: pvpjogadores)" style="flex:1"><button class="btn p">Enviar</button></form>
+    <div class="mute" style="font-size:12px;margin-top:6px">Licenças, tokens, passwords e connection strings aparecem tapados. Só mostra o que aconteceu desde o último arranque do pvp.</div>`;
+  const box = $('#cl'), hist = [];
+  let hi = 0;
+  box.onscroll = () => { stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30; };
+  const cls = (t) => /error|erro|SCRIPT ERROR|\^1|failed|falhou/i.test(t) ? 'e' : /warn|aviso|\^3/i.test(t) ? 'w' : /^> /.test(t) ? 'c' : '';
+  const add = (lines) => {
+    const f = ($('#cf').value || '').toLowerCase();
+    const html = lines.filter((l) => !f || l.text.toLowerCase().includes(f)).map((l) => `<div class="${cls(l.text)}"><span class="t">${new Date(l.t * 1000).toLocaleTimeString('pt-PT')}</span> ${esc(l.text)}</div>`).join('');
+    box.insertAdjacentHTML('beforeend', html);
+    while (box.childElementCount > 1500) box.firstElementChild.remove();
+    if (stick) box.scrollTop = box.scrollHeight;
+  };
+  let all = [];
+  const poll = async () => {
+    if (view !== 'consola') return;
+    try {
+      const d = await call('console', { since });
+      if (!d.listening && !all.length) box.innerHTML = '<div class="w">Este servidor não deixa ler a consola (sem RegisterConsoleListener).</div>';
+      if (d.lines.length) { all = all.concat(d.lines).slice(-1500); add(d.lines); since = d.lines[d.lines.length - 1].seq; }
+    } catch (e) {}
+  };
+  $('#cf').oninput = () => { box.innerHTML = ''; add(all); };
+  $('#cc').onclick = () => { box.innerHTML = ''; all = []; };
+  const send = async (cmd) => {
+    cmd = cmd.trim(); if (!cmd) return;
+    if (/^(quit|stop|restart|ensure|refresh)\b/i.test(cmd) && !confirm(`Correr "${cmd}" no servidor?`)) return;
+    hist.unshift(cmd); hi = -1;
+    if (await act('cmd', { cmd }, true)) { stick = true; setTimeout(poll, 300); }
+  };
+  $('#cform').onsubmit = (e) => { e.preventDefault(); const v = $('#ci').value; $('#ci').value = ''; send(v); };
+  $('#ci').onkeydown = (e) => {
+    if (e.key === 'ArrowUp' && hist.length) { hi = Math.min(hist.length - 1, hi + 1); $('#ci').value = hist[hi]; e.preventDefault(); }
+    if (e.key === 'ArrowDown') { hi = Math.max(-1, hi - 1); $('#ci').value = hi < 0 ? '' : hist[hi]; e.preventDefault(); }
+  };
+  document.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => send(b.dataset.c));
+  await poll();
+  refreshTimer = setInterval(poll, 1200);
 };
 
 // ---------- Servidor ----------

@@ -102,7 +102,15 @@ CreateThread(function()
     end
 end)
 
-local function auth(req)
+--- query.s = sessão do painel de administração (server/webadmin.lua): o dono vê os ecrãs dentro desse painel.
+local function auth(req, query)
+    if query and query.s and Screens.AdminSession then
+        local s = Screens.AdminSession(req, query)
+        if s then
+            lastViewer = now()
+            return { name = s.name }
+        end
+    end
     local ip = ipOf(req.address)
     local name = staffIps[ip]
     if not name then
@@ -174,13 +182,13 @@ routes['GET /api/entrar'] = function(req, res, _, query)
 end
 
 routes['GET /api/players'] = function(req, res, _, query)
-    local s, why = auth(req)
+    local s, why = auth(req, query)
     if not s then return reply(res, 401, { error = 'Sem acesso.', why = why }) end
     reply(res, 200, { name = s.name, now = now(), every = C.ThumbEvery, players = playerList(tonumber(query.since) or 0), seq = seq })
 end
 
 routes['GET /api/live'] = function(req, res, _, query)
-    local s, why = auth(req)
+    local s, why = auth(req, query)
     if not s then return reply(res, 401, { error = 'Sem acesso.', why = why }) end
     local id = math.tointeger(tonumber(query.id))
     if not id or not PVP.Players[id] then return reply(res, 404, { error = 'O jogador já não está ligado.' }) end
