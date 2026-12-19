@@ -476,6 +476,23 @@ RegisterCommand('darcaixa', function(src, args)
     print(('[pvp] darcaixa: %s deu %dx %s a %s'):format(src == 0 and 'consola' or (GetPlayerName(src) .. ' [' .. src .. ']'), given, crateId, name))
 end, false)
 
+-- pvpjogadores (só na consola do servidor): quem está ligado, com o ID único, o cargo (admin, moderador ou jogador) e se
+-- está na Ruína. O players.json vem anónimo e a consola do FXServer não tem um comando para isto; serve, por exemplo,
+-- para ver antes de um restart se só há staff ligada.
+RegisterCommand('pvpjogadores', function(src)
+    if src ~= 0 then return end
+    local list = GetPlayers()
+    local lines = { ('[pvp] jogadores ligados: %d'):format(#list) }
+    for _, id in ipairs(list) do
+        local s = math.tointeger(tonumber(id))
+        local p = s and PVP.Players[s]
+        local role = Admin.Is(s) and 'admin' or Admin.IsMod(s) and 'moderador' or 'jogador'
+        lines[#lines + 1] = ('[pvp]   id %s | #%s | %s | %s%s'):format(id, p and tostring(p.pid) or '?', GetPlayerName(id) or '?', role,
+            (Ruin.Has and Ruin.Has(s)) and ' | na Ruína' or '')
+    end
+    print(table.concat(lines, '\n'))
+end, false)
+
 local GROUPS = { admin = true, moderator = true, user = true }
 RegisterCommand('pvpgrupo', function(src, args)
     local function reply(text)
