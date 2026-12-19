@@ -5,7 +5,7 @@
 //   /playtime jogador:<texto>      → "#123"/"123" (ID do jogador), menção/ID do Discord, nome, ou "top"
 //   /jogadores [lista:true]        → jogadores online / máximo, quantos no lobby, na fila, em partida e na Ruína
 //   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
-//   /staff aviso mensagem:<texto> | kick jogador:#N [motivo]                (só staff, server/admin.lua)
+//   /staff aviso mensagem:<texto> | kick jogador:#N [motivo] | painel     (só staff, server/admin.lua; painel → server/screens.lua)
 //   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar/ver | resultado | terminar
 //            | partida iniciar                                            (só staff, server/tournament.lua)
 //   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
@@ -66,6 +66,7 @@ const COMMANDS = [{
         { type: 1, name: 'aviso', description: 'Aviso no ecrã de todos os jogadores ligados', options: [
             { type: 3, name: 'mensagem', description: 'Até 200 caracteres', required: true, max_length: 200 },
         ] },
+        { type: 1, name: 'painel', description: 'Link para pores o teu IP na whitelist do painel dos ecrãs' },
         { type: 1, name: 'kick', description: 'Expulsar um jogador ligado', options: [
             { type: 3, name: 'jogador', description: 'ID do jogador (#123)', required: true, autocomplete: true, max_length: 12 },
             { type: 3, name: 'motivo', description: 'Aparece ao jogador', required: false, max_length: 120 },
@@ -406,6 +407,13 @@ function staffCommand(it) {
     if (sub === 'aviso') {
         const sent = global.exports[RES].staffWarn(String(opts.mensagem || ''), by);
         return sent ? staffBox(true, `Aviso no ecrã de todos os jogadores:\n> ${clean(sent, 200)}`) : staffBox(false, 'Escreve uma mensagem.');
+    }
+    if (sub === 'painel') {
+        const u = (it.member && it.member.user) || it.user || {};
+        const url = global.exports[RES].painelLink(String(u.id || ''), by);
+        return staffBox(true, `Abre este link no computador e no browser onde queres ver o painel. Serve uma vez, durante 10 minutos, `
+            + `e o IP de onde o abrires fica com acesso ao painel durante 30 dias.\n\n${url}\n\nNão o partilhes: quem o abrir primeiro fica com o acesso.`,
+            '🖥️ Painel dos ecrãs');
     }
     if (sub === 'kick') {
         const res = global.exports[RES].staffKick(String(opts.jogador || ''), String(opts.motivo || ''), by);

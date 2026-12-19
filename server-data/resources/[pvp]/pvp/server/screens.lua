@@ -3,7 +3,9 @@
 --   Ao vivo: a staff carrega num jogador e esse jogador passa a mandar capturas maiores seguidas (até LiveMaxFps).
 --   Entrada por IP, sem login: só responde a pedidos que vêm de um IP de staff. Os IPs saem da base de dados
 --   (pvp_player_ids, os "ip:…" das contas com um grupo de Config.Screens.StaffGroups em users.group, vistos nos últimos
---   StaffIpDays dias) e da staff ligada agora (Admin.IsMod). A lista é lida outra vez de minuto a minuto.
+--   StaffIpDays dias), da staff ligada agora (Admin.IsMod) e dos IPs registados pelo link do Discord (/staff painel:
+--   link de uso único, 10 min; quem o abre fica com o IP na tabela pvp_painel_ips durante IpLinkDays dias).
+--   A lista é lida outra vez de minuto a minuto.
 --   O IP é o da ligação ao FXServer (req.address): atrás de um proxy (pvp_painel_url noutro domínio) seria o do proxy.
 -- As capturas só existem em memória (nada é gravado) e só chegam ao servidor quando ele as pede.
 Screens = {}
@@ -38,6 +40,17 @@ local function ipOf(addr)
     return (ip:lower():gsub('^::ffff:', ''))
 end
 
+local links = {} -- [chave do link do Discord] = { name, discord, expires }
+
+local function newKey()
+    local chars, out = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', {}
+    for i = 1, 32 do
+        local k = math.random(1, #chars)
+        out[i] = chars:sub(k, k)
+    end
+    return table.concat(out)
+end
+
 local function refreshStaffIps()
     local groups = C.StaffGroups or { 'admin', 'moderator' }
     local ok, rows = pcall(MySQL.query.await, ([[SELECT i.value, p.name FROM pvp_player_ids i
@@ -59,6 +72,11 @@ local function refreshStaffIps()
         local ip = ipOf(r.value)
         if ip ~= '' then ips[ip] = r.name or ips[ip] or 'Staff' end
     end
+    local okLinks, linked = pcall(MySQL.query.await, 'SELECT ip, name FROM pvp_painel_ips WHERE expires_at > NOW()')
+    for _, r in ipairs(okLinks and linked or {}) do
+        local ip = ipOf(r.ip)
+        if ip ~= '' then ips[ip] = ips[ip] or r.name or 'Staff' end
+    end
     for id in pairs(PVP.Players) do
         if Admin.IsMod(id) then
             local ip = ipOf(GetPlayerEndpoint(id))
@@ -70,6 +88,14 @@ end
 
 CreateThread(function()
     Wait(2000)
+    pcall(MySQL.query.await, [[CREATE TABLE IF NOT EXISTS `pvp_painel_ips` (
+  `ip` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(64) NOT NULL,
+  `discord` VARCHAR(32) NULL,
+  `added_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `expires_at` DATETIME NOT NULL,
+  PRIMARY KEY (`ip`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
     while true do
         refreshStaffIps()
         Wait(60000)
@@ -110,6 +136,40 @@ local function playerList(since)
 end
 
 local routes = {}
+
+--- Bot do Discord (/staff painel): link de uso único que regista o IP de quem o abrir (o Discord não dá o IP).
+--- O bot já confirmou os cargos de staff antes de chamar isto.
+exports('painelLink', function(discordId, name)
+    for k, v in pairs(links) do if v.expires < now() then links[k] = nil end end
+    local key = newKey()
+    links[key] = { name = tostring(name or 'Staff'):sub(1, 64), discord = tostring(discordId or ''):sub(1, 32), expires = now() + 600 }
+    return Screens.SiteUrl() .. 'api/entrar?k=' .. key
+end)
+
+routes['GET /api/entrar'] = function(req, res, _, query)
+    local key = (query.k or ''):match('^%w+$') or ''
+    local link = links[key]
+    links[key] = nil -- uso único, mesmo que falhe
+    local function page(text)
+        res.writeHead(200, { ['Content-Type'] = 'text/html; charset=utf-8', ['Cache-Control'] = 'no-store' })
+        res.send(('<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;min-height:100vh;display:grid;place-items:center;'
+            .. 'background:#0b0d12;color:#e8eaef;font:15px system-ui,sans-serif"><p>%s</p>'):format(text))
+    end
+    if not link or link.expires < now() then
+        return page('Este link já foi usado ou expirou. Pede outro no Discord com /staff painel.')
+    end
+    local ip = ipOf(req.address)
+    if ip == '' then return page('Não consegui ler o teu IP. Tenta outra vez.') end
+    staffIps[ip] = link.name
+    local days = C.IpLinkDays or 30
+    -- Sem esperar pela base de dados (o FXServer perde respostas dadas mais tarde).
+    MySQL.insert('INSERT INTO pvp_painel_ips (ip, name, discord, expires_at) VALUES (?, ?, ?, NOW() + INTERVAL ? DAY) '
+        .. 'ON DUPLICATE KEY UPDATE name = VALUES(name), discord = VALUES(discord), expires_at = VALUES(expires_at)',
+        { ip, link.name, link.discord, days })
+    print(('[pvp] painel da staff: %s registou um IP pelo link do Discord (%d dias)'):format(link.name, days))
+    res.writeHead(302, { Location = Screens.SiteUrl(), ['Cache-Control'] = 'no-store' })
+    res.send('')
+end
 
 routes['GET /api/players'] = function(req, res, _, query)
     local s, why = auth(req)

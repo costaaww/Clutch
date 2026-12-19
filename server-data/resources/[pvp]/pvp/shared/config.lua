@@ -1072,5 +1072,6 @@ Config.Screens = {
     Roles = { '1582440647976288366', '1582530441448263802' }, -- Owner, Staff (cargos do Discord; usados pelo /staff do bot)
     StaffGroups = { 'admin', 'moderator' }, -- grupos do ESX (users.group) que contam como staff
     StaffIpDays = 30,      -- IPs de staff vistos há mais tempo do que isto deixam de entrar
+    IpLinkDays = 30,       -- IP registado com o link do Discord (/staff painel) entra durante estes dias
     MaxImageKB = 400,      -- imagem maior que isto é recusada
 }
