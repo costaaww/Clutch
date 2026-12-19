@@ -8,21 +8,13 @@ local noclip = false
 local spectating -- server id de quem a staff está a ver
 local savedPos   -- onde a staff estava antes de começar a ver alguém
 
-local NOCLIP_CONTROLS = { 21, 22, 30, 31, 32, 33, 34, 35, 36, 19, 24, 25, 44, 37, 140, 141, 142, 143, 257, 263, 264 }
 local STOP_CONTROL = 194 -- Backspace (INPUT_FRONTEND_RRIGHT): sai do spectate
 
 local function feed(text, kind) Ruin.Feed(text, kind) end
 
---- A staff fica invisível para os outros, sem colisões e invencível (noclip e spectate).
-local function hide(ped, on)
-    SetEntityVisible(ped, not on, false)
-    SetEntityCollision(ped, not on, not on)
-    SetEntityInvincible(ped, on)
-    FreezeEntityPosition(ped, on)
-    SetEveryoneIgnorePlayer(PlayerId(), on)
-    SetPlayerCanBeHassledByGangs(PlayerId(), not on)
-    if not on then ResetEntityAlpha(ped) end
-end
+--- A staff fica invisível para os outros, sem colisões e invencível (noclip e spectate). client/noclip.lua,
+--- partilhado com o noclip fora do lobby (client/admin.lua).
+local hide = Noclip.Hide
 
 function Ruin.StaffHidden() return noclip or spectating ~= nil end
 
@@ -36,32 +28,7 @@ end
 
 local function noclipLoop()
     while noclip and Ruin.active do
-        local ped = PlayerPedId()
-        for _, c in ipairs(NOCLIP_CONTROLS) do DisableControlAction(0, c, true) end
-        SetEntityLocallyVisible(ped) -- a staff vê-se a si própria; os outros não
-        SetEntityVisible(ped, false, false)
-        SetEntityCollision(ped, false, false)
-        FreezeEntityPosition(ped, true)
-        SetEntityInvincible(ped, true)
-        local rot = GetGameplayCamRot(2)
-        local rx, rz = math.rad(rot.x), math.rad(rot.z)
-        local forward = vector3(-math.sin(rz) * math.cos(rx), math.cos(rz) * math.cos(rx), math.sin(rx))
-        local right = vector3(math.cos(rz), math.sin(rz), 0.0)
-        local move = vector3(0.0, 0.0, 0.0)
-        if IsDisabledControlPressed(0, 32) then move = move + forward end -- W
-        if IsDisabledControlPressed(0, 33) then move = move - forward end -- S
-        if IsDisabledControlPressed(0, 34) then move = move - right end   -- A
-        if IsDisabledControlPressed(0, 35) then move = move + right end   -- D
-        if IsDisabledControlPressed(0, 22) then move = move + vector3(0.0, 0.0, 1.0) end -- Espaço
-        if IsDisabledControlPressed(0, 36) then move = move - vector3(0.0, 0.0, 1.0) end -- Ctrl
-        local speed = 12.0
-        if IsDisabledControlPressed(0, 21) then speed = 60.0 elseif IsDisabledControlPressed(0, 19) then speed = 3.0 end
-        local p = GetEntityCoords(ped)
-        if #move > 0.0 then
-            local n = p + move / #move * speed * GetFrameTime()
-            SetEntityCoordsNoOffset(ped, n.x, n.y, n.z, true, true, true)
-        end
-        SetEntityHeading(ped, rot.z)
+        Noclip.Step(PlayerPedId())
         Wait(0)
     end
 end
@@ -70,11 +37,7 @@ local function setNoclip(on, tell)
     if on == noclip then return end
     if on and spectating then return feed('Sai primeiro do spectate.', 'error') end
     local ped = PlayerPedId()
-    if on and GetVehiclePedIsIn(ped, false) ~= 0 then
-        local p = GetEntityCoords(ped)
-        ClearPedTasksImmediately(ped)
-        SetEntityCoordsNoOffset(ped, p.x, p.y, p.z + 1.0, false, false, false)
-    end
+    if on then Noclip.LeaveVehicle(ped) end
     if tell ~= false then
         local res = call('noclip', { on = on })
         if type(res) ~= 'table' or not res.ok then return feed(type(res) == 'table' and res.error or 'Algo de errado aconteceu', 'error') end
@@ -85,10 +48,7 @@ local function setNoclip(on, tell)
         feed('Noclip ligado. Espaço sobe, Ctrl desce, Shift mais rápido.', 'success')
         CreateThread(noclipLoop)
     else
-        -- Pousa no chão onde está.
-        local p = GetEntityCoords(ped)
-        local found, gz = GetGroundZFor_3dCoord(p.x, p.y, p.z + 1.0, false)
-        if found then SetEntityCoordsNoOffset(ped, p.x, p.y, gz, false, false, false) end
+        Noclip.Land(ped) -- pousa no chão onde está
         feed('Noclip desligado.')
     end
 end

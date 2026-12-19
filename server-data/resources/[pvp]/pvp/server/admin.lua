@@ -391,6 +391,18 @@ lib.callback.register('pvp:admin:leaveLobby', function(src)
     return { ok = true }
 end)
 
+-- Noclip fora do lobby (depois de "Sair do lobby", client/admin.lua): só staff, disponível (nem na fila nem em
+-- partida) e fora da Ruína (lá há o noclip do menu da staff). O anti-batota só verifica o noclip durante as rondas.
+lib.callback.register('pvp:admin:noclip', function(src)
+    local p, err = guard(src, 'noclip')
+    if not p then return err end
+    if p.status ~= PVP.Status.Available or Game.PlayerState(src) or (Ruin.Has and Ruin.Has(src)) then
+        return fail('Só podes usar o noclip fora do lobby e fora das partidas.')
+    end
+    print(('[pvp] staff %s (#%s) ligou o noclip fora do lobby'):format(GetPlayerName(src) or '?', tostring(src)))
+    return { ok = true }
+end)
+
 -- Aviso a todos os jogadores ligados (aparece no ecrã, no lobby e nas partidas).
 -- Staff (moderador ou admin) ou a consola: /aviso <mensagem>, ou a aba Admin > Aviso. Máx. 200 caracteres.
 local function broadcastWarning(text, by)

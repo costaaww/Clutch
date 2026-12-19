@@ -3,11 +3,16 @@ for _, name in ipairs({ 'get', 'kick', 'ban', 'unban', 'endMatch', 'spectate', '
     PVP.Forward('admin:' .. name, 'pvp:admin:' .. name)
 end
 
+local roaming = false -- saiu do lobby pela aba Admin (o noclip fora do lobby, no fim deste ficheiro, só funciona assim)
+
 -- Sair do lobby: o servidor confirma (admin e disponível) e o lobby fecha. Voltar: /lobby.
 RegisterNUICallback('admin:leaveLobby', function(_, cb)
     local res = PVP.Localize(lib.callback.await('pvp:admin:leaveLobby', false))
     cb(res)
-    if res.ok then PVP.CloseLobby() end
+    if res.ok then
+        PVP.CloseLobby()
+        roaming = true
+    end
 end)
 
 -- Aviso da staff a todos (/aviso ou aba Admin > Aviso): faixa no topo do ecrã + som, no lobby e em jogo.
@@ -177,11 +182,75 @@ RegisterNetEvent('pvp:admin:spectateEnd', function()
     PVP.OpenLobby()
 end)
 
+-- ------------------------------------------------------------------ noclip fora do lobby
+-- Depois de "Sair do lobby", a staff liga e desliga o noclip com F9 (a tecla do menu da staff da Ruína: na Ruína o
+-- F9 abre esse menu e isto não faz nada) ou /pvp_noclip. Mesmo movimento do noclip da Ruína (client/noclip.lua).
+-- O servidor confirma que é staff e que está disponível, fora de partidas e da Ruína. Desliga-se sozinho ao voltar
+-- ao lobby, entrar numa partida ou na Ruína, ao assistir uma partida ou ao morrer.
+local freeNoclip = false
+
+local function notify(kind, text) PVP.SendUI('notify', { type = kind, text = PVP.T(text) }) end
+
+local function noclipBlocked() return Lobby.open or Game.active or Ruin.active or watching ~= nil end
+
+--- restore: devolve o ped ao normal (visível, com colisões, pousado). Sem restore, quem tomou conta do ped
+--- (lobby, Ruína, assistir) já o põe como precisa.
+local function stopFreeNoclip(restore)
+    if not freeNoclip then return end
+    freeNoclip = false
+    local ped = PlayerPedId()
+    if restore then
+        Noclip.Hide(ped, false)
+        if not IsEntityDead(ped) then Noclip.Land(ped) end
+    else
+        SetEveryoneIgnorePlayer(PlayerId(), false)
+        SetPlayerCanBeHassledByGangs(PlayerId(), true)
+    end
+end
+
+local function freeNoclipLoop()
+    while freeNoclip do
+        local ped = PlayerPedId()
+        if Lobby.open or Ruin.active or watching then stopFreeNoclip(false) break end
+        if Game.active or IsEntityDead(ped) or IsPedFatallyInjured(ped) then stopFreeNoclip(true) break end
+        Noclip.Step(ped)
+        Wait(0)
+    end
+end
+
+local function toggleFreeNoclip()
+    if freeNoclip then
+        stopFreeNoclip(true)
+        return notify('info', 'Noclip desligado.')
+    end
+    if not roaming or noclipBlocked() then return end
+    local res = PVP.Localize(lib.callback.await('pvp:admin:noclip', false, { on = true }))
+    if not res.ok then return notify('error', res.error) end
+    if freeNoclip or not roaming or noclipBlocked() then return end
+    local ped = PlayerPedId()
+    if IsEntityDead(ped) or IsPedFatallyInjured(ped) then return end
+    Noclip.LeaveVehicle(ped)
+    freeNoclip = true
+    Noclip.Hide(ped, true)
+    notify('success', 'Noclip ligado. Espaço sobe, Ctrl desce, Shift mais rápido.')
+    CreateThread(freeNoclipLoop)
+end
+
+RegisterCommand('pvp_noclip', function() CreateThread(toggleFreeNoclip) end, false)
+RegisterKeyMapping('pvp_noclip', 'Staff: noclip fora do lobby', 'keyboard', (Config.Ruin and Config.Ruin.StaffKey) or 'F9')
+
+AddEventHandler('onResourceStop', function(resource)
+    if resource ~= GetCurrentResourceName() or not freeNoclip then return end
+    Noclip.Hide(PlayerPedId(), false)
+end)
+
 -- Volta ao lobby depois de "Sair do lobby". Não faz nada a meio de uma partida ou enquanto assiste.
 RegisterCommand('lobby', function()
     -- Na Ruína volta-se ao lobby só pelo NPC LOBBY de uma safe zone: uma tecla ligada ao /lobby (ex.: F2, que lá é o
     -- curar colete) não faz nada, nem aviso.
     if Ruin.active then return end
     if Game.active or watching then return end
+    stopFreeNoclip(true)
+    roaming = false
     PVP.OpenLobby()
 end, false)

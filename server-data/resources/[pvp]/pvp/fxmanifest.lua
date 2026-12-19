@@ -75,6 +75,7 @@ client_scripts {
     'client/wardrobe.lua',
     'client/clothing.lua',
     'client/mapadmin.lua',
+    'client/noclip.lua', -- noclip da staff (Ruína e fora do lobby)
     'client/ruin.lua',
     'client/ruin_staff.lua',
     'client/weaponskins.lua',
