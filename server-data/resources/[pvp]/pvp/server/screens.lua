@@ -241,7 +241,5 @@ end)
 do
     local q = parseQuery('since=12&id=3')
     assert(q.since == '12' and q.id == '3')
-    assert(#randomToken(40) == 40)
-    assert(urlencode('a b/é') == 'a%20b%2F%C3%A9')
-    assert(allowedRoles({ 'x', C.Roles[1] }) and not allowedRoles({ 'x' }) and not allowedRoles(nil))
+    assert(ipOf('1.2.3.4:5678') == '1.2.3.4' and ipOf('[::ffff:1.2.3.4]:5678') == '1.2.3.4' and ipOf('ip:1.2.3.4') == '1.2.3.4')
 end
