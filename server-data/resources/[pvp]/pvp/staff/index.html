@@ -98,7 +98,7 @@
   const STATUS = { in_match: 'Em partida', searching: 'Na fila', available: 'No lobby' }
   let token = localStorage.getItem('clutchStaffToken') || ''
   let players = new Map() // id -> { ...dados, img }
-  let since = 0, timer = null, liveId = null, liveSeq = 0, liveFrames = []
+  let since = 0, timer = null, liveId = null, liveSeq = 0, liveFrames = [], started = false
 
   async function api(path) {
     // Tudo por GET com o token no endereço: funciona também atrás do proxy da cfx.re (que pode tirar cabeçalhos).
@@ -110,14 +110,14 @@
     catch (e) { throw new Error('O servidor não respondeu. Tenta outra vez.') }
     finally { clearTimeout(timeout) }
     const data = await res.json().catch(() => ({}))
-    if (res.status === 401 && !path.startsWith('api/login')) { logout(data.error || 'Sessão terminada. Entra outra vez com o Discord.'); throw new Error('401') }
+    if (res.status === 401) { const had = !!token || started; logout(had ? 'Sessão terminada (' + (data.why || '?') + '). Entra outra vez com o Discord.' : ''); throw new Error('401') }
     if (!res.ok) throw new Error(data.error || ('Erro ' + res.status))
     return data
   }
 
   function showLogin() { $('app').hidden = true; $('login').hidden = false }
   function showApp() { $('login').hidden = true; $('app').hidden = false; poll() }
-  function logout(msg) { token = ''; localStorage.removeItem('clutchStaffToken'); clearTimeout(timer); closeLive(); players.clear(); since = 0; $('grid').innerHTML = ''; showLogin(); $('loginError').textContent = typeof msg === 'string' ? msg : '' }
+  function logout(msg) { token = ''; started = false; localStorage.removeItem('clutchStaffToken'); clearTimeout(timer); closeLive(); players.clear(); since = 0; $('grid').innerHTML = ''; showLogin(); $('loginError').textContent = typeof msg === 'string' ? msg : '' }
 
   $('logout').addEventListener('click', () => { fetch('api/logout?t=' + encodeURIComponent(token)).catch(() => {}); logout() })
 
@@ -125,6 +125,7 @@
     clearTimeout(timer)
     try {
       const data = await api('api/players?since=' + since)
+      started = true
       $('me').textContent = data.name
       const seen = new Set()
       for (const p of data.players) {
@@ -135,8 +136,8 @@
       }
       for (const id of [...players.keys()]) if (!seen.has(id)) players.delete(id)
       render(data.now, data.every)
-    } catch (err) { if (!token) return; $('count').textContent = err.message }
-    if (token) timer = setTimeout(poll, 2000)
+    } catch (err) { if (!token && !started) return; $('count').textContent = err.message }
+    if (token || started) timer = setTimeout(poll, 2000)
   }
 
   function card(p) {
@@ -229,12 +230,13 @@
   $('liveFull').addEventListener('click', () => $('live').requestFullscreen && $('live').requestFullscreen())
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLive() })
 
-  // Volta do login do Discord: o servidor põe #t=<sessão> ou #erro=<mensagem> no endereço.
-  const hash = new URLSearchParams(location.hash.slice(1))
-  if (location.hash) history.replaceState(null, '', location.pathname)
-  if (hash.get('t')) { token = hash.get('t'); localStorage.setItem('clutchStaffToken', token) }
-  if (token) showApp()
-  else { showLogin(); if (hash.get('erro')) $('loginError').textContent = hash.get('erro') }
+  // Volta do login do Discord: ?t=<sessão> (ou #t=) no endereço, e a sessão também fica num cookie.
+  // Sem nada guardado tenta na mesma (o cookie pode chegar); só mostra o botão se o servidor disser que não há sessão.
+  const params = new URLSearchParams(location.search.slice(1) + '&' + location.hash.slice(1))
+  if (location.search || location.hash) history.replaceState(null, '', location.pathname)
+  if (params.get('t')) { token = params.get('t'); localStorage.setItem('clutchStaffToken', token) }
+  if (params.get('erro')) { showLogin(); $('loginError').textContent = params.get('erro') }
+  else showApp()
 })()
 </script>
 </body>

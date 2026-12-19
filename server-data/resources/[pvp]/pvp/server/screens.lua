@@ -50,10 +50,12 @@ end
 
 local function auth(req, query)
     -- O token vem no endereço (?t=) e/ou no cabeçalho X-Token: alguns proxies (cfx.re) tiram cabeçalhos próprios.
-    local token = (query and query.t ~= '' and query.t) or header(req, 'x-token')
+    local cookie = (header(req, 'cookie') or ''):match('pvp_painel=(%w+)')
+    local token = (query and query.t ~= '' and query.t) or header(req, 'x-token') or cookie
     local s = token and sessions[token]
-    if not s then return nil end
-    if s.expires < now() then sessions[token] = nil return nil end
+    if not s and cookie and cookie ~= token then token, s = cookie, sessions[cookie] end
+    if not s then return nil, token and 'sessão desconhecida' or 'sem sessão' end
+    if s.expires < now() then sessions[token] = nil return nil, 'sessão expirada' end
     s.seen = now()
     lastViewer = now()
     -- De 10 em 10 min volta a ver os cargos: quem perder o cargo de staff no Discord sai do painel.
@@ -101,8 +103,10 @@ local function discordConfig()
     return id, secret, Screens.SiteUrl() .. 'api/callback'
 end
 
-local function redirect(res, url)
-    res.writeHead(302, { Location = url, ['Cache-Control'] = 'no-store' })
+local function redirect(res, url, cookie)
+    local headers = { Location = url, ['Cache-Control'] = 'no-store' }
+    if cookie then headers['Set-Cookie'] = cookie end
+    res.writeHead(302, headers)
     res.send('')
 end
 
@@ -157,7 +161,9 @@ routes['GET /api/callback'] = function(_, res, _, query)
                 local token = randomToken(40)
                 sessions[token] = { name = name, discord = user.id, expires = now() + C.SessionHours * 3600, seen = now(), checked = now() }
                 print(('[pvp] painel da staff: entrou %s (Discord %s)'):format(name, user.id))
-                backToSite(res, 't=' .. token)
+                -- A sessão vai num cookie e também no endereço (?t=): o site guarda-a e limpa o endereço.
+                redirect(res, Screens.SiteUrl() .. '?t=' .. token,
+                    ('pvp_painel=%s; Path=/%s/painel/; Max-Age=%d; HttpOnly; SameSite=Lax'):format(token, RES, C.SessionHours * 3600))
             end)
         end, 'GET', '', { Authorization = 'Bearer ' .. tok.access_token })
     end, 'POST', form, { ['Content-Type'] = 'application/x-www-form-urlencoded' })
@@ -166,18 +172,21 @@ end
 routes['GET /api/logout'] = function(req, res, _, query)
     local token = query.t or ''
     if sessions[token] then sessions[token] = nil end
-    reply(res, 200, {})
+    local cookie = (header(req, 'cookie') or ''):match('pvp_painel=(%w+)')
+    if cookie then sessions[cookie] = nil end
+    res.writeHead(200, { ['Content-Type'] = 'application/json', ['Set-Cookie'] = ('pvp_painel=; Path=/%s/painel/; Max-Age=0'):format(RES) })
+    res.send('{}')
 end
 
 routes['GET /api/players'] = function(req, res, _, query)
-    local s = auth(req, query)
-    if not s then return reply(res, 401, { error = 'Sessão terminada.' }) end
+    local s, why = auth(req, query)
+    if not s then return reply(res, 401, { error = 'Sessão terminada.', why = why }) end
     reply(res, 200, { name = s.name, now = now(), every = C.ThumbEvery, players = playerList(tonumber(query.since) or 0), seq = seq })
 end
 
 routes['GET /api/live'] = function(req, res, _, query)
-    local s = auth(req, query)
-    if not s then return reply(res, 401, { error = 'Sessão terminada.' }) end
+    local s, why = auth(req, query)
+    if not s then return reply(res, 401, { error = 'Sessão terminada.', why = why }) end
     local id = math.tointeger(tonumber(query.id))
     if not id or not PVP.Players[id] then return reply(res, 404, { error = 'O jogador já não está ligado.' }) end
     local l = live[id]
