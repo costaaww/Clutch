@@ -3,6 +3,7 @@
 //   /playtime                      → top 10 de tempo de jogo
 //   /playtime utilizador:@alguém   → tempo de jogo de quem tem esse Discord ligado à FiveM
 //   /playtime jogador:<texto>      → "#123"/"123" (ID do jogador), menção/ID do Discord, nome, ou "top"
+//   /jogadores [lista:true]        → jogadores online / máximo, quantos no lobby, na fila, em partida e na Ruína
 // Aberto a todos no Discord (só lê o tempo de jogo; nada é alterado). O tempo vem de pvp_players.playtime
 // (server/playtime.lua) mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
 // Desligar sem tirar o token: set pvp_discord_comandos 0
@@ -20,6 +21,13 @@ const COMMANDS = [{
     options: [
         { type: 6, name: 'utilizador', description: 'Membro do Discord (com o Discord ligado à FiveM)', required: false },
         { type: 3, name: 'jogador', description: 'ID do jogador (#123), nome, ID do Discord ou "top"', required: false, max_length: 64 },
+    ],
+}, {
+    name: 'jogadores',
+    description: 'Jogadores online agora no Clutch PvP',
+    dm_permission: false,
+    options: [
+        { type: 5, name: 'lista', description: 'Mostrar também os nomes e IDs (por defeito: sim)', required: false },
     ],
 }];
 
@@ -139,6 +147,59 @@ async function playtimeCommand(options) {
     return errorEmbed(`Há vários jogadores com esse nome. Usa o ID (ex.: \`/playtime jogador:#${found.many[0].pid}\`):\n${names}`);
 }
 
+// ---------------------------------------------------------------- /jogadores
+
+/** Jogadores carregados no pvp: [{ pid, name, status, ruin }]. */
+function playersLive() {
+    try {
+        const list = global.exports[RES].playersLive();
+        return Array.isArray(list) ? list : Object.values(list || {}); // tabela Lua vazia pode chegar como {}
+    } catch (e) { return null; }
+}
+
+function jogadoresCommand(options) {
+    const opt = (options || []).find((o) => o.name === 'lista');
+    const showList = !opt || opt.value !== false;
+    const connected = GetNumPlayerIndices(); // inclui quem ainda está a carregar
+    const max = GetConvarInt('sv_maxclients', 0);
+    const list = playersLive();
+    const fields = [];
+    if (list) {
+        const count = (fn) => list.filter(fn).length;
+        const ruin = count((p) => p.ruin);
+        const inMatch = count((p) => !p.ruin && p.status === 'in_match');
+        const queue = count((p) => !p.ruin && p.status === 'searching');
+        const lobby = list.length - ruin - inMatch - queue;
+        fields.push(
+            { name: '🏠 Lobby', value: String(lobby), inline: true },
+            { name: '🔎 Na fila', value: String(queue), inline: true },
+            { name: '⚔️ Em partida', value: String(inMatch), inline: true },
+        );
+        if (ruin > 0) fields.push({ name: '🧟 Ruína', value: String(ruin), inline: true });
+        if (connected > list.length) fields.push({ name: '⏳ A entrar', value: String(connected - list.length), inline: true });
+        if (showList && list.length > 0) {
+            const icon = (p) => p.ruin ? '🧟' : p.status === 'in_match' ? '⚔️' : p.status === 'searching' ? '🔎' : '🏠';
+            const lines = [...list].sort((a, b) => (a.pid || 0) - (b.pid || 0)).map((p) => `${icon(p)} ${clean(p.name || `Jogador #${p.pid}`, 32)} · \`#${p.pid}\``);
+            let text = '', shown = 0;
+            for (const line of lines) {
+                if (text.length + line.length + 1 > 1000) break;
+                text += (text ? '\n' : '') + line;
+                shown++;
+            }
+            if (shown < lines.length) text += `\n… e mais ${lines.length - shown}`;
+            fields.push({ name: 'Online', value: text, inline: false });
+        }
+    }
+    return {
+        color: COLOR,
+        title: '👥 Jogadores no Clutch PvP',
+        description: `**${connected}${max > 0 ? ` / ${max}` : ''}** jogadores online`,
+        fields,
+        footer: { text: 'Clutch PvP' },
+        timestamp: new Date().toISOString(),
+    };
+}
+
 // ---------------------------------------------------------------- REST
 
 let token = '';
@@ -159,21 +220,22 @@ async function registerCommands() {
     // POST cria ou atualiza só este comando (pelo nome); os outros comandos da aplicação ficam como estão.
     const path = guild ? `/applications/${appId}/guilds/${guild}/commands` : `/applications/${appId}/commands`;
     for (const cmd of COMMANDS) await rest('POST', path, cmd);
-    console.log(`${TAG} comando /playtime registado ${guild ? 'no servidor do Discord' : '(global)'}`);
+    console.log(`${TAG} comandos /playtime e /jogadores registados ${guild ? 'no servidor do Discord' : '(global)'}`);
 }
 
 async function onInteraction(it) {
-    if (it.type !== 2 || !it.data || it.data.name !== 'playtime') return;
+    const name = it.type === 2 && it.data && it.data.name;
+    if (name !== 'playtime' && name !== 'jogadores') return;
     // Resposta "a pensar" logo (o Discord só espera 3 s); depois edita com o resultado.
     try {
         await rest('POST', `/interactions/${it.id}/${it.token}/callback`, { type: 5 });
     } catch (e) { console.log(`${TAG} ${e.message}`); return; }
     let result;
     try {
-        result = await playtimeCommand(it.data.options);
+        result = name === 'jogadores' ? jogadoresCommand(it.data.options) : await playtimeCommand(it.data.options);
     } catch (e) {
-        console.log(`${TAG} erro no /playtime: ${e && e.message}`);
-        result = errorEmbed('Não consegui ler o tempo de jogo agora. Tenta de novo daqui a pouco.');
+        console.log(`${TAG} erro no /${name}: ${e && e.message}`);
+        result = errorEmbed('Não consegui ler isso agora. Tenta de novo daqui a pouco.');
     }
     try {
         await rest('PATCH', `/webhooks/${it.application_id || appId}/${it.token}/messages/@original`,
@@ -299,4 +361,4 @@ setTimeout(() => {
 }, 2000);
 
 // Para testes fora do FXServer (node): module.exports só existe aí.
-if (typeof module !== 'undefined' && module.exports) module.exports = { playtimeCommand, formatTime, clean };
+if (typeof module !== 'undefined' && module.exports) module.exports = { playtimeCommand, jogadoresCommand, formatTime, clean };

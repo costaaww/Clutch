@@ -39,6 +39,16 @@ AddEventHandler('onResourceStop', function(resource)
     for src in pairs(since) do flush(src, true) end
 end)
 
+--- Para o /jogadores do bot: lista dos jogadores carregados { pid, name, status, ruin } (status de PVP.Status).
+exports('playersLive', function()
+    local out = {}
+    for src, p in pairs(PVP.Players) do
+        out[#out + 1] = { pid = p.pid, name = p.name, status = p.status,
+            ruin = (Ruin and Ruin.Has and Ruin.Has(src)) and true or false }
+    end
+    return out
+end)
+
 --- Para o bot (JS no mesmo resource): { [identifier] = segundos ainda não gravados } de quem está ligado.
 exports('playtimeLive', function()
     local out, now = {}, os.time()
