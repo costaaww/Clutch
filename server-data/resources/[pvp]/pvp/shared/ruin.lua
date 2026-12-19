@@ -14,6 +14,9 @@ Config.Ruin = {
     MaxProtected = 25,      -- kg do contentor protegido (nunca se perde)
     FastSlots = 7,          -- atalhos 1–7 (a mesma arma pode estar em vários)
     SquadMax = 4,           -- jogadores por squad dentro da Ruína
+    CrewMax = 15,           -- membros por crew (as crews ficam gravadas; na mesma crew há fogo amigo e não há blips)
+    CrewName = { Min = 3, Max = 20 }, -- caracteres no nome de uma crew
+    CrewInviteMinutes = 10, -- um convite para uma crew vale este tempo
     SafeRadius = 100.0,
     ExitInvincible = 5,     -- segundos invencível (meio transparente) ao sair de uma safe zone
     CombatSeconds = 5,      -- depois de disparar fora de uma safe zone: não se guarda nada no contentor protegido

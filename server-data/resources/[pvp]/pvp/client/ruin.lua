@@ -72,7 +72,7 @@ function Ruin.Feed(text, kind)
 end
 local feed = Ruin.Feed
 
---- Convite para a squad (client/party.lua): na Ruína é um aviso do GTA e aceita-se no menu da squad (J) ou na Crew.
+--- Convite para a squad (client/party.lua): na Ruína é um aviso do GTA e aceita-se no menu da squad (J).
 function Ruin.Invited(invite)
     local from = type(invite) == 'table' and type(invite.from) == 'table' and invite.from.name
     if type(from) ~= 'string' then return feed('Recebeste um convite para uma squad.') end
@@ -456,28 +456,45 @@ RegisterNetEvent('pvp:ruin:market:changed', function()
     if Ruin.active and screen == 'main' and page == 'mercado' then loadPage('mercado') end
 end)
 
--- Crew (a squad): convidar, aceitar, sair, expulsar e passar a dono, na aba Crew e no painel da squad (J). Os grupos
--- são os do lobby.
-local function refreshCrew()
-    if (screen == 'main' and page == 'crew') or screen == 'squad' then loadPage('crew') end
+-- Squad (painel J): convidar, aceitar, sair, expulsar e passar a líder. As squads são os grupos do lobby.
+local function refreshSquad()
+    if screen ~= 'squad' then return end
+    local res = lib.callback.await('pvp:ruin:squad:info', false)
+    if screen == 'squad' and type(res) == 'table' and res.ok then PVP.SendUI('ruin:squadInfo', res.squad) end
 end
-RegisterNUICallback('ruin:crew:invite', function(data, cb)
-    cb({})
-    call('pvp:ruin:crew:invite', data)
+for _, action in ipairs({ 'invite', 'respond', 'leave', 'kick', 'owner' }) do
+    RegisterNUICallback('ruin:squad:' .. action, function(data, cb)
+        cb({})
+        call('pvp:ruin:squad:' .. action, data)
+        refreshSquad()
+    end)
+end
+RegisterNetEvent('pvp:party:update', function()
+    if Ruin.active then refreshSquad() end
+end)
+RegisterNetEvent('pvp:party:invited', function()
+    if Ruin.active then refreshSquad() end -- o convite novo aparece logo no painel aberto
+end)
+
+-- Crew (aba Crew do inventário): criar, convidar, aceitar, sair, expulsar, mudar cargos e passar a liderança. As crews
+-- ficam gravadas no servidor e não mexem no dano nem nos blips (isso é das squads).
+local function refreshCrew()
+    if screen == 'main' and page == 'crew' then loadPage('crew') end
+end
+RegisterNUICallback('ruin:crew:create', function(data, cb)
+    local res = call('pvp:ruin:crew:create', data)
+    cb({ ok = res ~= nil }) -- a NUI só limpa o nome escrito se a crew foi criada
     refreshCrew()
 end)
-for _, action in ipairs({ 'respond', 'leave', 'kick', 'owner' }) do
+for _, action in ipairs({ 'invite', 'respond', 'leave', 'kick', 'rank', 'owner' }) do
     RegisterNUICallback('ruin:crew:' .. action, function(data, cb)
         cb({})
         call('pvp:ruin:crew:' .. action, data)
         refreshCrew()
     end)
 end
-RegisterNetEvent('pvp:party:update', function()
+RegisterNetEvent('pvp:ruin:crew:changed', function()
     if Ruin.active then refreshCrew() end
-end)
-RegisterNetEvent('pvp:party:invited', function()
-    if Ruin.active then refreshCrew() end -- o convite novo aparece logo no painel aberto
 end)
 
 -- ------------------------------------------------------------------ mapa, NPCs, stashes e malas
@@ -1066,13 +1083,13 @@ RegisterKeyMapping('ruina_colete', 'Ruína: curar (colete)', 'keyboard', 'F2')
 -- ------------------------------------------------------------------ squads (painel J, ping Z, nomes, blips e HUD)
 
 --- Painel da squad (J): os membros com a vida e o colete, os convites, convidar pelo ID ou da lista de quem está na
---- Ruína, sair, e para o líder expulsar e passar a líder. Usa as mesmas ações da aba Crew do inventário.
+--- Ruína, sair, e para o líder expulsar e passar a líder.
 local function openSquad()
     if screen or dead then return end
-    local res = lib.callback.await('pvp:ruin:crew', false)
-    local crew = type(res) == 'table' and res.ok and res.crew
-    if not crew or not Ruin.active or screen or dead then return end
-    PVP.SendUI('ruin:crew', crew)
+    local res = lib.callback.await('pvp:ruin:squad:info', false)
+    local info = type(res) == 'table' and res.ok and res.squad
+    if not info or not Ruin.active or screen or dead then return end
+    PVP.SendUI('ruin:squadInfo', info)
     PVP.SendUI('ruin:squadOpen')
     openScreen('squad', true)
 end

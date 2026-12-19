@@ -798,6 +798,17 @@ const en: Record<string, string> = {
   'Feito.': "Done.",
   'A ver {0}': "Spectating {0}",
   'para sair': "to leave",
+  // Crew (aba Crew do inventário): gravadas, até 15 membros, cargos Membro / Sub-Líder / Líder
+  'Criar crew': "Create crew",
+  'Nome da crew': "Crew name",
+  'Criar': "Create",
+  'Sem crew': "No crew",
+  'Sub-Líder': "Sub-Leader",
+  'Convite para a crew {0}': "Invite to the crew {0}",
+  'Ninguém na Ruína sem crew para convidar.': "Nobody in the Ruin without a crew to invite.",
+  'Ainda não tens crew. Cria uma ou aceita um convite.': "You don't have a crew yet. Create one or accept an invite.",
+  'Passar a Sub-Líder': "Make Sub-Leader",
+  'Passar a Membro': "Make Member",
 }
 
 const DICTS: Record<string, Record<string, string>> = { en }

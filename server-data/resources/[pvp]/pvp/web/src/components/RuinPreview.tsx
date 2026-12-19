@@ -4,7 +4,7 @@
 // NUI: aqui só aparecem na consola do browser.
 import { createRoot } from 'react-dom/client'
 import { emitNui } from '../hooks/useNui'
-import { setRuinMock, type Crew, type MarketRow, type MyOfferRow, type OfferRow, type Other, type Place, type RuinInv, type RuinItem, type ShopItem, type StaffData } from './Ruin'
+import { setRuinMock, type Crew, type CrewMember, type SquadInfo, type MarketRow, type MyOfferRow, type OfferRow, type Other, type Place, type RuinInv, type RuinItem, type ShopItem, type StaffData } from './Ruin'
 
 // ------------------------------------------------------------------ dados de exemplo (preços e nomes da LATINOS)
 
@@ -59,7 +59,7 @@ const myOffers: MyOfferRow[] = [
   { offerId: ++offerId, item: 'weapon_assaultsmg', label: 'Assault SMG', type: 'arma', price: 3200, sold: true },
   { offerId: ++offerId, item: 'zr380', label: 'ZR380', type: 'carro', price: 9000, sold: false },
 ]
-const crew: Crew = {
+const squadInfo: SquadInfo = {
   name: 'Squad de Nox', owner: 'Nox', members: 3, max: 4, leader: true,
   players: [
     { id: 1, pid: 12, rank: 'Dono', name: 'Nox', online: true, me: true },
@@ -68,6 +68,22 @@ const crew: Crew = {
   ],
   candidates: [{ id: 7, pid: 58, name: 'Duarte' }, { id: 9, pid: 63, name: 'Miguel' }],
   invites: [{ partyId: 55, from: 'Duarte' }],
+}
+// Crew (aba Crew): o Nox é o líder. O botão "Sem crew" mostra o ecrã de criar com um convite.
+const RANKS = ['Membro', 'Sub-Líder', 'Líder']
+const CREW_PLAYERS: CrewMember[] = [
+  { pid: 12, name: 'Nox', role: 2, rank: 'Líder', status: 'ruin', me: true },
+  { pid: 31, name: 'Kira', role: 1, rank: 'Sub-Líder', status: 'ruin' },
+  { pid: 47, name: 'Vasco', role: 0, rank: 'Membro', status: 'lobby' },
+  { pid: 52, name: 'Rita', role: 0, rank: 'Membro', status: 'offline' },
+]
+const CREW_CANDIDATES = [{ pid: 58, name: 'Duarte' }, { pid: 63, name: 'Miguel' }]
+let crew: Crew = { name: 'Lobos', role: 2, members: 4, max: 15, players: CREW_PLAYERS, candidates: CREW_CANDIDATES, invites: [] }
+const noCrew = (): Crew => ({ role: -1, members: 0, max: 15, players: [], candidates: [], invites: [{ crewId: 3, name: 'Os Corvos', from: 'Duarte' }] })
+function setCrew(players: CrewMember[], name = crew.name ?? 'Lobos') {
+  const me = players.find(p => p.me)
+  crew = { name, role: me?.role ?? -1, members: players.length, max: 15, players, candidates: CREW_CANDIDATES, invites: [] }
+  send('ruin:crew', crew)
 }
 const PLACES: Place[] = [
   { id: 'main', label: 'MAIN', x: -599.04, y: -1121.67 },
@@ -235,11 +251,34 @@ function handle(event: string, data: Record<string, unknown>) {
       send('ruin:myOffers', { items: [...myOffers] })
       break
     }
-    case 'ruin:crew:invite': feed('~g~Convite enviado'); break
-    case 'ruin:crew:leave': feed('~r~Saíste da crew'); break
-    case 'ruin:crew:kick': feed('~r~Jogador expulso da crew'); break
-    case 'ruin:crew:owner': feed('~g~Passaste a dono da crew'); break
-    case 'ruin:crew:respond': feed(data.accept ? '~g~Entraste na crew' : 'Convite recusado'); break
+    case 'ruin:squad:invite': feed('~g~Convite enviado'); break
+    case 'ruin:squad:leave': feed('~r~Saíste da squad'); break
+    case 'ruin:squad:kick': feed('~r~Jogador expulso da squad'); break
+    case 'ruin:squad:owner': feed('~g~Passaste a líder da squad'); break
+    case 'ruin:squad:respond': feed(data.accept ? '~g~Entraste na squad' : 'Convite recusado'); break
+    case 'ruin:crew:create': {
+      const crewName = String(data.name ?? '').trim()
+      if (crewName.length < 3) { feed('~r~O nome da crew tem de ter entre 3 e 20 caracteres.'); return { ok: false } }
+      setCrew([{ pid: 12, name: 'Nox', role: 2, rank: 'Líder', status: 'ruin', me: true }], crewName)
+      feed(`~g~Criaste a crew ${crewName}.`)
+      return { ok: true }
+    }
+    case 'ruin:crew:invite': feed('~g~Convite enviado a Duarte.'); break
+    case 'ruin:crew:respond':
+      if (data.accept) setCrew(CREW_PLAYERS.map(p => ({ ...p, me: p.pid === 47 })), 'Os Corvos')
+      else { crew = { ...crew, invites: [] }; send('ruin:crew', crew) }
+      feed(data.accept ? '~g~Entraste na crew Os Corvos.' : 'Convite recusado')
+      break
+    case 'ruin:crew:leave': crew = noCrew(); send('ruin:crew', crew); feed('Saíste da crew.'); break
+    case 'ruin:crew:kick': setCrew(crew.players.filter(p => p.pid !== Number(data.pid))); feed('Expulsaste um membro.'); break
+    case 'ruin:crew:rank': {
+      const role = Number(data.role)
+      setCrew(crew.players.map(p => (p.pid === Number(data.pid) ? { ...p, role, rank: RANKS[role] } : p)))
+      break
+    }
+    case 'ruin:crew:owner':
+      setCrew(crew.players.map(p => (p.pid === Number(data.pid) ? { ...p, role: 2, rank: 'Líder' } : p.me ? { ...p, role: 1, rank: 'Sub-Líder' } : p)))
+      break
     case 'ruin:shop:sellList':
       send('ruin:shopSell', { items: sellItems(String(data.type)) })
       break
@@ -310,6 +349,7 @@ const BUTTONS: [string, () => void][] = [
   ['Inventário (TAB)', () => { sendInv(); openPage('inventory') }],
   ['Mercado', () => openPage('mercado')],
   ['Crew', () => openPage('crew')],
+  ['Sem crew', () => { crew = noCrew(); openPage('crew') }],
   ['Perfil', () => openPage('perfil')],
   ['Stash', () => { otherOpen = stash; sendInv(); send('ruin:stash', stash); screen = 'stash' }],
   ['Mala', () => { otherOpen = bag; sendInv(); send('ruin:stash', bag); screen = 'stash' }],
@@ -333,7 +373,7 @@ const BUTTONS: [string, () => void][] = [
     squadOn = !squadOn
     send('ruin:squad', squadOn ? { players: SQUAD } : false)
   }],
-  ['Painel squad (J)', () => { send('ruin:crew', crew); send('ruin:squadOpen'); screen = 'squad' }],
+  ['Painel squad (J)', () => { send('ruin:squadInfo', squadInfo); send('ruin:squadOpen'); screen = 'squad' }],
   ['Chat (T)', () => { send('ruin:chatOpen'); screen = 'chat' }],
   ['Mensagem', () => send('ruin:chat', CHAT[Math.floor(Math.random() * CHAT.length)])],
   ['Staff (F9)', () => { send('ruin:staff', STAFF); send('ruin:staffOpen'); screen = 'staff' }],

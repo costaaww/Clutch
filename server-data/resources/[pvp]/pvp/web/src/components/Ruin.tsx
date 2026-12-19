@@ -20,16 +20,29 @@ export type RuinScreen = 'main' | 'stash' | 'shop' | 'teleport' | 'squad' | 'cha
 export type MarketRow = { item: string; label: string; type: string; offers: number }
 export type OfferRow = { offerId: number; item: string; sellerName: string; price: number }
 export type MyOfferRow = { offerId: number; item: string; label: string; type: string; price: number; sold: boolean }
-export type CrewPlayer = { id: number; pid?: number; rank: string; name: string; online: boolean; me?: boolean }
-export type Crew = {
+export type SquadPlayer = { id: number; pid?: number; rank: string; name: string; online: boolean; me?: boolean }
+/** Painel da squad (J): a squad é o grupo do lobby (sem fogo amigo, com blips no mapa). */
+export type SquadInfo = {
   name: string
   owner?: string // nome do dono, para traduzir "Squad de {0}"
   members: number
   max: number
   leader: boolean
-  players: CrewPlayer[]
+  players: SquadPlayer[]
   candidates: { id: number; pid?: number; name: string }[]
   invites: { partyId: number; from: string }[]
+}
+/** Membro de uma crew, pelo ID permanente. role: 0 Membro, 1 Sub-Líder, 2 Líder. */
+export type CrewMember = { pid: number; name: string; role: number; rank: string; status: 'ruin' | 'lobby' | 'offline'; me?: boolean }
+/** Aba Crew (role -1 = sem crew). As crews ficam gravadas, até 15 membros; na mesma crew há fogo amigo e não há blips. */
+export type Crew = {
+  name?: string
+  role: number
+  members: number
+  max: number
+  players: CrewMember[]
+  candidates: { pid: number; name: string }[]
+  invites: { crewId: number; name: string; from: string }[]
 }
 export type Profile = { points: number; kills: number; deaths: number; kd: string }
 export type ShopItem = { name: string; label: string; price: number; count?: number }
@@ -179,6 +192,7 @@ export function useRuin() {
   const [offers, setOffers] = useState<{ item: string; items: OfferRow[] } | null>(null)
   const [myOffers, setMyOffers] = useState<MyOfferRow[]>([])
   const [crew, setCrew] = useState<Crew | null>(null)
+  const [squadInfo, setSquadInfo] = useState<SquadInfo | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [shop, setShop] = useState<Shop | null>(null)
   const [places, setPlaces] = useState<Place[]>([])
@@ -226,7 +240,14 @@ export function useRuin() {
   useNuiEvent<{ items: MarketRow[] }>('ruin:market', data => setMarket(Array.isArray(data?.items) ? data.items : []))
   useNuiEvent<{ item: string; items: OfferRow[] }>('ruin:offers', data => setOffers(data && Array.isArray(data.items) ? data : null))
   useNuiEvent<{ items: MyOfferRow[] }>('ruin:myOffers', data => setMyOffers(Array.isArray(data?.items) ? data.items : []))
-  useNuiEvent<Crew>('ruin:crew', data => setCrew(data ?? null))
+  useNuiEvent<Crew>('ruin:crew', data => setCrew(data ? {
+    ...data,
+    role: typeof data.role === 'number' ? data.role : -1,
+    players: Array.isArray(data.players) ? data.players : [],
+    candidates: Array.isArray(data.candidates) ? data.candidates : [],
+    invites: Array.isArray(data.invites) ? data.invites : [],
+  } : null))
+  useNuiEvent<SquadInfo>('ruin:squadInfo', data => setSquadInfo(data ?? null))
   useNuiEvent<Profile>('ruin:profile', data => setProfile(data ?? null))
   useNuiEvent<{ type: string; items: ShopItem[] }>('ruin:shop', data => {
     setShop({ type: data.type, items: Array.isArray(data.items) ? data.items : [], sell: null })
@@ -296,8 +317,8 @@ export function useRuin() {
   const shown = useMemo(() => pending.reduce(applyMove, { inv, other }), [inv, other, pending])
 
   return {
-    state, screen, page, setPage, inv: shown.inv, other: shown.other, move, market, offers, setOffers, myOffers, crew, profile,
-    shop, places, map, death, progress, squad, chat, staff, staffView, spectating, close,
+    state, screen, page, setPage, inv: shown.inv, other: shown.other, move, market, offers, setOffers, myOffers, crew, squadInfo,
+    profile, shop, places, map, death, progress, squad, chat, staff, staffView, spectating, close,
   }
 }
 export type RuinView = ReturnType<typeof useRuin>
@@ -764,57 +785,86 @@ function MarketPage({ view }: { view: RuinView }) {
 // ------------------------------------------------------------------ crew
 
 /** Nome da squad no idioma do jogador ("Squad de Rafa"). */
-function crewTitle(crew: Crew | null | undefined) {
-  if (!crew) return ''
-  return typeof crew.owner === 'string' ? t('Squad de {0}', crew.owner) : crew.name
+function squadTitle(info: SquadInfo | null | undefined) {
+  if (!info) return ''
+  return typeof info.owner === 'string' ? t('Squad de {0}', info.owner) : info.name
 }
 
+const CREW_STATUS: Record<CrewMember['status'], [string, string]> = {
+  ruin: ['Na Ruína', 'rx-on'], lobby: ['Lobby', 'rx-off'], offline: ['Offline', 'rx-muted'],
+}
+
+/** Aba Crew: sem crew, criar uma ou aceitar um convite; o líder e os sub-líderes convidam e expulsam (quem tem cargo
+ *  abaixo do seu); o líder muda os cargos e passa a liderança. */
 function CrewPage({ crew }: { crew: Crew | null }) {
-  const [inviting, setInviting] = useState(false)
+  const [menu, setMenu] = useState<'invite' | 'create' | null>(null)
   const [actionsFor, setActionsFor] = useState<number | null>(null)
+  const [name, setName] = useState('')
   useEffect(() => {
-    const off = () => setActionsFor(null)
+    const off = () => { setActionsFor(null); setMenu(null) }
     window.addEventListener('click', off)
     return () => window.removeEventListener('click', off)
   }, [])
 
-  const players = useMemo(() => [...(crew?.players ?? [])].sort((a, b) =>
-    (a.rank === 'Dono' ? 0 : 1) - (b.rank === 'Dono' ? 0 : 1) || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)), [crew])
+  const role = crew?.role ?? -1
+  const inCrew = role >= 0
+  const players = crew?.players ?? []
+  const create = async () => {
+    if (!name.trim()) return
+    const res = await call('ruin:crew:create', { name }) as { ok?: boolean } | undefined
+    if (res?.ok) { setName(''); setMenu(null) }
+  }
+  const act = (event: string, data: Record<string, unknown>) => { setActionsFor(null); call(event, data) }
 
   return (
     <div className="rx-panel">
       <div className="rx-crew-header">
         <div className="rx-crew-left">
-          <div className="rx-crew-btn accent" onClick={e => { e.stopPropagation(); setInviting(v => !v) }}>{t('Convidar')}</div>
-          {inviting && (
-            <div className="rx-dropdown left" onClick={e => e.stopPropagation()}>
-              {crew?.candidates.length
-                ? crew.candidates.map(c => (
-                  <a key={c.id} onClick={() => { setInviting(false); call('ruin:crew:invite', { target: c.id }) }}><UserPlusIcon /> {c.name}</a>
-                ))
-                : <span className="rx-dropdown-empty">{t('Ninguém na Ruína para convidar.')}</span>}
-            </div>
+          {inCrew ? role >= 1 && (
+            <>
+              <div className="rx-crew-btn accent" onClick={e => { e.stopPropagation(); setMenu(m => (m === 'invite' ? null : 'invite')) }}>{t('Convidar')}</div>
+              {menu === 'invite' && (
+                <div className="rx-dropdown left" onClick={e => e.stopPropagation()}>
+                  {crew?.candidates.length
+                    ? crew.candidates.map(c => (
+                      <a key={c.pid} onClick={() => { setMenu(null); call('ruin:crew:invite', { pid: c.pid }) }}><UserPlusIcon /> {c.name}</a>
+                    ))
+                    : <span className="rx-dropdown-empty">{t('Ninguém na Ruína sem crew para convidar.')}</span>}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="rx-crew-btn accent" onClick={e => { e.stopPropagation(); setMenu(m => (m === 'create' ? null : 'create')) }}>{t('Criar crew')}</div>
+              {menu === 'create' && (
+                <div className="rx-dropdown left" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 10 }} onClick={e => e.stopPropagation()}>
+                  <input className="rx-search" style={{ width: 230 }} autoFocus maxLength={20} placeholder={t('Nome da crew')} value={name}
+                    onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void create() }} />
+                  <div className="rx-btn" onClick={() => void create()}>{t('Criar')}</div>
+                </div>
+              )}
+            </>
           )}
         </div>
         {!!crew?.invites.length && (
           <div className="rx-crew-invites">
             {crew.invites.slice(0, 2).map(inv => (
-              <div key={inv.partyId} className="rx-crew-invite">
-                <span>{t('Convite para a crew de {0}', inv.from)}</span>
-                <div className="rx-btn" onClick={() => call('ruin:crew:respond', { partyId: inv.partyId, accept: true })}>{t('Aceitar')}</div>
-                <div className="rx-btn" onClick={() => call('ruin:crew:respond', { partyId: inv.partyId, accept: false })}>{t('Recusar')}</div>
+              <div key={inv.crewId} className="rx-crew-invite" title={t('Convite de {0}', inv.from)}>
+                <span>{t('Convite para a crew {0}', inv.name)}</span>
+                <div className="rx-btn" onClick={() => call('ruin:crew:respond', { crewId: inv.crewId, accept: true })}>{t('Aceitar')}</div>
+                <div className="rx-btn" onClick={() => call('ruin:crew:respond', { crewId: inv.crewId, accept: false })}>{t('Recusar')}</div>
               </div>
             ))}
           </div>
         )}
         <div className="rx-crew-right">
-          <div className="rx-crew-btn danger" onClick={() => call('ruin:crew:leave')}>{t('Sair')}</div>
+          {inCrew && <div className="rx-crew-btn danger" onClick={() => call('ruin:crew:leave')}>{t('Sair')}</div>}
         </div>
       </div>
 
       <div className="rx-crew-info">
-        <div className="rx-crew-name">{crewTitle(crew)}</div>
-        <div className="rx-crew-members">{crew ? `${crew.members}/${crew.max}` : ''}<UsersIcon /></div>
+        <div className="rx-crew-name">{inCrew ? crew?.name : t('Sem crew')}</div>
+        <div className="rx-crew-members">{inCrew && crew ? `${crew.members}/${crew.max}` : ''}<UsersIcon /></div>
       </div>
 
       <div className="rx-crew-list">
@@ -822,26 +872,36 @@ function CrewPage({ crew }: { crew: Crew | null }) {
         <div className="rx-scroll">
           <table className="rx-table four">
             <tbody>
-              {players.map(p => (
-                <tr key={p.id}>
-                  <td>{t(p.rank)}</td>
-                  <td>{p.name}</td>
-                  <td className={p.online ? 'rx-on' : 'rx-off'}>{p.online ? t('Online') : t('Lobby')}</td>
-                  <td className="rx-actions-cell">
-                    {crew?.leader && !p.me ? (
-                      <>
-                        <div className="rx-btn" onClick={e => { e.stopPropagation(); setActionsFor(actionsFor === p.id ? null : p.id) }}>{t('Ações')}</div>
-                        {actionsFor === p.id && (
-                          <div className="rx-dropdown inline" onClick={e => e.stopPropagation()}>
-                            <a onClick={() => { setActionsFor(null); call('ruin:crew:kick', { target: p.id }) }}><UserIcon /> {t('Expulsar')}</a>
-                            <a onClick={() => { setActionsFor(null); call('ruin:crew:owner', { target: p.id }) }}><SwapIcon /> {t('Passar a dono')}</a>
-                          </div>
-                        )}
-                      </>
-                    ) : <span className="rx-muted">-</span>}
-                  </td>
-                </tr>
-              ))}
+              {!inCrew && (
+                <tr><td colSpan={4} className="rx-muted">{t('Ainda não tens crew. Cria uma ou aceita um convite.')}</td></tr>
+              )}
+              {players.map(p => {
+                const kick = role >= 1 && !p.me && p.role < role
+                const lead = role === 2 && !p.me
+                const [status, cls] = CREW_STATUS[p.status] ?? CREW_STATUS.offline
+                return (
+                  <tr key={p.pid}>
+                    <td>{t(p.rank)}</td>
+                    <td>{p.name}</td>
+                    <td className={cls}>{t(status)}</td>
+                    <td className="rx-actions-cell">
+                      {kick || lead ? (
+                        <>
+                          <div className="rx-btn" onClick={e => { e.stopPropagation(); setActionsFor(actionsFor === p.pid ? null : p.pid) }}>{t('Ações')}</div>
+                          {actionsFor === p.pid && (
+                            <div className="rx-dropdown inline" onClick={e => e.stopPropagation()}>
+                              {lead && p.role === 0 && <a onClick={() => act('ruin:crew:rank', { pid: p.pid, role: 1 })}><SwapIcon /> {t('Passar a Sub-Líder')}</a>}
+                              {lead && p.role === 1 && <a onClick={() => act('ruin:crew:rank', { pid: p.pid, role: 0 })}><SwapIcon /> {t('Passar a Membro')}</a>}
+                              {lead && <a onClick={() => act('ruin:crew:owner', { pid: p.pid })}><CrownIcon /> {t('Passar a líder')}</a>}
+                              {kick && <a onClick={() => act('ruin:crew:kick', { pid: p.pid })}><UserIcon /> {t('Expulsar')}</a>}
+                            </div>
+                          )}
+                        </>
+                      ) : <span className="rx-muted">-</span>}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -1088,7 +1148,7 @@ function ChatInput() {
 /** Membros com a vida e o colete, convites, convidar pelo ID ou da lista de quem está na Ruína, sair, e para o líder
  *  expulsar e passar a líder. Anda-se com ele aberto (como o inventário). */
 function SquadPanel({ view }: { view: RuinView }) {
-  const crew = view.crew
+  const info = view.squadInfo
   const [pid, setPid] = useState('')
   const vitals = useMemo(() => new Map(view.squad.map(m => [m.id, m])), [view.squad])
   useEffect(() => {
@@ -1099,11 +1159,11 @@ function SquadPanel({ view }: { view: RuinView }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [view])
 
-  const members = useMemo(() => [...(crew?.players ?? [])].sort((a, b) =>
-    (a.rank === 'Dono' ? 0 : 1) - (b.rank === 'Dono' ? 0 : 1) || Number(!!b.me) - Number(!!a.me) || a.name.localeCompare(b.name)), [crew])
+  const members = useMemo(() => [...(info?.players ?? [])].sort((a, b) =>
+    (a.rank === 'Dono' ? 0 : 1) - (b.rank === 'Dono' ? 0 : 1) || Number(!!b.me) - Number(!!a.me) || a.name.localeCompare(b.name)), [info])
   const invite = () => {
     const n = Number(pid.replace('#', ''))
-    if (Number.isInteger(n) && n > 0) call('ruin:crew:invite', { pid: n })
+    if (Number.isInteger(n) && n > 0) call('ruin:squad:invite', { pid: n })
     setPid('')
   }
   const together = members.length > 1
@@ -1113,9 +1173,9 @@ function SquadPanel({ view }: { view: RuinView }) {
       <div className="rx-sq-head">
         <div className="rx-sq-title">
           <small>{t('Squad')}</small>
-          <strong>{together ? crewTitle(crew) : t('Sem squad')}</strong>
+          <strong>{together ? squadTitle(info) : t('Sem squad')}</strong>
         </div>
-        <span className="rx-sq-count">{crew ? `${Math.max(1, crew.members)}/${crew.max}` : ''}<UsersIcon /></span>
+        <span className="rx-sq-count">{info ? `${Math.max(1, info.members)}/${info.max}` : ''}<UsersIcon /></span>
       </div>
 
       <div className="rx-sq-list">
@@ -1137,10 +1197,10 @@ function SquadPanel({ view }: { view: RuinView }) {
                   <div className="rx-squad-bar armour"><i style={{ width: `${pct(v.armour)}%` }} /></div>
                 </div>
               )}
-              {crew?.leader && !p.me && (
+              {info?.leader && !p.me && (
                 <div className="rx-sq-actions">
-                  <button onClick={() => call('ruin:crew:owner', { target: p.id })}><SwapIcon /> {t('Passar a líder')}</button>
-                  <button className="danger" onClick={() => call('ruin:crew:kick', { target: p.id })}><UserIcon /> {t('Expulsar')}</button>
+                  <button onClick={() => call('ruin:squad:owner', { target: p.id })}><SwapIcon /> {t('Passar a líder')}</button>
+                  <button className="danger" onClick={() => call('ruin:squad:kick', { target: p.id })}><UserIcon /> {t('Expulsar')}</button>
                 </div>
               )}
             </div>
@@ -1149,13 +1209,13 @@ function SquadPanel({ view }: { view: RuinView }) {
         {!members.length && <div className="rx-sq-empty">{t('Estás sozinho. Convida alguém pelo ID.')}</div>}
       </div>
 
-      {!!crew?.invites.length && (
+      {!!info?.invites.length && (
         <div className="rx-sq-invites">
-          {crew.invites.slice(0, 3).map(i => (
+          {info.invites.slice(0, 3).map(i => (
             <div key={i.partyId} className="rx-sq-invite">
               <span>{t('Convite de {0}', i.from)}</span>
-              <button className="accent" onClick={() => call('ruin:crew:respond', { partyId: i.partyId, accept: true })}>{t('Aceitar')}</button>
-              <button onClick={() => call('ruin:crew:respond', { partyId: i.partyId, accept: false })}>{t('Recusar')}</button>
+              <button className="accent" onClick={() => call('ruin:squad:respond', { partyId: i.partyId, accept: true })}>{t('Aceitar')}</button>
+              <button onClick={() => call('ruin:squad:respond', { partyId: i.partyId, accept: false })}>{t('Recusar')}</button>
             </div>
           ))}
         </div>
@@ -1167,10 +1227,10 @@ function SquadPanel({ view }: { view: RuinView }) {
           onKeyDown={e => { if (e.key === 'Enter') invite() }} />
         <button className="accent" onClick={invite}><UserPlusIcon /> {t('Convidar')}</button>
       </div>
-      {!!crew?.candidates.length && (
+      {!!info?.candidates.length && (
         <div className="rx-sq-cands">
-          {crew.candidates.slice(0, 8).map(c => (
-            <button key={c.id} onClick={() => call('ruin:crew:invite', { target: c.id })} title={t('Convidar')}>
+          {info.candidates.slice(0, 8).map(c => (
+            <button key={c.id} onClick={() => call('ruin:squad:invite', { target: c.id })} title={t('Convidar')}>
               <UserPlusIcon /> {c.name}{c.pid !== undefined && <small>#{c.pid}</small>}
             </button>
           ))}
@@ -1178,7 +1238,7 @@ function SquadPanel({ view }: { view: RuinView }) {
       )}
 
       <div className="rx-sq-foot">
-        {together && <button className="danger" onClick={() => call('ruin:crew:leave')}>{t('Sair da squad')}</button>}
+        {together && <button className="danger" onClick={() => call('ruin:squad:leave')}>{t('Sair da squad')}</button>}
         <button onClick={view.close}>{t('Fechar')} <kbd>J</kbd></button>
       </div>
     </div>

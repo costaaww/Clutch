@@ -1,7 +1,8 @@
 -- Modo Ruína (servidor, autoritário): porte do extinction da LATINOS. Entrar/sair, safe zones, inventário de 40 kg,
 -- contentor protegido de 25 kg, stash, atalhos 1–7 (armas e veículos), K para guardar o veículo, malas no chão de quem
 -- morre fora de uma safe zone, lojas de armas e carros, teleporte, Farm Zone com zombies, mercado entre jogadores,
--- squads (usam os grupos do lobby), perfil e comandos da staff. Ver shared/ruin.lua (Config.Ruin).
+-- squads (usam os grupos do lobby), crews (gravadas, até 15, com cargos), perfil e comandos da staff. Ver shared/ruin.lua
+-- (Config.Ruin).
 -- Os avisos vão para o client como texto e aparecem com as notificações nativas do GTA (nunca na NUI).
 local R = Config.Ruin
 local T = Config.Text
@@ -12,6 +13,9 @@ local bags = {}     -- [id] = { id, items = { [nome] = n }, x, y, z, expires }
 local nextBag = 0
 local vehicles = {} -- [netId] = { item, owner } veículos tirados dos atalhos (guardam-se com K)
 local market = {}   -- [id] = { id, seller, sellerName, item, price, sold }
+local crews = {}    -- [id] = { id, name, members = { [identifier] = { pid, name, role } } } (gravadas na base de dados)
+local crewOf = {}   -- [identifier] = id da crew
+local crewInvites = {} -- [identifier convidado] = { [id da crew] = { from = nome de quem convidou, expires = os.time() } }
 local ready = false -- tabelas criadas e mercado carregado
 local npcPos = {}   -- [zona] = { [papel] = { x, y, z, h } } posições mudadas pela staff
 local NPC_FILE = 'data/ruin_npcs.json'
@@ -98,6 +102,35 @@ CreateThread(function()
         if it and it.maxPrice then -- as ofertas da v2 (outros itens) ficam de fora
             market[row.id] = { id = row.id, seller = row.seller, sellerName = row.seller_name or '?', item = row.item,
                 price = math.tointeger(tonumber(row.price)) or 1, sold = row.state == 'sold' }
+        end
+    end
+    -- Crews (aba Crew): o nome não se repete (a comparação ignora maiúsculas) e cada jogador só está numa.
+    -- role: 0 Membro, 1 Sub-Líder, 2 Líder.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS pvp_ruin_crews (
+        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `name` VARCHAR(32) NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_ruin_crews_name (`name`)
+    )]])
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS pvp_ruin_crew_members (
+        identifier VARCHAR(64) NOT NULL PRIMARY KEY,
+        crew_id INT NOT NULL,
+        pid INT NULL,
+        `name` VARCHAR(64) NULL,
+        role TINYINT NOT NULL DEFAULT 0,
+        joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_ruin_crew_members_crew (crew_id)
+    )]])
+    for _, row in ipairs(MySQL.query.await('SELECT id, `name` FROM pvp_ruin_crews') or {}) do
+        local id = math.tointeger(tonumber(row.id))
+        if id then crews[id] = { id = id, name = row.name, members = {} } end
+    end
+    for _, row in ipairs(MySQL.query.await('SELECT identifier, crew_id, pid, `name`, role FROM pvp_ruin_crew_members') or {}) do
+        local c = crews[math.tointeger(tonumber(row.crew_id)) or -1]
+        if c then
+            c.members[row.identifier] = { pid = math.tointeger(tonumber(row.pid)) or 0, name = row.name or '?',
+                role = math.tointeger(tonumber(row.role)) or 0 }
+            crewOf[row.identifier] = c.id
         end
     end
     ready = true
@@ -283,7 +316,8 @@ local function sameSquad(a, b)
     return pa ~= nil and pa == Party.Get(b) and #pa.members > 1
 end
 
-local function crewPayload(src)
+--- O painel da squad (J): a squad do lobby com quem está na Ruína, os convites e quem se pode convidar.
+local function squadPayload(src)
     local party = Party.Get(src)
     local members, inParty = {}, {}
     if party then
@@ -305,6 +339,131 @@ local function crewPayload(src)
         leader = party ~= nil and party.leader == src, players = members, candidates = candidates,
         invites = Party.PendingInvites(src),
     }
+end
+
+-- ------------------------------------------------------------------ crews (gravadas, até R.CrewMax membros)
+-- Não são as squads: na mesma crew há fogo amigo e os membros não aparecem no mapa uns dos outros (isso é das squads).
+-- O líder e os sub-líderes convidam e expulsam quem tem cargo abaixo do seu; só o líder muda cargos e passa a
+-- liderança. A personalização (níveis, baú, nomes dos cargos, país) fica para mais tarde.
+
+local MEMBER, SUBLEADER, LEADER = 0, 1, 2
+local CREW_RANK = { [MEMBER] = 'Membro', [SUBLEADER] = 'Sub-Líder', [LEADER] = 'Líder' }
+local STATUS_ORDER = { ruin = 0, lobby = 1, offline = 2 }
+local NAME_MARKS = { [32] = true, [33] = true, [38] = true, [39] = true, [45] = true, [46] = true, [63] = true, [95] = true } -- espaço ! & ' - . ? _
+
+--- Nome de uma crew sem espaços a mais, ou nil + o erro. Só letras (também com acentos), números, espaços e _ - . ' ! ? &
+--- (nada de códigos de cor do GTA ~ nem do FiveM ^, nem < >).
+function Ruin.CleanCrewName(text)
+    if type(text) ~= 'string' then return nil, 'Nome inválido.' end
+    local name = text:gsub('%s+', ' '):match('^ ?(.-) ?$')
+    local len = utf8.len(name)
+    if not len then return nil, 'Nome inválido.' end
+    for _, c in utf8.codes(name) do
+        local ok = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or NAME_MARKS[c]
+            or (c >= 0xC0 and c <= 0x24F and c ~= 0xD7 and c ~= 0xF7)
+        if not ok then return nil, "O nome da crew só pode ter letras, números, espaços e _ - . ' ! ? &" end
+    end
+    if len < R.CrewName.Min or len > R.CrewName.Max then
+        return nil, ('O nome da crew tem de ter entre %d e %d caracteres.'):format(R.CrewName.Min, R.CrewName.Max)
+    end
+    return name
+end
+assert(Ruin.CleanCrewName('  Os   Lobos  ') == 'Os Lobos' and Ruin.CleanCrewName('Águias do Sul') == 'Águias do Sul')
+assert(Ruin.CleanCrewName('ab') == nil and Ruin.CleanCrewName('~r~Lobos') == nil and Ruin.CleanCrewName('<b>x</b>') == nil)
+assert(Ruin.CleanCrewName(('x'):rep(R.CrewName.Max + 1)) == nil and Ruin.CleanCrewName('\255\254abc') == nil)
+
+local function crewMember(identifier)
+    local c = crews[crewOf[identifier] or -1]
+    return c, c and c.members[identifier]
+end
+
+local function crewSize(c)
+    local n = 0
+    for _ in pairs(c.members) do n = n + 1 end
+    return n
+end
+
+--- identifier e dados do membro de c com este ID permanente.
+local function crewByPid(c, pid)
+    if not pid then return nil end
+    for identifier, m in pairs(c.members) do
+        if m.pid == pid then return identifier, m end
+    end
+end
+
+--- Membros de c que estão na Ruína: { [src] = identifier }.
+local function crewOnline(c)
+    local out = {}
+    for src, st in pairs(players) do
+        if c.members[st.identifier] then out[src] = st.identifier end
+    end
+    return out
+end
+
+--- Aviso do GTA aos membros de c que estão na Ruína (menos ao identifier except).
+local function crewNotify(c, text, except)
+    for src, identifier in pairs(crewOnline(c)) do
+        if identifier ~= except then notify(src, text) end
+    end
+end
+
+--- Quem da crew está na Ruína e tem a aba Crew aberta volta a pedi-la.
+local function crewChanged(c)
+    for src in pairs(crewOnline(c)) do TriggerClientEvent('pvp:ruin:crew:changed', src) end
+end
+
+--- Convites por responder (os expirados e os de crews desfeitas saem).
+local function crewInvitesOf(identifier)
+    local out, t, list = {}, os.time(), crewInvites[identifier]
+    for id, inv in pairs(list or {}) do
+        if inv.expires < t or not crews[id] then
+            list[id] = nil
+        else
+            out[#out + 1] = { crewId = id, name = crews[id].name, from = inv.from }
+        end
+    end
+    table.sort(out, function(a, b) return a.crewId < b.crewId end)
+    return out
+end
+
+--- A aba Crew: a minha crew (nome, o meu cargo, os membros com o estado), quem posso convidar e os convites que recebi.
+--- Os membros vão pelo ID permanente (pid), nunca pelo identifier. role = -1: não estou numa crew.
+local function crewPayload(st)
+    local c, me = crewMember(st.identifier)
+    local out = { max = R.CrewMax, role = me and me.role or -1, members = 0, players = {}, candidates = {},
+        invites = crewInvitesOf(st.identifier) }
+    if not c then return out end
+    local online = {}
+    for s, p in pairs(PVP.Players) do online[p.identifier] = s end
+    for identifier, m in pairs(c.members) do
+        local s = online[identifier]
+        out.players[#out.players + 1] = { pid = m.pid, name = m.name, role = m.role, rank = CREW_RANK[m.role] or CREW_RANK[MEMBER],
+            status = (s and players[s]) and 'ruin' or s and 'lobby' or 'offline', me = identifier == st.identifier }
+    end
+    table.sort(out.players, function(a, b)
+        if a.role ~= b.role then return a.role > b.role end
+        if a.status ~= b.status then return STATUS_ORDER[a.status] < STATUS_ORDER[b.status] end
+        return a.name:lower() < b.name:lower()
+    end)
+    out.name, out.members = c.name, #out.players
+    if me.role >= SUBLEADER then
+        for _, o in pairs(players) do
+            if not crewOf[o.identifier] then out.candidates[#out.candidates + 1] = { pid = o.pid, name = o.name } end
+        end
+        table.sort(out.candidates, function(a, b) return a.name:lower() < b.name:lower() end)
+    end
+    return out
+end
+
+--- Ao entrar na Ruína o nome e o ID guardados na crew passam a ser os atuais; ao entrar e ao sair a crew vê o estado novo.
+local function crewSeen(st)
+    local c, m = crewMember(st.identifier)
+    if not c then return end
+    if m.name ~= st.name or m.pid ~= st.pid then
+        m.name, m.pid = st.name, st.pid
+        MySQL.update('UPDATE pvp_ruin_crew_members SET pid = ?, `name` = ? WHERE identifier = ?', { st.pid, st.name, st.identifier })
+    end
+    crewChanged(c)
 end
 
 -- ------------------------------------------------------------------ NPCs (posições mudadas pela staff)
@@ -348,6 +507,7 @@ lib.callback.register('pvp:ruin:enter', function(src)
     SetPlayerRoutingBucket(src, R.Bucket)
     Player(src).state:set('ruin', { name = p.name, pid = p.pid }, true) -- nome nos marcadores e na câmara da morte
     Party.Push(Party.Get(src))
+    crewSeen(st)
     print(('[pvp] ruína: %s entrou'):format(p.name))
 
     CreateThread(function()
@@ -386,6 +546,8 @@ local function leave(src, st, dropped)
         Party.Push(Party.Get(src))
     end
     pushSquads()
+    local c = crewMember(st.identifier)
+    if c then crewChanged(c) end
 end
 
 local function inCombat(st, t)
@@ -895,17 +1057,17 @@ lib.callback.register('pvp:ruin:market:delete', function(src, data)
     return { ok = true, message = 'Oferta apagada', kind = 'error' }
 end)
 
--- ------------------------------------------------------------------ crew / squad e perfil
+-- ------------------------------------------------------------------ squad (painel J) e perfil
 
-lib.callback.register('pvp:ruin:crew', function(src)
-    local st, err = guard(src, 'crew', 150)
+lib.callback.register('pvp:ruin:squad:info', function(src)
+    local st, err = guard(src, 'squad', 150)
     if not st then return err end
-    return { ok = true, crew = crewPayload(src) }
+    return { ok = true, squad = squadPayload(src) }
 end)
 
---- Convidar para a squad (pela aba Crew, com o source, ou pelo menu J, com o ID permanente).
-lib.callback.register('pvp:ruin:crew:invite', function(src, data)
-    local st, err = guard(src, 'crew:invite', 500)
+--- Convidar para a squad (no painel J, com o source da lista ou com o ID permanente).
+lib.callback.register('pvp:ruin:squad:invite', function(src, data)
+    local st, err = guard(src, 'squad:invite', 500)
     if not st then return err end
     data = type(data) == 'table' and data or {}
     local pid = math.tointeger(tonumber(data.pid))
@@ -921,8 +1083,8 @@ lib.callback.register('pvp:ruin:crew:invite', function(src, data)
     return res
 end)
 
-lib.callback.register('pvp:ruin:crew:respond', function(src, data)
-    local st, err = guard(src, 'crew:respond', 500)
+lib.callback.register('pvp:ruin:squad:respond', function(src, data)
+    local st, err = guard(src, 'squad:respond', 500)
     if not st then return err end
     data = type(data) == 'table' and data or {}
     local party = Party.GetById(math.tointeger(tonumber(data.partyId)) or -1)
@@ -935,8 +1097,8 @@ lib.callback.register('pvp:ruin:crew:respond', function(src, data)
 end)
 
 for action, partyAction in pairs({ leave = 'leave', kick = 'kick', owner = 'promote' }) do
-    lib.callback.register('pvp:ruin:crew:' .. action, function(src, data)
-        local st, err = guard(src, 'crew:' .. action, 500)
+    lib.callback.register('pvp:ruin:squad:' .. action, function(src, data)
+        local st, err = guard(src, 'squad:' .. action, 500)
         if not st then return err end
         data = type(data) == 'table' and data or {}
         local res = Party.Do(partyAction, src, { target = math.tointeger(tonumber(data.target)) })
@@ -944,6 +1106,168 @@ for action, partyAction in pairs({ leave = 'leave', kick = 'kick', owner = 'prom
         return res
     end)
 end
+
+-- ------------------------------------------------------------------ crew (aba Crew do inventário)
+
+lib.callback.register('pvp:ruin:crew', function(src)
+    local st, err = guard(src, 'crew', 150)
+    if not st then return err end
+    return { ok = true, crew = crewPayload(st) }
+end)
+
+local creating = {} -- nomes (em minúsculas) de crews que estão a ser gravadas
+
+lib.callback.register('pvp:ruin:crew:create', function(src, data)
+    local st, err = guard(src, 'crew:create', 2000)
+    if not st then return err end
+    if crewOf[st.identifier] then return fail('Já estás numa crew.') end
+    local name, why = Ruin.CleanCrewName(type(data) == 'table' and data.name)
+    if not name then return fail(why) end
+    local key = name:lower()
+    for _, c in pairs(crews) do
+        if c.name:lower() == key then return fail('Já existe uma crew com esse nome.') end
+    end
+    if creating[key] then return fail('Já existe uma crew com esse nome.') end
+    creating[key] = true
+    local ok, id = pcall(MySQL.insert.await, 'INSERT INTO pvp_ruin_crews (`name`) VALUES (?)', { name })
+    creating[key] = nil
+    id = ok and math.tointeger(tonumber(id))
+    if not id then return fail('Já existe uma crew com esse nome.') end -- a base de dados também não deixa repetir (acentos)
+    if crewOf[st.identifier] or players[src] ~= st then -- entrou noutra crew ou saiu enquanto se gravava
+        MySQL.update('DELETE FROM pvp_ruin_crews WHERE id = ?', { id })
+        return fail(T.ServerError)
+    end
+    local c = { id = id, name = name, members = { [st.identifier] = { pid = st.pid, name = st.name, role = LEADER } } }
+    crews[id], crewOf[st.identifier], crewInvites[st.identifier] = c, id, nil
+    MySQL.insert([[INSERT INTO pvp_ruin_crew_members (identifier, crew_id, pid, `name`, role) VALUES (?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE crew_id = VALUES(crew_id), pid = VALUES(pid), `name` = VALUES(`name`), role = VALUES(role)]],
+        { st.identifier, id, st.pid, st.name, LEADER })
+    print(('[pvp] ruína: %s criou a crew %s'):format(st.name, name))
+    return { ok = true, message = ('Criaste a crew %s.'):format(name) }
+end)
+
+--- Convidar para a crew (líder e sub-líderes): só quem está na Ruína e ainda não tem crew. O convite vale uns minutos.
+lib.callback.register('pvp:ruin:crew:invite', function(src, data)
+    local st, err = guard(src, 'crew:invite', 500)
+    if not st then return err end
+    local c, me = crewMember(st.identifier)
+    if not c then return fail('Não estás numa crew.') end
+    if me.role < SUBLEADER then return fail('Só o líder e os sub-líderes podem convidar.') end
+    if crewSize(c) >= R.CrewMax then return fail(('A crew está cheia (%d membros).'):format(R.CrewMax)) end
+    local pid = math.tointeger(tonumber(type(data) == 'table' and data.pid))
+    local target = pid and PVP.SourceFromPid(pid)
+    local ts = target and players[target]
+    if not ts then return fail('Esse jogador não está na Ruína.') end
+    if target == src then return fail('Não te podes convidar a ti próprio.') end
+    if crewOf[ts.identifier] then return fail('Esse jogador já está numa crew.') end
+    crewInvites[ts.identifier] = crewInvites[ts.identifier] or {}
+    crewInvites[ts.identifier][c.id] = { from = st.name, expires = os.time() + R.CrewInviteMinutes * 60 }
+    notify(target, ('%s convidou-te para a crew %s. Aceita na aba Crew do inventário (TAB).'):format(st.name, c.name))
+    TriggerClientEvent('pvp:ruin:crew:changed', target)
+    return { ok = true, message = ('Convite enviado a %s.'):format(ts.name) }
+end)
+
+lib.callback.register('pvp:ruin:crew:respond', function(src, data)
+    local st, err = guard(src, 'crew:respond', 500)
+    if not st then return err end
+    data = type(data) == 'table' and data or {}
+    local id = math.tointeger(tonumber(data.crewId)) or -1
+    local list = crewInvites[st.identifier]
+    local inv, c = list and list[id], crews[id]
+    if list then list[id] = nil end
+    if not inv or not c or inv.expires < os.time() then return fail('O convite expirou ou já não é válido.') end
+    if data.accept ~= true then return { ok = true, message = 'Convite recusado', kind = 'info' } end
+    if crewOf[st.identifier] then return fail('Já estás numa crew.') end
+    if crewSize(c) >= R.CrewMax then return fail(('A crew está cheia (%d membros).'):format(R.CrewMax)) end
+    c.members[st.identifier] = { pid = st.pid, name = st.name, role = MEMBER }
+    crewOf[st.identifier], crewInvites[st.identifier] = c.id, nil
+    MySQL.insert([[INSERT INTO pvp_ruin_crew_members (identifier, crew_id, pid, `name`, role) VALUES (?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE crew_id = VALUES(crew_id), pid = VALUES(pid), `name` = VALUES(`name`), role = VALUES(role)]],
+        { st.identifier, c.id, st.pid, st.name, MEMBER })
+    crewNotify(c, ('%s entrou na crew.'):format(st.name), st.identifier)
+    crewChanged(c)
+    return { ok = true, message = ('Entraste na crew %s.'):format(c.name) }
+end)
+
+--- Sair da crew. O líder só sai sozinho (a crew desfaz-se); com mais membros passa primeiro a liderança.
+lib.callback.register('pvp:ruin:crew:leave', function(src)
+    local st, err = guard(src, 'crew:leave', 500)
+    if not st then return err end
+    local c, me = crewMember(st.identifier)
+    if not c then return fail('Não estás numa crew.') end
+    local size = crewSize(c)
+    if me.role == LEADER and size > 1 then return fail('Passa a liderança a outro membro antes de saíres da crew.') end
+    c.members[st.identifier], crewOf[st.identifier] = nil, nil
+    MySQL.update('DELETE FROM pvp_ruin_crew_members WHERE identifier = ?', { st.identifier })
+    if size == 1 then
+        crews[c.id] = nil
+        MySQL.update('DELETE FROM pvp_ruin_crews WHERE id = ?', { c.id })
+        print(('[pvp] ruína: a crew %s foi desfeita'):format(c.name))
+        return { ok = true, message = ('A crew %s foi desfeita.'):format(c.name), kind = 'info' }
+    end
+    crewNotify(c, ('%s saiu da crew.'):format(st.name))
+    crewChanged(c)
+    return { ok = true, message = ('Saíste da crew %s.'):format(c.name), kind = 'info' }
+end)
+
+--- Expulsar (líder e sub-líderes): só quem tem um cargo abaixo do meu.
+lib.callback.register('pvp:ruin:crew:kick', function(src, data)
+    local st, err = guard(src, 'crew:kick', 500)
+    if not st then return err end
+    local c, me = crewMember(st.identifier)
+    if not c then return fail('Não estás numa crew.') end
+    local identifier, m = crewByPid(c, math.tointeger(tonumber(type(data) == 'table' and data.pid)))
+    if not m or identifier == st.identifier then return fail('Esse jogador não está na tua crew.') end
+    if me.role < SUBLEADER or m.role >= me.role then return fail('Não podes expulsar esse membro.') end
+    c.members[identifier], crewOf[identifier] = nil, nil
+    MySQL.update('DELETE FROM pvp_ruin_crew_members WHERE identifier = ?', { identifier })
+    for s, o in pairs(players) do
+        if o.identifier == identifier then
+            notify(s, ('Foste expulso da crew %s.'):format(c.name), 'error')
+            TriggerClientEvent('pvp:ruin:crew:changed', s)
+        end
+    end
+    crewNotify(c, ('%s foi expulso da crew.'):format(m.name), st.identifier)
+    crewChanged(c)
+    return { ok = true, message = ('%s foi expulso da crew.'):format(m.name), kind = 'info' }
+end)
+
+--- Mudar o cargo de um membro (só o líder): Membro ou Sub-Líder.
+lib.callback.register('pvp:ruin:crew:rank', function(src, data)
+    local st, err = guard(src, 'crew:rank', 500)
+    if not st then return err end
+    data = type(data) == 'table' and data or {}
+    local c, me = crewMember(st.identifier)
+    if not c then return fail('Não estás numa crew.') end
+    if me.role ~= LEADER then return fail('Só o líder pode mudar os cargos.') end
+    local role = math.tointeger(tonumber(data.role))
+    if role ~= MEMBER and role ~= SUBLEADER then return fail('Cargo inválido.') end
+    local identifier, m = crewByPid(c, math.tointeger(tonumber(data.pid)))
+    if not m or identifier == st.identifier then return fail('Esse jogador não está na tua crew.') end
+    if m.role == role then return OK end
+    m.role = role
+    MySQL.update('UPDATE pvp_ruin_crew_members SET role = ? WHERE identifier = ?', { role, identifier })
+    crewNotify(c, (role == SUBLEADER and '%s passou a Sub-Líder da crew.' or '%s passou a Membro da crew.'):format(m.name))
+    crewChanged(c)
+    return OK
+end)
+
+--- Passar a liderança (só o líder): o líder antigo fica Sub-Líder.
+lib.callback.register('pvp:ruin:crew:owner', function(src, data)
+    local st, err = guard(src, 'crew:owner', 500)
+    if not st then return err end
+    local c, me = crewMember(st.identifier)
+    if not c then return fail('Não estás numa crew.') end
+    if me.role ~= LEADER then return fail('Só o líder pode passar a liderança.') end
+    local identifier, m = crewByPid(c, math.tointeger(tonumber(type(data) == 'table' and data.pid)))
+    if not m or identifier == st.identifier then return fail('Esse jogador não está na tua crew.') end
+    m.role, me.role = LEADER, SUBLEADER
+    MySQL.update('UPDATE pvp_ruin_crew_members SET role = ? WHERE identifier = ?', { LEADER, identifier })
+    MySQL.update('UPDATE pvp_ruin_crew_members SET role = ? WHERE identifier = ?', { SUBLEADER, st.identifier })
+    crewNotify(c, ('%s é o novo líder da crew.'):format(m.name))
+    crewChanged(c)
+    return OK
+end)
 
 -- Ping da squad (Z): vai para os outros membros da squad que estão na Ruína.
 RegisterNetEvent('pvp:ruin:marker', function(x, y, z, netId)
