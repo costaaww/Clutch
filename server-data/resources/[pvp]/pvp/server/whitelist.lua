@@ -50,8 +50,14 @@ function Whitelist.Check(src, identifier)
     if identifier then Whitelist.Owners[identifier] = owner or nil end
     if owner then return nil end
     for _, r in ipairs(Whitelist.EarlyRoles) do if hasRole(roles, r) then return nil end end
-    -- Servidor de testes: com a convar pvp_whitelist_staffonly 1 só entram Owner e Staff (por defeito 0).
+    -- Com a convar pvp_whitelist_staffonly 1 só entram Owner e Staff (por defeito 0). No servidor de testes está
+    -- sempre a 1. No principal liga-se na consola para fechar por um tempo (set pvp_whitelist_staffonly 1), e com
+    -- pvp_whitelist_reopen (por exemplo "17:00") a mensagem diz a hora a que volta a abrir.
     if GetConvarInt('pvp_whitelist_staffonly', 0) == 1 then
+        local reopen = GetConvar('pvp_whitelist_reopen', '')
+        if reopen ~= '' then
+            return ('De momento só a staff pode entrar no Clutch PvP. Voltamos a abrir às %s.'):format(reopen)
+        end
         return 'Este é o servidor de testes do Clutch PvP: só a staff pode entrar. Joga no servidor principal.'
     end
     if os.time() < Whitelist.OpenAt then

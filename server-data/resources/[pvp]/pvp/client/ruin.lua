@@ -19,6 +19,9 @@ local inSafe, leaving, leaveToken = false, false, 0
 local inFarm = false
 local dead = false
 local falseDeadAt = nil -- desde quando está marcado como morto com o ped vivo (ver slowLoop)
+local diedAt, diedSent = 0, 0 -- quando morri e quando avisei o servidor (o aviso repete-se até renascer)
+local lastOther        -- último stash/mala mandado à NUI (vai na resposta de cada jogada do inventário)
+local lastMoveAt = 0
 local lastShot = -100000
 local healing, busy, looting = false, false, false
 local deathCam
@@ -227,7 +230,7 @@ end
 local function closeScreen()
     if not screen then return end
     local wasStash = screen == 'stash'
-    screen, stashAt, bagOpen, keepInput = nil, nil, nil, false
+    screen, stashAt, bagOpen, keepInput, lastOther = nil, nil, nil, false, nil
     SetNuiFocus(false, false)
     SetNuiFocusKeepInput(false)
     PVP.SendUI('ruin:close')
@@ -287,7 +290,7 @@ local function openStash(coords)
     local res = call('pvp:ruin:stash:open')
     if not res or not Ruin.active or dead or screen then return end
     setInv(res.inv)
-    stashAt = coords
+    stashAt, lastOther = coords, res.other
     PVP.SendUI('ruin:stash', res.other)
     openScreen('stash', true)
 end
@@ -297,7 +300,7 @@ local function openBag(bag)
     local res = call('pvp:ruin:bag:open', { id = bag.id })
     if not res or not Ruin.active or dead or screen then return end
     setInv(res.inv)
-    bagOpen = bag.id
+    bagOpen, lastOther = bag.id, res.other
     PVP.SendUI('ruin:stash', res.other)
     openScreen('stash', true)
 end
@@ -392,12 +395,19 @@ RegisterNUICallback('ruin:page', function(data, cb)
     if screen == 'main' then loadPage(page) end
 end)
 
--- Arrastar itens (inventário, contentor protegido, atalhos, stash e malas). O servidor manda o inventário novo.
+-- Arrastar itens (inventário, contentor protegido, atalhos, stash e malas). A NUI já mostra a jogada e manda uma de
+-- cada vez; a resposta leva o inventário (e o stash ou a mala) que o servidor mandou, que fica no lugar do da NUI.
 RegisterNUICallback('ruin:move', function(data, cb)
-    cb({})
-    if type(data) ~= 'table' or not Ruin.active then return end
-    if data.action == 'putProtected' and inCombat() then return feed('Estas em combat mode.', 'error') end
-    call('pvp:ruin:move', data)
+    if type(data) ~= 'table' or not Ruin.active then return cb({ ok = false }) end
+    if data.action == 'putProtected' and inCombat() then
+        feed('Estas em combat mode.', 'error')
+        return cb({ ok = false, inv = inv, other = lastOther })
+    end
+    local wait = lastMoveAt + 35 - GetGameTimer() -- o servidor recusa jogadas com menos de 25 ms entre elas
+    if wait > 0 then Wait(wait) end
+    lastMoveAt = GetGameTimer()
+    local res = call('pvp:ruin:move', data)
+    cb({ ok = res ~= nil, inv = inv, other = lastOther })
 end)
 
 -- Lojas dos NPCs ARMAS e CARROS.
@@ -1214,6 +1224,8 @@ end
 local function onDeath(attacker, weaponHash)
     if dead then return end
     dead, healing = true, false
+    diedAt, diedSent = GetGameTimer(), GetGameTimer()
+    TriggerServerEvent('pvp:ruin:died') -- o servidor confirma pela vida do ped e manda renascer
     PVP.SendUI('ruin:progress', false)
     closeScreen()
     if attacker and attacker ~= PlayerPedId() and DoesEntityExist(attacker) and IsEntityAPed(attacker) and IsPedAPlayer(attacker) then
@@ -1306,7 +1318,10 @@ RegisterNetEvent('pvp:ruin:inv', function(payload)
     if Ruin.active then setInv(payload) end
 end)
 RegisterNetEvent('pvp:ruin:other', function(payload)
-    if Ruin.active and screen == 'stash' and type(payload) == 'table' then PVP.SendUI('ruin:other', payload) end
+    if Ruin.active and screen == 'stash' and type(payload) == 'table' then
+        lastOther = payload
+        PVP.SendUI('ruin:other', payload)
+    end
 end)
 RegisterNetEvent('pvp:ruin:notify', function(text, kind)
     if Ruin.active then feed(text, kind) end
@@ -1381,6 +1396,11 @@ local function slowLoop()
         else
             falseDeadAt = nil
         end
+        -- Ainda morto muito depois do tempo de renascer: avisa outra vez (o servidor ignora se já tratou da morte).
+        if dead and isDead(ped) and GetGameTimer() - diedAt > (R.RespawnSeconds + 4) * 1000 and GetGameTimer() - diedSent > 5000 then
+            diedSent = GetGameTimer()
+            TriggerServerEvent('pvp:ruin:died')
+        end
         local hidden = Ruin.StaffHidden and Ruin.StaffHidden() -- a staff em noclip ou spectate não passa pelas zonas
         if not dead and not hidden then
             zoneTick(ped, pos)
@@ -1421,7 +1441,9 @@ local function start(res)
     SetRelationshipBetweenGroups(5, ZOMBIE_GROUP, PLAYER_GROUP)
     SetRelationshipBetweenGroups(5, PLAYER_GROUP, ZOMBIE_GROUP)
     SetRelationshipBetweenGroups(0, ZOMBIE_GROUP, ZOMBIE_GROUP)
-    Ruin.staff = res.staff == true -- menu da staff (F9, client/ruin_staff.lua); o servidor confirma cada ação
+    -- Menu da staff (F9, client/ruin_staff.lua); o servidor confirma cada ação. Aceita 1: é o que o IsPlayerAceAllowed
+    -- devolve (natives BOOL dão 1 ou false), caso um servidor antigo o mande assim.
+    Ruin.staff = res.staff == true or res.staff == 1
     PVP.SendUI('ruin:start', { links = type(res.links) == 'table' and res.links or {}, staff = Ruin.staff })
     setInv(res.inv)
     local ped = moveTo(res.spawn, isDead(PlayerPedId()))

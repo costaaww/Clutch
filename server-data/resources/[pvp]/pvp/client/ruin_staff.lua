@@ -199,7 +199,7 @@ end
 local function sendList()
     local res = lib.callback.await('pvp:ruin:staff:list', false)
     if type(res) ~= 'table' or not res.ok then
-        if type(res) == 'table' and res.error then feed(res.error, 'error') end
+        feed(type(res) == 'table' and res.error or Config.Text.ServerError, 'error')
         return false
     end
     res.noclip = noclip

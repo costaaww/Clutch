@@ -149,7 +149,9 @@ local function list(inv)
     local out = {}
     for name, n in pairs(inv) do
         local it = ITEMS[name]
-        if it and n > 0 then out[#out + 1] = { name = name, label = it.label, count = n, type = it.type, weight = it.weight } end
+        if it and n > 0 then
+            out[#out + 1] = { name = name, label = it.label, count = n, type = it.type, weight = it.weight, order = it.order }
+        end
     end
     table.sort(out, function(a, b) return ITEMS[a.name].order < ITEMS[b.name].order end)
     return out
@@ -446,8 +448,9 @@ local function pushBag(bag)
     end
 end
 
+-- A NUI manda as jogadas uma a uma (espera pela resposta de cada), por isso o limite é baixo: só trava abusos.
 lib.callback.register('pvp:ruin:move', function(src, data)
-    local st, err = guard(src, 'move', 120)
+    local st, err = guard(src, 'move', 25)
     if not st then return err end
     if st.dead or type(data) ~= 'table' then return fail('Algo de errado aconteceu') end
     local action, name, n = data.action, itemOf(data), count(data)
@@ -1020,8 +1023,18 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     vt.lastAttacker, vt.lastAttackerAt = sender, t
 end)
 
+--- Renasce na safe zone de renascer mais perto de onde morreu (MAIN ou PALETO); na Farm Zone, no início dela.
+local function respawn(src, st)
+    local pos = st.deathPos or GetEntityCoords(GetPlayerPed(src))
+    local z = (not st.farm) and Ruin.RespawnFor(pos.x, pos.y) or nil
+    local spawn = z and { x = z.x, y = z.y, z = z.z, h = z.h } or R.Farm
+    if z then st.safe = z.id end
+    st.respawnAt = now()
+    TriggerClientEvent('pvp:ruin:respawn', src, spawn)
+end
+
 local function died(src, st, ped)
-    st.dead = true
+    st.dead, st.diedReport = true, nil
     st.deathId = (st.deathId or 0) + 1
     local deathId = st.deathId
     local pos = GetEntityCoords(ped)
@@ -1045,15 +1058,18 @@ local function died(src, st, ped)
         TriggerClientEvent('pvp:ruin:killReward', killer)
     end
     changed(src, st)
+    st.deathPos, st.respawnAt = pos, nil
     SetTimeout(R.RespawnSeconds * 1000, function()
         if players[src] ~= st or st.deathId ~= deathId or not st.dead then return end -- saiu ou a staff já o reviveu
-        local z = st.farm and nil or Ruin.RespawnFor(pos.x, pos.y)
-        local spawn = z and { x = z.x, y = z.y, z = z.z, h = z.h } or R.Farm
-        if z then st.safe = z.id end
-        st.respawnAt = now()
-        TriggerClientEvent('pvp:ruin:respawn', src, spawn)
+        respawn(src, st)
     end)
 end
+
+-- O client avisa quando morre: com o aviso, vida 0 também conta como morte (ver o ciclo de baixo).
+RegisterNetEvent('pvp:ruin:died', function()
+    local st = players[source]
+    if st and not st.dead then st.diedReport = now() end
+end)
 
 -- Zonas e mortes lidas no servidor (2x por segundo).
 CreateThread(function()
@@ -1064,10 +1080,16 @@ CreateThread(function()
             local ped = GetPlayerPed(src)
             if ped ~= 0 and DoesEntityExist(ped) then
                 local hp = GetEntityHealth(ped)
-                if not st.dead and hp > 0 and hp <= 100 then -- 100 = sem vida (0 = ped ainda a carregar)
+                -- Morto = vida 100 ou menos. Quem morre pode ficar com 0, mas um ped acabado de criar também lê 0 até
+                -- chegar a vida dele: 0 só conta depois de se ver este ped vivo (ou com o aviso do client).
+                if ped ~= st.ped then st.ped, st.seenAlive = ped, false end
+                if hp > 100 then st.seenAlive = true end
+                if not st.dead and hp <= 100 and (hp > 0 or st.seenAlive or (st.diedReport or -1e9) > t - 5000) then
                     died(src, st, ped)
                 elseif st.dead and st.respawnAt and t - st.respawnAt > 1000 and hp > 100 then
                     st.dead, st.respawnAt = false, nil
+                elseif st.dead and st.respawnAt and t - st.respawnAt > 8000 then
+                    respawn(src, st) -- o client não renasceu (perdeu o aviso?): manda outra vez
                 elseif not st.dead and not st.staffHidden then -- a staff em noclip ou spectate não muda de zona
                     local pos = GetEntityCoords(ped)
                     st.lastPos = pos

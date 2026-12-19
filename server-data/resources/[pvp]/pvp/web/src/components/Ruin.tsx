@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import { fetchNui, isBrowser, useNuiEvent } from '../hooks/useNui'
 import { t } from '../i18n'
 
-export type RuinItem = { name: string; label: string; count: number; type: 'weapon' | 'vehicle'; weight: number }
+export type RuinItem = { name: string; label: string; count: number; type: 'weapon' | 'vehicle'; weight: number; order?: number }
 export type RuinInv = {
   inventory: RuinItem[]
   protected: RuinItem[]
@@ -93,6 +93,82 @@ function validMap(m: RuinMap | null | undefined): RuinMap | null {
   return m
 }
 
+// ------------------------------------------------------------------ mover itens sem esperar pelo servidor
+
+export type MoveAction = 'putProtected' | 'takeProtected' | 'putFast' | 'takeFast' | 'putStash' | 'takeStash' | 'takeBag'
+type Move = { key: number; action: MoveAction; item: RuinItem; count: number; slot?: number; fromSlot?: number; otherId?: number }
+type MoveResult = { ok?: boolean; inv?: RuinInv; other?: Other | null }
+type Shown = { inv: RuinInv | null; other: Other | null }
+
+const EPS = 1e-6
+const sameOther = (a: Other | null | undefined, b: Other | null | undefined) => !!a && !!b && a.id === b.id && a.kind === b.kind
+
+/** n unidades de item numa lista, na ordem do servidor (order de Ruin.Items). */
+function addTo(list: RuinItem[], item: RuinItem, n: number): RuinItem[] {
+  const i = list.findIndex(it => it.name === item.name)
+  if (i >= 0) return list.map((it, j) => (j === i ? { ...it, count: it.count + n } : it))
+  const added: RuinItem = { name: item.name, label: item.label, type: item.type, weight: item.weight, order: item.order, count: n }
+  const at = item.order === undefined ? -1 : list.findIndex(it => (it.order ?? Infinity) > (item.order as number))
+  return at < 0 ? [...list, added] : [...list.slice(0, at), added, ...list.slice(at)]
+}
+
+/** Tira n unidades; null se não houver tantas. */
+function takeFrom(list: RuinItem[], name: string, n: number): RuinItem[] | null {
+  const i = list.findIndex(it => it.name === name)
+  if (i < 0 || list[i].count < n) return null
+  return list[i].count === n ? list.filter((_, j) => j !== i) : list.map((it, j) => (j === i ? { ...it, count: it.count - n } : it))
+}
+
+/** Atalho cujo item saiu do inventário fica vazio (como o cleanSlots do servidor). */
+function cleanFast(inv: RuinInv): RuinInv {
+  const fast = inv.fast.map(name => (name && inv.inventory.some(it => it.name === name) ? name : ''))
+  return { ...inv, fast }
+}
+
+/** O ecrã mostra já o resultado da jogada, com as mesmas regras do pvp:ruin:move; o servidor confirma a seguir e o
+ *  inventário dele substitui este. Se a jogada não der aqui (sem espaço, item que já não está), fica tudo igual. */
+function applyMove(shown: Shown, m: Move): Shown {
+  const { inv, other } = shown
+  if (!inv) return shown
+  const name = m.item.name
+  const n = m.count
+  const w = m.item.weight * n
+  const fast = [...inv.fast]
+  if (m.fromSlot && (m.action === 'putFast' || m.action === 'takeFast' || m.action === 'putProtected')) fast[m.fromSlot - 1] = ''
+  switch (m.action) {
+    case 'putFast':
+      if (!m.slot || !inv.inventory.some(it => it.name === name)) return shown
+      fast[m.slot - 1] = name
+      return { inv: { ...inv, fast }, other }
+    case 'takeFast':
+      return { inv: { ...inv, fast }, other }
+    case 'putProtected': {
+      const inventory = takeFrom(inv.inventory, name, n)
+      if (!inventory || inv.protWeight + w > inv.protMax + EPS) return shown
+      return { inv: cleanFast({ ...inv, inventory, protected: addTo(inv.protected, m.item, n), fast, weight: inv.weight - w, protWeight: inv.protWeight + w }), other }
+    }
+    case 'takeProtected': {
+      const prot = takeFrom(inv.protected, name, n)
+      if (!prot || inv.weight + w > inv.maxWeight + EPS) return shown
+      return { inv: { ...inv, protected: prot, inventory: addTo(inv.inventory, m.item, n), weight: inv.weight + w, protWeight: inv.protWeight - w }, other }
+    }
+    case 'putStash': {
+      if (!other || other.kind !== 'stash') return shown
+      const inventory = takeFrom(inv.inventory, name, n)
+      if (!inventory) return shown
+      return { inv: cleanFast({ ...inv, inventory, weight: inv.weight - w }), other: { ...other, items: addTo(other.items, m.item, n) } }
+    }
+    case 'takeStash':
+    case 'takeBag': {
+      if (!other || other.kind !== (m.action === 'takeBag' ? 'bag' : 'stash')) return shown
+      const items = takeFrom(other.items, name, n)
+      if (!items || inv.weight + w > inv.maxWeight + EPS) return shown
+      return { inv: { ...inv, inventory: addTo(inv.inventory, m.item, n), weight: inv.weight + w }, other: { ...other, items } }
+    }
+  }
+  return shown
+}
+
 export function useRuin() {
   const [state, setState] = useState<{ links: Links; staff: boolean } | null>(null) // não nulo enquanto está no modo
   const [screen, setScreen] = useState<RuinScreen | null>(null)
@@ -116,9 +192,18 @@ export function useRuin() {
   const [spectating, setSpectating] = useState<string | null>(null) // a staff está a ver este jogador
   const progressKey = useRef(0)
   const chatKey = useRef(0)
+  // Jogadas no inventário: vão uma a uma para o servidor (pela ordem) e o ecrã mostra-as logo. Enquanto há jogadas
+  // por confirmar, o inventário que chega do servidor fica guardado e só entra com a resposta de cada jogada.
+  const [pending, setPending] = useState<Move[]>([])
+  const queue = useRef<Move[]>([])
+  const sending = useRef(false)
+  const moveKey = useRef(0)
+  const serverInv = useRef<RuinInv | null>(null)
+  const serverOther = useRef<Other | null>(null)
 
   useNuiEvent<{ links?: Links; staff?: boolean }>('ruin:start', data => setState({ links: data?.links ?? {}, staff: data?.staff === true }))
   useNuiEvent('ruin:stop', () => {
+    queue.current = []; serverInv.current = null; serverOther.current = null; setPending([])
     setState(null); setScreen(null); setInv(null); setOther(null); setOffers(null); setShop(null)
     setDeath(null); setProgress(null); setSquad([]); setChat([]); setStaff(null); setStaffView(null); setSpectating(null)
   })
@@ -127,10 +212,17 @@ export function useRuin() {
     setOffers(null)
     setScreen('main')
   })
-  useNuiEvent('ruin:close', () => { setScreen(null); setOther(null); setOffers(null) })
-  useNuiEvent<RuinInv>('ruin:inv', data => setInv(data))
-  useNuiEvent<Other>('ruin:stash', data => { setOther(data); setScreen('stash') })
-  useNuiEvent<Other>('ruin:other', data => setOther(o => (o && data && o.id === data.id && o.kind === data.kind ? data : o)))
+  useNuiEvent('ruin:close', () => { serverOther.current = null; setScreen(null); setOther(null); setOffers(null) })
+  useNuiEvent<RuinInv>('ruin:inv', data => {
+    serverInv.current = data
+    if (!queue.current.length) setInv(data)
+  })
+  useNuiEvent<Other>('ruin:stash', data => { serverOther.current = data; setOther(data); setScreen('stash') })
+  useNuiEvent<Other>('ruin:other', data => {
+    if (!sameOther(serverOther.current, data)) return
+    serverOther.current = data
+    if (!queue.current.length) setOther(data)
+  })
   useNuiEvent<{ items: MarketRow[] }>('ruin:market', data => setMarket(Array.isArray(data?.items) ? data.items : []))
   useNuiEvent<{ item: string; items: OfferRow[] }>('ruin:offers', data => setOffers(data && Array.isArray(data.items) ? data : null))
   useNuiEvent<{ items: MyOfferRow[] }>('ruin:myOffers', data => setMyOffers(Array.isArray(data?.items) ? data.items : []))
@@ -174,8 +266,37 @@ export function useRuin() {
   }, [])
   const close = useCallback(() => { call('ruin:close') }, [])
 
+  const pump = useCallback(async () => {
+    if (sending.current) return
+    sending.current = true
+    while (queue.current.length) {
+      const m = queue.current[0]
+      const res = await call('ruin:move', {
+        action: m.action, item: m.item.name, count: m.count, slot: m.slot ?? null, fromSlot: m.fromSlot ?? null, id: m.otherId ?? null,
+      }) as MoveResult | undefined
+      queue.current.shift()
+      if (res && res.inv) serverInv.current = res.inv
+      if (res && res.other && sameOther(serverOther.current, res.other)) serverOther.current = res.other
+      const inv = serverInv.current
+      const other = serverOther.current
+      setInv(inv)
+      setOther(o => (o && sameOther(o, other) ? other : o))
+      setPending(queue.current.slice())
+    }
+    sending.current = false
+  }, [])
+
+  // slot: atalho de destino (putFast). fromSlot: atalho de onde o item foi arrastado (esse atalho fica vazio).
+  const move = useCallback((action: MoveAction, item: RuinItem, count = 1, slot?: number, fromSlot?: number) => {
+    queue.current.push({ key: ++moveKey.current, action, item, count, slot, fromSlot, otherId: serverOther.current?.id })
+    setPending(queue.current.slice())
+    void pump()
+  }, [pump])
+
+  const shown = useMemo(() => pending.reduce(applyMove, { inv, other }), [inv, other, pending])
+
   return {
-    state, screen, page, setPage, inv, other, market, offers, setOffers, myOffers, crew, profile,
+    state, screen, page, setPage, inv: shown.inv, other: shown.other, move, market, offers, setOffers, myOffers, crew, profile,
     shop, places, map, death, progress, squad, chat, staff, staffView, spectating, close,
   }
 }
@@ -310,8 +431,7 @@ function SideButton({ active, onClick, children }: { active: boolean; onClick: (
 }
 
 type Zone = 'main' | 'second' | 'fast' | 'stash' | 'stashinv'
-type MoveAction = 'putProtected' | 'takeProtected' | 'putFast' | 'takeFast' | 'putStash' | 'takeStash' | 'takeBag'
-type Drag = { item: RuinItem; from: Zone; slot?: number; x0: number; y0: number; started: boolean }
+type Drag = { item: RuinItem; from: Zone; slot?: number; x0: number; y0: number; started: boolean; zoom: number }
 
 /** O painel tem zoom (--ui-scale): as coordenadas do rato dividem-se por ele para o item arrastado seguir o cursor. */
 function uiZoom() {
@@ -324,7 +444,7 @@ function ItemImage({ name }: { name: string }) {
 }
 
 function MainScreen({ view }: { view: RuinView }) {
-  const { inv, other, page, screen } = view
+  const { inv, other, page, screen, move } = view
   const links = view.state?.links ?? {}
   // Arrastar com o rato (como o jQuery UI draggable da LATINOS). A posição do item arrastado muda direto no DOM,
   // sem desenhar o ecrã outra vez a cada movimento do rato.
@@ -333,14 +453,6 @@ function MainScreen({ view }: { view: RuinView }) {
   const ghostRef = useRef<HTMLDivElement>(null)
   const mouse = useRef({ x: 0, y: 0 })
   const hover = useRef<RuinItem | null>(null)
-  const [busy, setBusy] = useState(false) // como o disableInventory(500) da LATINOS
-
-  // slot: atalho de destino (putFast). fromSlot: atalho de onde o item foi arrastado (esse atalho fica vazio).
-  const move = useCallback((action: MoveAction, item: RuinItem, count = 1, slot?: number, fromSlot?: number) => {
-    setBusy(true)
-    setTimeout(() => setBusy(false), 500)
-    call('ruin:move', { action, item: item.name, count, slot: slot ?? null, fromSlot: fromSlot ?? null, id: other?.id ?? null })
-  }, [other])
 
   // Largar um item arrastado: as regras do inventory.js da LATINOS, mais duas: a mesma arma pode estar em vários
   // atalhos, e arrastar de um atalho para o contentor protegido guarda lá a arma.
@@ -375,9 +487,8 @@ function MainScreen({ view }: { view: RuinView }) {
       }
       const ghost = ghostRef.current
       if (ghost) {
-        const z = uiZoom()
-        ghost.style.left = `${e.clientX / z}px`
-        ghost.style.top = `${e.clientY / z}px`
+        ghost.style.left = `${e.clientX / d.zoom}px`
+        ghost.style.top = `${e.clientY / d.zoom}px`
       }
     }
     const onUp = (e: MouseEvent) => {
@@ -409,11 +520,10 @@ function MainScreen({ view }: { view: RuinView }) {
 
   const startDrag = (e: ReactMouseEvent, item: RuinItem, from: Zone, slot?: number) => {
     mouse.current = { x: e.clientX, y: e.clientY }
-    dragRef.current = { item, from, slot, x0: e.clientX, y0: e.clientY, started: false }
+    dragRef.current = { item, from, slot, x0: e.clientX, y0: e.clientY, started: false, zoom: uiZoom() }
   }
 
   const onItemDown = (e: ReactMouseEvent, item: RuinItem, from: Zone) => {
-    if (busy) return
     if (e.button === 0) return startDrag(e, item, from)
     if (e.button !== 2) return
     // Botão direito: 1 unidade; com Shift 5; com Ctrl tudo.
@@ -424,8 +534,9 @@ function MainScreen({ view }: { view: RuinView }) {
     else if (from === 'stashinv' && other?.kind === 'stash') move('putStash', item, count)
   }
 
+  // Pelo nome: as listas mudam enquanto se arrasta (jogadas confirmadas pelo servidor) e o objeto do item muda com elas.
   const isDragged = (item: RuinItem, from: Zone, slot?: number) =>
-    dragging?.item === item && dragging.from === from && (from !== 'fast' || dragging.slot === slot)
+    dragging?.item.name === item.name && dragging.from === from && (from !== 'fast' || dragging.slot === slot)
 
   const slot = (item: RuinItem, from: Zone, index: number, className = 'rx-slot') => (
     <div key={`${from}-${item.name}-${index}`} className={className}>
@@ -448,7 +559,7 @@ function MainScreen({ view }: { view: RuinView }) {
 
   const setPage = (p: RuinPage) => view.setPage(p)
   const isStash = screen === 'stash' && other
-  const z = dragging ? uiZoom() : 1
+  const z = dragging ? dragRef.current?.zoom ?? uiZoom() : 1
 
   return (
     <div className="rx" onContextMenu={e => e.preventDefault()}>
@@ -495,7 +606,7 @@ function MainScreen({ view }: { view: RuinView }) {
                 <div key={i} className="rx-slot" data-drop={`fast:${i}`}>
                   {it && (
                     <div className={`rx-item ${isDragged(it, 'fast', i) ? 'dragging' : ''}`}
-                      onMouseDown={e => { if (e.button === 0 && !busy) startDrag(e, it, 'fast', i) }}>
+                      onMouseDown={e => { if (e.button === 0) startDrag(e, it, 'fast', i) }}>
                       <ItemImage name={it.name} />
                     </div>
                   )}

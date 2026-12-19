@@ -194,7 +194,8 @@ function handle(event: string, data: Record<string, unknown>) {
       }
       sendInv()
       if (otherOpen) send('ruin:other', { ...otherOpen, items: [...otherOpen.items] })
-      break
+      // Como o Lua: a resposta leva o inventário (e o stash ou a mala) de depois da jogada.
+      return structuredClone({ ok: true, inv: invPayload(), other: otherOpen ?? undefined })
     }
     case 'ruin:market:select':
       send('ruin:offers', { item: name, items: offers[name] ?? [] })

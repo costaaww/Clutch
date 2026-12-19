@@ -5,15 +5,20 @@ Admin = {}
 local T = Config.Text
 local BAN_HOURS = { [0] = true, [1] = true, [24] = true, [168] = true, [720] = true } -- 0 = permanente
 
-function Admin.Is(src)
-    return src ~= nil and IsPlayerAceAllowed(tostring(src), 'command.pvp_admin')
+--- No Lua do FiveM os natives BOOL (como o IsPlayerAceAllowed) devolvem 1 ou false, nunca true. Aqui fica sempre
+--- true/false: quem compara com `== true` (o menu da staff da Ruína, a etiqueta STAFF do chat, a aba Admin no lobby)
+--- falhava para quem tem permissão.
+local function ace(src, object)
+    if src == nil then return false end
+    local allowed = IsPlayerAceAllowed(tostring(src), object)
+    return allowed == true or (type(allowed) == 'number' and allowed ~= 0)
 end
+
+function Admin.Is(src) return ace(src, 'command.pvp_admin') end
 
 --- Staff (moderador ou admin): só a moderação da aba Admin (jogadores, partidas, reports, bans). A Loja e o resto é só admin.
 --- ACE command.pvp_moderate: o group.admin já a tem (`command allow`); o group.moderator recebe-a no server.cfg.
-function Admin.IsMod(src)
-    return src ~= nil and IsPlayerAceAllowed(tostring(src), 'command.pvp_moderate')
-end
+function Admin.IsMod(src) return ace(src, 'command.pvp_moderate') end
 
 local function fail(message) return { ok = false, error = message } end
 
