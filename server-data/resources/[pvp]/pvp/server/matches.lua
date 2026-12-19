@@ -132,6 +132,12 @@ function Matches.Payload(match, src)
     }
 end
 
+--- Está numa partida/proposta ainda na fase de aceitação (o FFA da espera mantém-no lá até todos aceitarem).
+function Matches.InAccept(src)
+    local match = matches[playerMatch[src]]
+    return match ~= nil and match.phase == 'accept'
+end
+
 function Matches.PayloadFor(src)
     local match = matches[playerMatch[src]]
     return match and Matches.Payload(match, src)
@@ -295,6 +301,8 @@ lib.callback.register('pvp:match:accept', function(src)
     if all then
         if match.alt then Matchmaking.CommitAlt(match) end
         match.phase = 'draw'
+        -- Todos aceitaram: saem do FFA da espera (voltam ao lobby para o veto); os outros continuam lá.
+        if Ffa then eachPlayer(match, function(id) if Ffa.Has(id) then Ffa.Leave(id) end end) end
         match.deadline = os.time() + Config.Veto.DrawTime
     end
     push(match)

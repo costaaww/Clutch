@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameHud } from './components/GameHud'
 import { InviteModal } from './components/InviteModal'
 import { InviteStack } from './components/InviteStack'
+import { FfaHud } from './components/FfaHud'
 import { NamePrompt } from './components/NamePrompt'
 import { Nameplates } from './components/Nameplates'
 import { ResultScreen } from './components/ResultScreen'
@@ -68,6 +69,7 @@ export default function App() {
   const [wardrobeView, setWardrobeView] = useState<WardrobeView>('scene')
   const [invites, setInvites] = useState<Invite[]>([])
   const [fill, setFill] = useState<FillRequest | null>(null)
+  const [ffa, setFfa] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [friendsOpen, setFriendsOpen] = useState(false)
   const [counts, setCounts] = useState<Counts>({})
@@ -201,6 +203,9 @@ export default function App() {
   )
   useNuiEvent<{ type: 'info' | 'success' | 'error'; text: string }>('notify', data => push(data.type, data.text))
   useNuiEvent<Omit<FillRequest, 'expiresAt'>>('mm:fill', data => setFill({ ...data, expiresAt: Date.now() + data.expiresIn * 1000 }))
+  useNuiEvent('mm:fillClear', () => setFill(null))
+  useNuiEvent('ffa:start', () => setFfa(true))
+  useNuiEvent('ffa:stop', () => setFfa(false))
 
   useEffect(() => {
     fetchNui('ui:ready')
@@ -283,6 +288,7 @@ export default function App() {
     return (
       <>
         {ruin.state && !game && !adminView && <RuinHud view={ruin} />}
+        {ffa && !game && !adminView && <FfaHud party={party} modes={lobby?.modes ?? []} match={match} fill={fill} smartAfter={lobby?.smartAfter ?? 45} />}
         {ruin.state && ruin.screen && <RuinPanel view={ruin} />}
         {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
           : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} closing={closing} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}

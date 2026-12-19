@@ -11,7 +11,9 @@ end)
 PVP.Forward('mm:fillRespond', 'pvp:mm:fillRespond')
 RegisterNetEvent('pvp:mm:fill', function(data)
     PVP.SendUI('mm:fill', data)
-    if not Lobby.open then
+    if Ffa and Ffa.active then
+        Ffa.fill = { untilT = GetGameTimer() + (tonumber(data.expiresIn) or 10) * 1000 } -- F1 entrar / F2 continuar
+    elseif not Lobby.open then
         PVP.SendUI('notify', { type = 'info', text = PVP.T(('Falta %d jogador(es) num %s. Abre o lobby para entrar.'):format(data.missing or 1, data.label or '')) })
     end
 end)

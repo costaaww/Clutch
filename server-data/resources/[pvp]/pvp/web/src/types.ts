@@ -416,6 +416,8 @@ export interface WardrobeData extends Result {
 }
 
 export interface LobbyOpen {
+  /** Segundos de espera até ao matchmaking inteligente (antes disso: FFA). */
+  smartAfter?: number
   coinPackages?: CoinPackage[]
   keyBinds?: import('./binds').KeyBindDef[]
   keyOptions?: Record<string, number>

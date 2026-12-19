@@ -3015,3 +3015,27 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .adm-clip-bar { display: flex; align-items: center; gap: 10px; }
 .adm-clip-bar input { flex: 1; }
 .adm-clip-bar small { opacity: .7; font-variant-numeric: tabular-nums; }
+/* ------------------------------------------------------------------ FFA da espera */
+.ffa-hud { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 40; }
+.ffa-pill {
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px 0 6px; border-radius: 17px;
+  background: rgba(14,17,22,.82); border: 1px solid rgba(245,185,66,.55); box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text);
+}
+.ffa-pill.found { border-color: var(--accent); box-shadow: 0 0 24px rgba(255,79,94,.35); }
+.ffa-tag { height: 22px; line-height: 22px; padding: 0 8px; border-radius: 11px; background: var(--accent); color: #fff; font-weight: 900; letter-spacing: .1em; }
+.ffa-mode { color: var(--muted); }
+.ffa-time { color: var(--warn); font-size: 14px; }
+.ffa-prompt {
+  position: relative; overflow: hidden; min-width: 340px; padding: 10px 14px 12px; border-radius: var(--radius);
+  background: rgba(14,17,22,.9); border: 1px solid rgba(255,79,94,.6); box-shadow: 0 12px 30px rgba(0,0,0,.5); text-align: center;
+}
+.ffa-prompt-title { display: flex; justify-content: center; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; }
+.ffa-prompt-title b { color: var(--accent); }
+.ffa-prompt-title .mono { color: var(--muted); font-size: 12px; }
+.ffa-prompt-warn { margin-top: 4px; font-size: 11px; color: var(--warn); font-weight: 700; }
+.ffa-keys { display: flex; justify-content: center; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.ffa-keys span, .ffa-hint { display: inline-flex; align-items: center; gap: 6px; }
+kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; padding: 0 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: var(--text); font: inherit; font-size: 11px; font-weight: 800; text-align: center; }
+.ffa-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width .25s linear; }
+.ffa-hint { font-size: 11px; color: rgba(255,255,255,.7); text-shadow: 0 1px 3px rgba(0,0,0,.8); gap: 4px; }

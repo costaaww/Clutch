@@ -63,12 +63,12 @@ Config.Matchmaking = {
     -- Todas as propostas precisam que todos aceitem; quem recusa continua na fila no mesmo lugar e pode receber outra
     -- proposta passados AltDeclineCooldown s. A partida normal tem sempre prioridade (se aparecer gente, a proposta cai).
     Alternatives = {
-        After = 15,                    -- s de espera do grupo mais antigo antes de propor
+        After = 45,                    -- s de espera do grupo mais antigo antes de propor (antes disso: FFA)
         MaxDiff = 1,                   -- diferença máxima de jogadores entre equipas (5v4 sim, 5v3 não)
         Queues = { '1v1', '2v2', '5v5' },
         Fill = {                       -- por modo: pedir jogadores às outras filas quando faltam poucos
             ['5v5'] = {
-                After = 8,             -- s de espera antes de pedir
+                After = 45,            -- s de espera antes de pedir (junto com as propostas alternativas)
                 MaxMissing = 2,        -- só se faltarem no máximo 2 jogadores
                 From = { '1v1', '2v2' },
                 Invites = 3,           -- pedidos em simultâneo (o primeiro a aceitar entra)
@@ -79,6 +79,21 @@ Config.Matchmaking = {
     AltDeclineCooldown = 15, -- s até quem recusou (ou não respondeu) poder receber nova proposta (antes, se entrar alguém novo)
     SmallTeamEdge = 100,     -- na alternativa, a equipa mais pequena fica com ~100 de MMR médio acima da outra
     ShortTeamLoss = 0.5,     -- a equipa com menos jogadores perde só metade dos pontos de MMR se perder
+}
+
+-- FFA durante a espera: quem está à procura de partida joga um todos-contra-todos em Stab City até a partida
+-- arrancar. Não conta para nada (MMR, estatísticas, XP de armas, desafios). Armas: as do Loadout (com os acessórios
+-- equipados), escolhidas na roda de armas normal do GTA (TAB).
+Config.Ffa = {
+    Enabled = true,
+    Bucket = 7700,                                  -- routing bucket (longe do lobby, das partidas e da Ruína)
+    Center = { x = 65.0, y = 3705.0, z = 39.8 },    -- Stab City (Grand Senora)
+    MinRadius = 18.0,                               -- com 2 jogadores nascem até 18 m do centro
+    RadiusPerPlayer = 9.0,                          -- cada jogador a mais alarga a zona de spawn
+    MaxRadius = 110.0,
+    Bounds = 170.0,                                 -- quem se afasta mais do que isto do centro volta a nascer
+    RespawnSeconds = 3,
+    Armour = 100,
 }
 
 Config.Veto = {

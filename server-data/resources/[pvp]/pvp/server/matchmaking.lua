@@ -78,7 +78,7 @@ local function altEntries(list, key, now)
     for _, e in ipairs(list) do
         local declined = e.altDeclinedAt and e.altDeclinedAt >= (lastJoin[key] or 0)
             and now - e.altDeclinedAt < (MM.AltDeclineCooldown or 60)
-        if not e.reserved and not declined then out[#out + 1] = e end
+        if not e.reserved and not declined and not fillInvites[e.partyId] then out[#out + 1] = e end
     end
     return out
 end

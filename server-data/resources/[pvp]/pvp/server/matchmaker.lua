@@ -148,19 +148,29 @@ function Matchmaker.FindAlternative(entries, formats, now)
         for i, e in ipairs(list) do out[i] = { entry = e, count = e.size, offset = 0 } end
         return out
     end
-    for _, f in ipairs(formats or {}) do
-        local a, b = f[1], f[2]
-        if a and b and a >= 1 and b >= 1 and a + b <= total then
-            local res = { a = a, b = b, format = ('%dv%d'):format(a, b) }
-            local A, B = Matchmaker.Find(entries, a, now, b)
-            if A then
-                res.teamA, res.teamB = parts(A), parts(B)
-                return res
-            end
-            A, B = Matchmaker.FindSplit(entries, a, now, b, true)
-            if A then
-                res.teamA, res.teamB, res.split = A, B, true
-                return res
+    -- 1.ª passagem: grupos inteiros (amigos juntos têm prioridade sobre uma partida maior).
+    -- 2.ª passagem: só se nenhum formato der sem partir, parte um grupo, e nunca para os dois lados.
+    for pass = 1, 2 do
+        for _, f in ipairs(formats or {}) do
+            local a, b = f[1], f[2]
+            if a and b and a >= 1 and b >= 1 and a + b <= total then
+                local res = { a = a, b = b, format = ('%dv%d'):format(a, b) }
+                if pass == 1 then
+                    local A, B = Matchmaker.Find(entries, a, now, b)
+                    if A then
+                        res.teamA, res.teamB = parts(A), parts(B)
+                        return res
+                    end
+                else
+                    local A, B = Matchmaker.FindSplit(entries, a, now, b, true)
+                    local inA = {}
+                    for _, part in ipairs(A or {}) do inA[part.entry] = true end
+                    for _, part in ipairs(B or {}) do if inA[part.entry] then A = nil end end
+                    if A then
+                        res.teamA, res.teamB, res.split = A, B, true
+                        return res
+                    end
+                end
             end
         end
     end
@@ -206,7 +216,10 @@ do
         for _, c in ipairs({
             { sizes = { 5, 4 }, format = '5v4', split = false },
             { sizes = { 4, 4, 1 }, format = '5v4', split = false },
-            { sizes = { 3, 3, 3 }, format = '5v4', split = true },
+            { sizes = { 3, 3, 3 }, format = '3v3', split = false }, -- grupos inteiros antes de 4v3 partido
+            { sizes = { 4, 3, 2 }, format = '5v4', split = false },
+            { sizes = { 5, 2, 1, 1 }, format = '5v4', split = false },
+            { sizes = { 3 } },
             { sizes = { 4, 2, 2 }, format = '4v4', split = false },
             { sizes = { 4, 2, 1 }, format = '4v3', split = false },
             { sizes = { 2, 2, 1, 1 }, format = '3v3', split = false },

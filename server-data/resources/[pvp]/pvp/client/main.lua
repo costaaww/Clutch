@@ -55,6 +55,7 @@ function PVP.OpenLobby()
         admin = data.admin, -- só mostra a aba; o servidor verifica cada ação
         staff = data.staff,
         coinPackages = Config.CoinPackages,
+        smartAfter = Config.Matchmaking.Alternatives and Config.Matchmaking.Alternatives.After or 45,
         keyBinds = Config.Keys.Binds, -- ações com tecla (a tecla de cada uma vem em settings.keys)
         keyOptions = Config.Keys.Options,
     })

@@ -1,0 +1,203 @@
+-- FFA durante a espera (Stab City). O servidor decide quem entra e sai (server/ffa.lua); aqui só se nasce, renasce,
+-- e respondem as propostas por teclas (F1 aceitar, F2 continuar à procura, F3 cancelar), sem tirar o jogador do jogo.
+Ffa = { active = false, fill = nil }
+
+local F = Config.Ffa
+local token = 0
+local info = nil -- { bounds, center, respawn }
+
+local KEY_ACCEPT, KEY_WAIT, KEY_CANCEL = 288, 289, 170 -- F1, F2, F3
+
+local function isDead(ped) return IsEntityDead(ped) or IsPedFatallyInjured(ped) end
+
+--- A roupa do lobby também no FFA (como em partida, client/game.lua).
+local function wearOwnSkin(skin)
+    if type(skin) ~= 'table' then return end
+    local model = Appearance.ModelFor(skin)
+    if GetEntityModel(PlayerPedId()) ~= model then
+        RequestModel(model)
+        local untilT = GetGameTimer() + 5000
+        while not HasModelLoaded(model) and GetGameTimer() < untilT do Wait(0) end
+        if HasModelLoaded(model) then
+            SetPlayerModel(PlayerId(), model)
+            SetModelAsNoLongerNeeded(model)
+        end
+    end
+    Appearance.Apply(PlayerPedId(), skin)
+end
+
+local function groundAt(x, y, z)
+    RequestCollisionAtCoord(x, y, z)
+    for _, top in ipairs({ z + 40.0, z + 120.0, 300.0 }) do
+        local ok, gz = GetGroundZFor_3dCoord(x, y, top, false)
+        if ok and gz > 0.0 then return gz end
+    end
+end
+
+--- Nasce num ponto da zona: procura o chão e um sítio seguro para o ped (até 8 tentativas; senão o centro).
+local function spawnAt(s)
+    token = token + 1
+    local my = token
+    DoScreenFadeOut(200)
+    local t = GetGameTimer() + 1500
+    while not IsScreenFadedOut() and GetGameTimer() < t do Wait(0) end
+    if not Ffa.active or my ~= token then return end
+
+    local ped = PlayerPedId()
+    if isDead(ped) then
+        NetworkResurrectLocalPlayer(s.x, s.y, s.z, s.h or 0.0, 0, false)
+        TriggerEvent('esx:onPlayerSpawn') -- o ESX volta a marcar o jogador como vivo
+        ped = PlayerPedId()
+    end
+    if IsPedInAnyVehicle(ped, true) then ClearPedTasksImmediately(ped) end
+    FreezeEntityPosition(ped, true)
+
+    local x, y, found = s.x, s.y, nil
+    for _ = 1, 8 do
+        SetEntityCoordsNoOffset(ped, x, y, s.z + 2.0, false, false, false)
+        local untilT = GetGameTimer() + 2500
+        RequestCollisionAtCoord(x, y, s.z)
+        while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < untilT do Wait(0) end
+        local gz = groundAt(x, y, s.z)
+        if gz then
+            local ok, safe = GetSafeCoordForPed(x, y, gz + 1.0, true, 16)
+            if ok and math.sqrt((safe.x - s.cx) ^ 2 + (safe.y - s.cy) ^ 2) <= s.radius + 15.0 then
+                found = safe
+                break
+            end
+            found = found or vector3(x, y, gz)
+        end
+        local a, d = math.random() * math.pi * 2, s.radius * math.sqrt(math.random())
+        x, y = s.cx + math.cos(a) * d, s.cy + math.sin(a) * d
+    end
+    found = found or vector3(s.cx, s.cy, s.z)
+    if not Ffa.active or my ~= token then return end
+
+    SetEntityCoordsNoOffset(ped, found.x, found.y, found.z + 0.05, false, false, false)
+    SetEntityHeading(ped, (s.h or 0.0) + 0.0)
+    SetEntityVisible(ped, true, false)
+    SetEntityCollision(ped, true, true)
+    SetEntityInvincible(ped, false)
+    SetEntityHealth(ped, 200)
+    ClearPedBloodDamage(ped)
+    SetPedSuffersCriticalHits(ped, true)
+    SetCanAttackFriendly(ped, true, false)
+    NetworkSetFriendlyFireOption(true)
+    FreezeEntityPosition(ped, false)
+    TriggerServerEvent('pvp:ffa:spawned') -- o servidor entrega as armas do Loadout
+    DoScreenFadeIn(350)
+end
+
+local function call(name, data)
+    CreateThread(function()
+        local res = PVP.Localize(lib.callback.await(name, false, data))
+        if res and not res.ok and res.error then PVP.SendUI('notify', { type = 'error', text = res.error }) end
+    end)
+end
+
+--- Teclas das propostas: partida encontrada (aceitar / continuar à procura / cancelar) e pedido para completar.
+local function promptKeys()
+    local m = PVP.match
+    if m and m.phase == 'accept' and not m.meAccepted then
+        DisableControlAction(0, KEY_ACCEPT, true)
+        DisableControlAction(0, KEY_WAIT, true)
+        DisableControlAction(0, KEY_CANCEL, true)
+        if IsDisabledControlJustPressed(0, KEY_ACCEPT) then call('pvp:match:accept')
+        elseif IsDisabledControlJustPressed(0, KEY_WAIT) then call('pvp:match:decline')
+        elseif m.alt and IsDisabledControlJustPressed(0, KEY_CANCEL) then call('pvp:mm:cancel') end
+        return
+    end
+    local fill = Ffa.fill
+    if fill then
+        if GetGameTimer() > fill.untilT then
+            Ffa.fill = nil
+            return
+        end
+        DisableControlAction(0, KEY_ACCEPT, true)
+        DisableControlAction(0, KEY_WAIT, true)
+        if IsDisabledControlJustPressed(0, KEY_ACCEPT) or IsDisabledControlJustPressed(0, KEY_WAIT) then
+            local accept = IsDisabledControlJustPressed(0, KEY_ACCEPT)
+            Ffa.fill = nil
+            PVP.SendUI('mm:fillClear')
+            call('pvp:mm:fillRespond', { accept = accept })
+        end
+        return
+    end
+    -- Sem proposta: F3 cancela a procura (volta ao lobby).
+    DisableControlAction(0, KEY_CANCEL, true)
+    if IsDisabledControlJustPressed(0, KEY_CANCEL) then call('pvp:mm:cancel') end
+end
+
+local function loop()
+    local my = token
+    local deadSince, outSent = nil, 0
+    while Ffa.active do
+        local ped = PlayerPedId()
+        promptKeys()
+        SetPlayerCanDoDriveBy(PlayerId(), false)
+        if isDead(ped) then
+            deadSince = deadSince or GetGameTimer()
+            if GetGameTimer() - deadSince > (info.respawn or 3) * 1000 then
+                deadSince = GetGameTimer() + 4000 -- não volta a pedir enquanto o servidor responde
+                TriggerServerEvent('pvp:ffa:respawn')
+            end
+        else
+            deadSince = nil
+            local p, c = GetEntityCoords(ped), info.center
+            if math.sqrt((p.x - c.x) ^ 2 + (p.y - c.y) ^ 2) > (info.bounds or 170.0) and GetGameTimer() - outSent > 5000 then
+                outSent = GetGameTimer()
+                TriggerServerEvent('pvp:ffa:respawn')
+            end
+        end
+        Wait(0)
+    end
+end
+
+RegisterNetEvent('pvp:ffa:start', function(data)
+    if Ffa.active or (Game and Game.active) or (Ruin and Ruin.active) or type(data) ~= 'table' then return end
+    Ffa.active, Ffa.fill = true, nil
+    info = { bounds = data.bounds, center = data.center, respawn = data.respawn }
+    PVP.CloseLobby()
+    PVP.SendUI('ffa:start')
+    wearOwnSkin(data.skin)
+    DisplayRadar(false)
+    CreateThread(loop)
+    spawnAt(data.spawn)
+end)
+
+RegisterNetEvent('pvp:ffa:respawn', function(spawn)
+    if Ffa.active and type(spawn) == 'table' then spawnAt(spawn) end
+end)
+
+--- Sai do FFA. lobby: volta a abrir o lobby (não quando a partida já começou).
+function Ffa.Stop(lobby)
+    if not Ffa.active then return end
+    Ffa.active, Ffa.fill = false, nil
+    token = token + 1
+    PVP.SendUI('ffa:stop')
+    local ped = PlayerPedId()
+    if isDead(ped) then
+        local p = GetEntityCoords(ped)
+        NetworkResurrectLocalPlayer(p.x, p.y, p.z, 0.0, 0, false)
+        TriggerEvent('esx:onPlayerSpawn')
+        ped = PlayerPedId()
+    end
+    RemoveAllPedWeapons(ped, true)
+    SetPedArmour(ped, 0)
+    SetPlayerCanDoDriveBy(PlayerId(), true)
+    if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(0) end
+    if lobby and not (Game and Game.active) then
+        Wait(150)
+        PVP.OpenLobby()
+    end
+end
+
+RegisterNetEvent('pvp:ffa:stop', function() Ffa.Stop(true) end)
+RegisterNetEvent('pvp:game:start', function() Ffa.Stop(false) end) -- segurança: a partida começa sempre fora do FFA
+
+AddEventHandler('onResourceStop', function(resource)
+    if resource == GetCurrentResourceName() and Ffa.active then
+        RemoveAllPedWeapons(PlayerPedId(), true)
+        DoScreenFadeIn(0)
+    end
+end)

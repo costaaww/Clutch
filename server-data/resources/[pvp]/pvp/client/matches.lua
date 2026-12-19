@@ -10,7 +10,9 @@ RegisterNetEvent('pvp:match:update', function(match)
 
     if found then
         PlaySoundFrontend(-1, 'CHARACTER_SELECT', 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
-        if not Lobby.open then PVP.OpenLobby() end
+        -- No FFA da espera a proposta aparece por cima do jogo (teclas F1/F2/F3, client/ffa.lua); o lobby só abre
+        -- quando todos aceitam (o servidor tira-o do FFA).
+        if not Lobby.open and not (Ffa and Ffa.active) then PVP.OpenLobby() end
     end
 end)
 
