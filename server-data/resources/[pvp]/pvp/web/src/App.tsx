@@ -13,6 +13,7 @@ import { TopBar } from './components/TopBar'
 import { VetoScreen } from './components/VetoScreen'
 import { MatchFound } from './components/MatchFound'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { RuinHud, RuinPanel, useRuin } from './components/Ruin'
 import { fetchNui, isBrowser, useNuiEvent } from './hooks/useNui'
 import { useToasts } from './hooks/useToasts'
 import { setBinds } from './binds'
@@ -78,6 +79,7 @@ export default function App() {
   const killKey = useRef(0)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const { toasts, push } = useToasts()
+  const ruin = useRuin() // modo Ruína (só staff): HUD e mochila quando o lobby está fechado
 
   useNuiEvent<GameState>('game:state', data => {
     setGame({ ...data, deadline: Date.now() + data.timeLeft * 1000 })
@@ -276,6 +278,8 @@ export default function App() {
     // Fora do lobby as notificações do servidor também aparecem (por cima do HUD).
     return (
       <>
+        {ruin.state && !game && !adminView && <RuinHud view={ruin} />}
+        {ruin.state && ruin.panel && <RuinPanel view={ruin} run={run} />}
         {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
           : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} closing={closing} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
         {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
@@ -303,7 +307,7 @@ export default function App() {
       <main className="page" key={tab}>
         <ErrorBoundary>
         {tab === 'play' && (
-          <PlayPage modes={lobby.modes} party={party} counts={counts} selfId={lobby.selfId} messages={messages} onInvite={() => setInviteOpen(true)} run={run} />
+          <PlayPage modes={lobby.modes} party={party} counts={counts} selfId={lobby.selfId} messages={messages} onInvite={() => setInviteOpen(true)} run={run} staff={!!(lobby.admin || lobby.staff)} />
         )}
         {tab === 'loadout' && <LoadoutPage run={run} />}
         {tab === 'pass' && (

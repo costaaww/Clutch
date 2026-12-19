@@ -21,6 +21,7 @@ shared_scripts {
     'shared/loadout.lua',
     'shared/shop.lua',
     'shared/clothing.lua',
+    'shared/ruin.lua',
 }
 
 server_scripts {
@@ -45,6 +46,7 @@ server_scripts {
     'server/progression.lua',
     'server/friends.lua',
     'server/whitelist.lua',
+    'server/ruin.lua',
     'server/admin.lua',
     'server/anticheat.lua',
     'server/screens.lua',
@@ -65,6 +67,7 @@ client_scripts {
     'client/wardrobe.lua',
     'client/clothing.lua',
     'client/mapadmin.lua',
+    'client/ruin.lua',
     'client/weaponskins.lua',
     'client/admin.lua',
     'client/anticheat.lua',

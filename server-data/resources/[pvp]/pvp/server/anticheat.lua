@@ -302,7 +302,7 @@ CreateThread(function()
                         else
                             pl.acHealth, pl.acPos = nil, nil -- a ronda seguinte começa do zero (o spawn teletransporta)
                         end
-                    elseif not game and not Admin.IsMod(src) then
+                    elseif not game and not Admin.IsMod(src) and not (Ruin.Has and Ruin.Has(src)) then -- a Ruína tem armas
                         checkLobby(src, ped)
                     end
                 end

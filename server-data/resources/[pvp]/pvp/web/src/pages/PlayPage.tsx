@@ -14,9 +14,11 @@ interface Props {
   messages: ChatMessage[]
   onInvite: () => void
   run: (event: string, data?: object) => Promise<Result>
+  /** Staff: vê o modo Ruína (mundo aberto, sem fila). O servidor verifica outra vez ao entrar. */
+  staff?: boolean
 }
 
-export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run }: Props) {
+export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run, staff }: Props) {
   const [modeId, setModeId] = useState(() => (modes.find(m => m.teamSize >= party.members.length) ?? modes[0]).id)
   const [picking, setPicking] = useState(false)
   const pickRef = useRef<HTMLDivElement>(null)
@@ -60,6 +62,17 @@ export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run
         <div className="play-cta">
           {tooBig && !queue && (
             <div className="warn">{t('O teu grupo tem {0} jogadores; {1} permite {2}.', party.members.length, mode.label, mode.teamSize)}</div>
+          )}
+
+          {staff && !queue && (
+            <button className="ruin-entry" disabled={busy} onClick={() => act('ruin:enter')}>
+              <span className="ruin-entry-text">
+                <small>{t('Modo novo')} · {t('só staff')}</small>
+                <span className="mode-label">{t('Ruína')}</span>
+                <span className="ruin-entry-desc">{t('Mundo aberto com zombies e PvP. Sem fila: entras já numa base.')}</span>
+              </span>
+              <span className="ruin-entry-go">{t('Entrar')}</span>
+            </button>
           )}
 
           <div className={`mode-pick ${queue ? 'locked' : ''}`} ref={pickRef}>
