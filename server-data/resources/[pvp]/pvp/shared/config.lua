@@ -56,25 +56,27 @@ Config.Matchmaking = {
     -- partem-se grupos para fechar a partida (só o necessário; quem sobra fica na fila à frente, com o grupo).
     SplitAfter = 0,
     AcceptSeconds = 12,    -- segundos para todos aceitarem a partida encontrada; quem aceitou volta à fila se alguém falhar
-    -- Partidas alternativas: sem jogadores para a partida normal (ex.: 9 no 5v5), primeiro pede-se a quem está sozinho
-    -- (ou em dupla) noutras filas para completar (Fill) e, se ninguém vier, propõe-se a maior partida possível (Formats,
-    -- por ordem de preferência). A proposta precisa que todos aceitem; quem recusa continua na fila no mesmo lugar e
-    -- a partida normal tem sempre prioridade (se aparecer gente para ela, a proposta é cancelada).
+    -- Partidas alternativas: sem jogadores para a partida normal, primeiro pede-se a quem está sozinho (ou em dupla)
+    -- noutras filas para completar um 5v5 (Fill) e, ao fim de After s, junta-se quem espera em TODAS as filas (Queues) e
+    -- propõe-se a maior combinação possível: 5v5, 5v4, 4v4, 4v3, 3v3, 3v2, 2v2, 2v1, 1v1 (equipas iguais primeiro,
+    -- grupos inteiros primeiro). A partida joga-se no modo mais pequeno onde a equipa maior cabe (2v1 → mapas do 2v2).
+    -- Todas as propostas precisam que todos aceitem; quem recusa continua na fila no mesmo lugar e pode receber outra
+    -- proposta passados AltDeclineCooldown s. A partida normal tem sempre prioridade (se aparecer gente, a proposta cai).
     Alternatives = {
-        ['5v5'] = {
-            After = 18,                                   -- s de espera do grupo mais antigo antes de propor
-            Formats = { { 5, 4 }, { 4, 4 }, { 4, 3 }, { 3, 3 } },
-            Fill = {
-                After = 8,                                -- s de espera antes de pedir jogadores às outras filas
-                MaxMissing = 2,                           -- só se faltarem no máximo 2 jogadores
-                From = { '1v1', '2v2' },                  -- filas onde se procura (só grupos que caibam nas vagas)
-                Invites = 3,                              -- pedidos em simultâneo (o primeiro a aceitar entra)
-                Time = 10,                                -- s para responder ao pedido
+        After = 15,                    -- s de espera do grupo mais antigo antes de propor
+        MaxDiff = 1,                   -- diferença máxima de jogadores entre equipas (5v4 sim, 5v3 não)
+        Queues = { '1v1', '2v2', '5v5' },
+        Fill = {                       -- por modo: pedir jogadores às outras filas quando faltam poucos
+            ['5v5'] = {
+                After = 8,             -- s de espera antes de pedir
+                MaxMissing = 2,        -- só se faltarem no máximo 2 jogadores
+                From = { '1v1', '2v2' },
+                Invites = 3,           -- pedidos em simultâneo (o primeiro a aceitar entra)
+                Time = 10,             -- s para responder
             },
         },
-        -- ['2v2'] desligado: 2v1 não é justo e 3 jogadores podem jogar 1v1.
     },
-    AltDeclineCooldown = 60, -- s sem novas propostas para quem recusou (acaba antes se entrar alguém novo na fila)
+    AltDeclineCooldown = 15, -- s até quem recusou (ou não respondeu) poder receber nova proposta (antes, se entrar alguém novo)
     SmallTeamEdge = 100,     -- na alternativa, a equipa mais pequena fica com ~100 de MMR médio acima da outra
     ShortTeamLoss = 0.5,     -- a equipa com menos jogadores perde só metade dos pontos de MMR se perder
 }

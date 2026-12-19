@@ -122,6 +122,20 @@ function Matchmaker.FindSplit(entries, teamSize, now, sizeB, force)
     return teams[1], teams[2]
 end
 
+--- Combinações possíveis, da maior para a mais pequena; para o mesmo total, equipas iguais primeiro.
+--- Formats(5, 1) = { {5,5}, {5,4}, {4,4}, {4,3}, {3,3}, {3,2}, {2,2}, {2,1}, {1,1} }
+function Matchmaker.Formats(maxTeam, maxDiff)
+    local list = {}
+    for a = maxTeam, 1, -1 do
+        for b = a, math.max(1, a - (maxDiff or 1)), -1 do list[#list + 1] = { a, b } end
+    end
+    table.sort(list, function(x, y)
+        if x[1] + x[2] ~= y[1] + y[2] then return x[1] + x[2] > y[1] + y[2] end
+        return x[1] - x[2] < y[1] - y[2]
+    end)
+    return list
+end
+
 --- Partida alternativa (não há jogadores para a normal): o primeiro formato da lista que cabe nos jogadores disponíveis.
 --- formats = { {5,4}, {4,4}, ... }. Em cada formato tenta primeiro sem partir grupos (Find, com MMR) e só depois partindo
 --- o mínimo (FindSplit). Devolve { a, b, format = '5v4', teamA, teamB, split } com as equipas em partes
@@ -186,7 +200,8 @@ do
 
     -- Partidas alternativas (só aviso se falhar, como os grupos partidos).
     local okAlt, errAlt = pcall(function()
-        local formats = { { 5, 4 }, { 4, 4 }, { 4, 3 }, { 3, 3 } }
+        local formats = Matchmaker.Formats(5, 1)
+        assert(#formats == 9 and formats[1][1] == 5 and formats[1][2] == 5 and formats[2][2] == 4 and formats[9][1] == 1)
         local function count(team) local n = 0 for _, x in ipairs(team) do n = n + x.count end return n end
         for _, c in ipairs({
             { sizes = { 5, 4 }, format = '5v4', split = false },
@@ -195,7 +210,14 @@ do
             { sizes = { 4, 2, 2 }, format = '4v4', split = false },
             { sizes = { 4, 2, 1 }, format = '4v3', split = false },
             { sizes = { 2, 2, 1, 1 }, format = '3v3', split = false },
-            { sizes = { 2, 2, 1 } },
+            { sizes = { 2, 2, 1 }, format = '3v2', split = false },
+            { sizes = { 3, 2 }, format = '3v2', split = false },
+            { sizes = { 3, 3 }, format = '3v3', split = false },
+            { sizes = { 2, 2 }, format = '2v2', split = false },
+            { sizes = { 2, 1 }, format = '2v1', split = false },
+            { sizes = { 1, 1 }, format = '1v1', split = false },
+            { sizes = { 5, 4, 1 }, format = '5v5', split = false },
+            { sizes = { 1 } },
         }) do
             local list = {}
             for i, s in ipairs(c.sizes) do list[i] = e(s, 1000) end

@@ -6,12 +6,26 @@ local T = Config.Text
 local queues = {}     -- [key] = { entries por ordem de chegada }
 local partyEntry = {} -- [partyId] = entry
 local lastJoin = {}   -- [key] = os.time() da última entrada nova na fila (apaga as recusas de partidas alternativas)
-local altPending = {} -- [modeId] = partida alternativa à espera de aceitação (os jogadores continuam na fila, reservados)
+local altPending = {} -- [match] = true: propostas alternativas à espera de aceitação (os jogadores continuam na fila, reservados)
 local fillInvites = {} -- [partyId] = { mode, from, expiresAt }: pedido para completar uma partida de outra fila
 local MM = Config.Matchmaking
-local ALT = MM.Alternatives or {}
-local modes = {}
-for _, mode in ipairs(Config.Modes) do modes[mode.id] = mode end
+local ALT = MM.Alternatives
+local modes, bySize, maxTeam = {}, {}, 1
+for _, mode in ipairs(Config.Modes) do
+    modes[mode.id] = mode
+    bySize[#bySize + 1] = mode
+    maxTeam = math.max(maxTeam, mode.teamSize)
+end
+table.sort(bySize, function(a, b) return a.teamSize < b.teamSize end)
+local altQueues = {}
+for _, id in ipairs(ALT and ALT.Queues or {}) do altQueues[id] = true end
+local altFormats = ALT and Matchmaker.Formats(maxTeam, ALT.MaxDiff or 1) or {}
+
+--- Modo onde se joga uma partida alternativa: o mais pequeno onde a equipa maior cabe (2v1 → 2v2, 4v3 → 5v5).
+local function altModeFor(a)
+    for _, mode in ipairs(bySize) do if mode.teamSize >= a then return mode end end
+    return bySize[#bySize]
+end
 
 local function fail(message) return { ok = false, error = message } end
 
@@ -73,7 +87,7 @@ end
 function Matchmaking.QueueInfo(partyId)
     local entry = partyEntry[partyId]
     if not entry then return end
-    return { mode = entry.mode, elapsed = os.time() - entry.joinedAt, alt = ALT[entry.mode] ~= nil }
+    return { mode = entry.mode, elapsed = os.time() - entry.joinedAt, alt = altQueues[entry.mode] == true }
 end
 
 --- Jogadores à procura por modo: { ['5v5'] = n, ... }
@@ -191,7 +205,7 @@ local function createAlt(mode, res)
     for _, list in ipairs({ A, B }) do
         for _, piece in ipairs(list) do piece.origin.reserved = match end
     end
-    altPending[mode.id] = match
+    altPending[match] = true
     return match
 end
 
@@ -213,13 +227,13 @@ function Matchmaking.CommitAlt(match)
             end
         end
     end
-    if altPending[match.mode] == match then altPending[match.mode] = nil end
+    altPending[match] = nil
 end
 
 --- A proposta não arrancou: todos continuam na fila no mesmo lugar. decliners = { [partyId] = true } ficam sem
 --- propostas alternativas durante algum tempo. Corre depois de Matches.Finish (que os pôs "Disponível").
 function Matchmaking.ReleaseAlt(match, decliners, text)
-    if altPending[match.mode] == match then altPending[match.mode] = nil end
+    altPending[match] = nil
     local now, seen = os.time(), {}
     for _, piece in ipairs(match.entries) do
         local e = piece.origin
@@ -240,7 +254,7 @@ end
 
 --- Pede a quem está sozinho (ou em dupla) noutras filas para completar uma partida a que faltam poucos jogadores.
 local function askFill(mode, list, now)
-    local f = ALT[mode.id] and ALT[mode.id].Fill
+    local f = ALT and ALT.Fill and ALT.Fill[mode.id]
     local anchor = list[1]
     if not f or not anchor or now - anchor.joinedAt < (f.After or 0) then return end
     local need = mode.teamSize * 2 - playersIn(list)
@@ -357,15 +371,24 @@ CreateThread(function()
         Wait(Config.Matchmaking.Tick)
         local now = os.time()
 
+        -- Propostas alternativas pendentes: se uma das filas de onde vêm os jogadores já tem gente para a partida
+        -- normal, a normal tem prioridade e a proposta cai (todos continuam na fila).
+        for match in pairs(altPending) do
+            if match.closed or match.phase ~= 'accept' then
+                altPending[match] = nil
+            else
+                for _, piece in ipairs(match.entries) do
+                    local key = piece.origin and piece.origin.key
+                    if key and modes[key] and playersIn(queues[key]) >= modes[key].teamSize * 2 then
+                        Matches.CancelAlt(match, T.AltUpgraded, {})
+                        break
+                    end
+                end
+            end
+        end
+
         for modeId, list in pairs(queues) do
             local mode = modes[modeId]
-
-            -- Proposta alternativa pendente: se já há jogadores para a partida normal, a normal tem prioridade.
-            local pending = altPending[modeId]
-            if pending and (pending.closed or pending.phase ~= 'accept') then altPending[modeId], pending = nil, nil end
-            if pending and playersIn(list) >= mode.teamSize * 2 then
-                Matches.CancelAlt(pending, T.AltUpgraded, {})
-            end
 
             -- Procura normal (sem alterações), só com quem não está reservado.
             while true do
@@ -382,18 +405,27 @@ CreateThread(function()
                 end
             end
 
-            -- Faltam poucos: pede a jogadores de outras filas; sem ninguém, propõe uma partida alternativa.
-            local alt = ALT[modeId]
-            if alt and #list > 0 then
-                askFill(mode, list, now)
-                if not altPending[modeId] then
-                    local candidates = altEntries(list, modeId, now)
-                    local anchor = candidates[1]
-                    if anchor and now - anchor.joinedAt >= (alt.After or 18) then
-                        local res = Matchmaker.FindAlternative(candidates, alt.Formats, now)
-                        if res then createAlt(mode, res) end
-                    end
+            -- Faltam poucos para a partida normal: pede a jogadores de outras filas.
+            if #list > 0 then askFill(mode, list, now) end
+        end
+
+        -- Partidas alternativas: junta quem espera em todas as filas (por ordem de chegada) e propõe a maior combinação
+        -- possível; repete enquanto sobrar gente para outra proposta.
+        if ALT then
+            while true do
+                local pool = {}
+                for key in pairs(altQueues) do
+                    for _, e in ipairs(altEntries(queues[key] or {}, key, now)) do pool[#pool + 1] = e end
                 end
+                table.sort(pool, function(a, b)
+                    if a.joinedAt ~= b.joinedAt then return a.joinedAt < b.joinedAt end
+                    return a.partyId < b.partyId
+                end)
+                local anchor = pool[1]
+                if not anchor or now - anchor.joinedAt < (ALT.After or 15) then break end
+                local res = Matchmaker.FindAlternative(pool, altFormats, now)
+                if not res then break end
+                createAlt(altModeFor(res.a), res)
             end
         end
 

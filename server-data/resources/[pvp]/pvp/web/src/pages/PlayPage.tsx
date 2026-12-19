@@ -107,10 +107,10 @@ export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run
                 <span>{t('À procura de partida')}</span>
                 <span className="mono">{formatClock(now - queue.startedAt)}</span>
               </div>
-              {mode.teamSize > 1 && searchingCount < mode.teamSize * 2 && (
+              {searchingCount < mode.teamSize * 2 && (
                 <div className="searching-alt">
                   {t('{0}/{1} jogadores', searchingCount, mode.teamSize * 2)}
-                  {queue.alt && <> · {t('se faltar gente, propomos uma partida mais pequena')}</>}
+                  {queue.alt && <> · {t('se faltar gente, propomos outra combinação')}</>}
                 </div>
               )}
               </div>

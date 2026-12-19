@@ -20,6 +20,7 @@ export function MatchFound({ match, modes, run }: Props) {
   const frac = Math.min(1, left / total)
   const modeLabel = modes.find(m => m.id === match.mode)?.label ?? match.mode
   const alt = match.alt
+  const altLabel = alt ? `${alt.mine}v${alt.theirs}` : ''
   const accepted = match.accepted ?? 0
   const players = match.total ?? 0
   const sent = useRef(false)
@@ -47,7 +48,7 @@ export function MatchFound({ match, modes, run }: Props) {
         {!alt && <img className="mf-emblem" src="./logo.webp" alt="" draggable={false} />}
         <h2 className="mf-title">{alt ? t('Partida alternativa') : t('Partida encontrada')}</h2>
         <div className="mf-meta">
-          <span>{alt ? alt.format : modeLabel}</span>
+          <span>{alt ? altLabel : modeLabel}</span>
           <i />
           <b className="mono">{accepted}/{players}</b>
         </div>
@@ -56,17 +57,17 @@ export function MatchFound({ match, modes, run }: Props) {
         </div>
         {alt && (
           <div className="mf-alt">
-            <span>{t('Não há jogadores para um {0}. A tua equipa tem {1}, a outra tem {2}.', modeLabel, alt.mine, alt.theirs)}</span>
+            <span>{t('Não há jogadores para uma partida normal. A tua equipa tem {0}, a outra tem {1}.', alt.mine, alt.theirs)}</span>
             {alt.mine < alt.theirs && <span>{t('Se perderem, perdem só metade do MMR.')}</span>}
             {alt.split && <span className="mf-alt-warn">{t('O teu grupo fica separado nesta partida.')}</span>}
           </div>
         )}
         <button className="mf-accept" disabled={match.meAccepted} onClick={accept}>
-          {match.meAccepted ? t('Aceite') : alt ? t('Jogar {0}', alt.format) : t('Aceitar')}
+          {match.meAccepted ? t('Aceite') : alt ? t('Jogar {0}', altLabel) : t('Aceitar')}
         </button>
         {match.meAccepted
           ? <small className="mf-wait">{t('À espera dos outros jogadores…')}</small>
-          : <button className="mf-decline" onClick={decline}>{alt ? t('Esperar pelo {0}', modeLabel) : t('Recusar')}</button>}
+          : <button className="mf-decline" onClick={decline}>{alt ? t('Continuar à procura') : t('Recusar')}</button>}
       </div>
     </div>
   )
