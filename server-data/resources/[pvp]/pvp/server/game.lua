@@ -1902,6 +1902,7 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     local tpl = game.players[target]
     if target == sender or playerGame[target] ~= game or not tpl or not tpl.alive or tpl.left then return end
     tpl.lastHit = { by = sender, headshot = Game.IsHeadshot(data.hitComponent), at = now } -- só para o killfeed e as estatísticas
+    if Anticheat and Anticheat.Hit then Anticheat.Hit(sender, target, tpl.lastHit.headshot, game.match.id) end -- mira
     local amount = math.min(100, math.max(0, math.floor((tonumber(data.weaponDamage) or 0) + 0.5)))
     if amount == 0 then return end
     pl.damage = (pl.damage or 0) + amount -- estatística do ecrã final

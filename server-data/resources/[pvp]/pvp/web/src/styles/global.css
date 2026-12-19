@@ -3006,3 +3006,12 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .adm-restart-clock { font-size: 28px; font-weight: 800; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 .adm-restart-num { width: 80px; padding: 6px 8px; }
 .adm-restart input[type="time"] { padding: 8px 10px; color: inherit; width: 140px; }
+
+/* Clip de um report do anti-batota (AdminPage ClipViewer) */
+.adm-clip { width: 720px; max-width: 92vw; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.adm-clip-head { display: flex; align-items: center; gap: 10px; }
+.adm-clip-head span { margin-left: auto; opacity: .7; font-variant-numeric: tabular-nums; }
+.adm-clip img { width: 100%; height: 405px; object-fit: contain; background: #000; border-radius: 8px; }
+.adm-clip-bar { display: flex; align-items: center; gap: 10px; }
+.adm-clip-bar input { flex: 1; }
+.adm-clip-bar small { opacity: .7; font-variant-numeric: tabular-nums; }

@@ -44,9 +44,11 @@ local function matchField(m)
 end
 
 --- Guarda o report (aparece na aba Admin) e avisa os admins ligados.
-local function store(kind, reporter, target, reason, details, match)
+--- done(id) (opcional) recebe o id do report gravado.
+local function store(kind, reporter, target, reason, details, match, done)
     MySQL.insert([[INSERT INTO pvp_reports (kind, reporter, target, reason, details, match_info) VALUES (?, ?, ?, ?, ?, ?)]],
-        { kind, reporter, target.identifier, reason, Utils.Truncate(details, 600), Utils.Truncate(matchField(match).value, 120) })
+        { kind, reporter, target.identifier, reason, Utils.Truncate(details, 600), Utils.Truncate(matchField(match).value, 120) },
+        function(id) if done and id then done(id) end end)
     local text = T.AdminNewReport:format(Reports.Clean(target.name, 32))
     for src in pairs(PVP.Players) do
         if Admin.IsMod(src) then PVP.Notify(src, 'info', text) end
@@ -76,7 +78,7 @@ end
 
 --- Deteção do anti-batota (server/anticheat.lua): fica na aba Admin (reports do tipo anticheat) e vai para o Discord.
 --- action = o que foi feito ('log', 'kick', 'ban'); banId quando houve ban.
-function Reports.Detection(src, info)
+function Reports.Detection(src, info, done)
     local p = info.player or PVP.Players[src] or {}
     local name = p.name or GetPlayerName(src) or ('#' .. tostring(src))
     local identifier = p.identifier
@@ -86,7 +88,7 @@ function Reports.Detection(src, info)
     local details = table.concat(lines, '\n')
     if identifier then
         store('anticheat', nil, { identifier = identifier, name = name },
-            Utils.Truncate(('Anti-batota: %s'):format(info.label), 60), details, info.match)
+            Utils.Truncate(('Anti-batota: %s'):format(info.label), 60), details, info.match, done)
     end
     send({
         title = ('🛡️ Anti-batota: %s'):format(Reports.Clean(info.label, 80)),

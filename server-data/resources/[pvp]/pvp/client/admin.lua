@@ -1,5 +1,5 @@
 -- Aba Admin (client): só reencaminha para o servidor, que verifica a permissão em cada ação.
-for _, name in ipairs({ 'get', 'kick', 'ban', 'unban', 'endMatch', 'spectate', 'closeReport', 'store', 'warn', 'restart' }) do
+for _, name in ipairs({ 'get', 'kick', 'ban', 'unban', 'endMatch', 'spectate', 'closeReport', 'clip', 'store', 'warn', 'restart' }) do
     PVP.Forward('admin:' .. name, 'pvp:admin:' .. name)
 end
 

@@ -89,6 +89,79 @@ CreateThread(function()
     end
 end)
 
+-- ------------------------------------------------------------------ mira (aimbot, silent aim, magic bullet)
+
+local A = C.Aim or {}
+local DAMAGE_BULLET = 3
+
+--- Ângulo (graus, no plano) entre para onde o ped está virado e a direção até ao ponto.
+local function facingAngle(ped, to)
+    local from, f = GetEntityCoords(ped), GetEntityForwardVector(ped)
+    local dx, dy = to.x - from.x, to.y - from.y
+    local len, flen = math.sqrt(dx * dx + dy * dy), math.sqrt(f.x * f.x + f.y * f.y)
+    if len < 3.0 or flen < 0.01 then return nil end -- muito perto: o ângulo não diz nada
+    local cos = math.max(-1.0, math.min(1.0, (f.x * dx + f.y * dy) / (len * flen)))
+    return math.deg(math.acos(cos))
+end
+
+-- Quando levo um tiro de outro jogador: havia linha de vista? estava virado para mim? O servidor só aceita isto se
+-- também viu o acerto, e decide (server/anticheat.lua). Só se manda quando há algo estranho.
+AddEventHandler('gameEventTriggered', function(name, args)
+    if name ~= 'CEventNetworkEntityDamage' or type(args) ~= 'table' or not C.Enabled then return end
+    if not (Game and Game.state and Game.state.phase == 'live') then return end
+    local me, attacker = PlayerPedId(), args[2]
+    if args[1] ~= me or not attacker or attacker == 0 or attacker == me or not DoesEntityExist(attacker) or not IsPedAPlayer(attacker) then return end
+    local weapon = math.tointeger(tonumber(args[7])) or 0
+    if weapon == 0 or try(GetWeaponDamageType, weapon) ~= DAMAGE_BULLET or IsPedInAnyVehicle(attacker, false) then return end
+    local player = NetworkGetPlayerIndexFromPed(attacker)
+    if player == -1 then return end
+    local sid = GetPlayerServerId(player)
+    local angle = facingAngle(attacker, GetEntityCoords(me))
+    local los = HasEntityClearLosToEntity(attacker, me, 17)
+    if los and (not angle or angle < A.SilentAngle) then return end
+    CreateThread(function()
+        -- O atirador que espreita uma esquina ainda aparece atrás da parede uns ms (rede): volta a ver um pouco depois.
+        Wait(200)
+        if not DoesEntityExist(attacker) then return end
+        if not los then los = HasEntityClearLosToEntity(attacker, PlayerPedId(), 17) end
+        TriggerServerEvent('pvp:ac:hit', sid, los == true, angle)
+    end)
+end)
+
+-- Gravação do ecrã (só de quem o servidor marcou como suspeito): frames pequenos dos últimos segundos, em memória.
+local recordUntil, frames, recording = 0, {}, false
+
+RegisterNetEvent('pvp:ac:record', function(seconds)
+    recordUntil = math.max(recordUntil, GetGameTimer() + (tonumber(seconds) or 60) * 1000)
+    if recording then return end
+    recording = true
+    CreateThread(function()
+        local every = math.floor(1000 / math.max(1, A.ClipFps or 3))
+        local keep = ((A.ClipSeconds or 10) + 3) * 1000
+        while GetGameTimer() < recordUntil do
+            local started = GetGameTimer()
+            local img = PVP.CaptureScreen and PVP.CaptureScreen(A.ClipWidth, A.ClipQuality)
+            if img then frames[#frames + 1] = { at = started, img = img } end
+            while frames[1] and started - frames[1].at > keep do table.remove(frames, 1) end
+            Wait(math.max(50, every - (GetGameTimer() - started)))
+        end
+        recording, frames = false, {}
+    end)
+end)
+
+-- Report feito: manda os últimos segundos (mais 2 s depois, para se ver o resultado do tiro).
+RegisterNetEvent('pvp:ac:clip', function(reportId, seconds)
+    CreateThread(function()
+        Wait(2000)
+        local now, out = GetGameTimer(), {}
+        local span = ((tonumber(seconds) or 10) + 2) * 1000
+        for _, f in ipairs(frames) do
+            if now - f.at <= span then out[#out + 1] = { t = f.at - now, img = f.img } end
+        end
+        if #out > 0 then TriggerLatentServerEvent('pvp:ac:clip', 250000, reportId, out) end
+    end)
+end)
+
 -- Sinal de vida: se as threads deste ficheiro forem mortas (executor), o servidor deixa de o receber.
 -- Primeiro também manda a lista de recursos do jogo (um que o servidor não tem foi injetado).
 CreateThread(function()

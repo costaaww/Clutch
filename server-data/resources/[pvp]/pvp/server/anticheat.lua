@@ -77,6 +77,8 @@ local function matchInfo(src)
 end
 
 --- Regista uma deteção. Ao chegar aos strikes da deteção (dentro de Window segundos) aplica o castigo.
+local requestClip -- definida na secção 4 (mira)
+
 function Anticheat.Detect(src, kind, detail)
     src = srcOf(src)
     local d = C.Detections[kind]
@@ -130,7 +132,9 @@ function Anticheat.Detect(src, kind, detail)
         print(('^1[pvp] anti-batota expulsou %s: %s^7'):format(name, d.label))
         DropPlayer(tostring(src), T.KickMessage:format('Anti-batota: ' .. d.label))
     else
-        Reports.Detection(src, info)
+        -- Mira (aimbot, silent aim, magic bullet): o report leva um clip dos últimos segundos do ecrã do jogador.
+        local clip = C.Aim and C.Aim.ClipKinds and C.Aim.ClipKinds[kind] and requestClip
+        Reports.Detection(src, info, clip and function(reportId) clip(src, reportId) end or nil)
     end
 end
 
@@ -265,8 +269,9 @@ end
 
 --- Verifica um jogador vivo numa ronda ao vivo (uma vez por segundo).
 local function checkLive(src, pl, ped, now)
-    if call(GetPlayerInvincible, src) == true then
-        Anticheat.Detect(src, 'godmode', 'invencível (lido no servidor)')
+    local inv = call(GetPlayerInvincible, src)
+    if inv == true or inv == 1 then
+        Anticheat.Detect(src, 'godmodesrv', 'invencível (lido no servidor)')
     end
 
     local health, armour = GetEntityHealth(ped), GetPedArmour(ped)
@@ -342,6 +347,126 @@ CreateThread(function()
     end
 end)
 
+-- ------------------------------------------------------------------ 4. mira e anti-ESP
+
+local A = C.Aim or {}
+local aimStats = {}  -- [src] = { match, hits, heads, flagged }: acertos em jogadores nesta partida
+local lastHits = {}  -- [vítima] = { [atirador] = GetGameTimer() } (o servidor viu esse tiro)
+local recordUntil = {} -- [src] = GetGameTimer() até quando o client está a gravar
+local clipWanted = {}  -- [src] = { [reportId] = GetGameTimer() do pedido }
+local culled = {}      -- [src] = raio de culling aplicado
+
+--- Começa (ou prolonga) a gravação do ecrã de um suspeito: só grava quem já deu sinais, para não pesar a ninguém.
+local function record(src)
+    if not A.ClipKinds then return end
+    local now = GetGameTimer()
+    if (recordUntil[src] or 0) - now > A.RecordSeconds * 500 then return end -- ainda tem mais de metade do tempo
+    recordUntil[src] = now + A.RecordSeconds * 1000
+    TriggerClientEvent('pvp:ac:record', src, A.RecordSeconds)
+end
+
+function requestClip(src, reportId)
+    if not reportId or not GetPlayerName(src) then return end
+    clipWanted[src] = clipWanted[src] or {}
+    clipWanted[src][reportId] = GetGameTimer()
+    TriggerClientEvent('pvp:ac:clip', src, reportId, A.ClipSeconds)
+end
+
+--- Acerto de um jogador noutro, já validado em server/game.lua (weaponDamageEvent).
+function Anticheat.Hit(attacker, victim, headshot, matchId)
+    lastHits[victim] = lastHits[victim] or {}
+    lastHits[victim][attacker] = GetGameTimer()
+    local s = aimStats[attacker]
+    if not s or s.match ~= matchId then
+        s = { match = matchId, hits = 0, heads = 0 }
+        aimStats[attacker] = s
+    end
+    s.hits = s.hits + 1
+    if headshot then s.heads = s.heads + 1 end
+    local ratio = s.heads / s.hits
+    if s.hits >= A.RecordMinHits and ratio >= A.RecordRatio then record(attacker) end
+    if not s.flagged and s.hits >= A.HeadshotMinHits and ratio >= A.HeadshotRatio then
+        s.flagged = true -- uma vez por partida
+        Anticheat.Detect(attacker, 'aimbot', ('%d%% dos acertos na cabeça (%d de %d)'):format(math.floor(ratio * 100 + 0.5), s.heads, s.hits))
+    end
+end
+
+--- Pura: o que um relatório da vítima diz sobre o tiro. Devolve a deteção e o detalhe, ou nil.
+function Anticheat.JudgeHit(los, angle)
+    if los == false then return 'magicbullet', 'acertou sem linha de vista' end
+    angle = tonumber(angle)
+    if angle and angle >= A.SilentAngle and angle <= 180 then
+        return 'silentaim', ('acertou a %.0f° de para onde estava virado'):format(angle)
+    end
+end
+
+-- A vítima (cujo jogo o atirador não controla) diz se havia linha de vista e para onde o atirador estava virado.
+-- Só conta se o servidor viu esse acerto há pouco: ninguém consegue incriminar outro jogador com isto.
+RegisterNetEvent('pvp:ac:hit', function(attacker, los, angle)
+    local src = source
+    attacker = math.tointeger(tonumber(attacker))
+    if not attacker or attacker == src or not Utils.Throttle(src, 'ac:hit', 150) then return end
+    local t = lastHits[src] and lastHits[src][attacker]
+    if not t or GetGameTimer() - t > 2500 then return end
+    local game, pl = Game.PlayerState(attacker)
+    if not pl or pl.left or Game.PlayerState(src) ~= game or game.phase ~= 'live' then return end
+    local kind, detail = Anticheat.JudgeHit(los, angle)
+    if not kind then return end
+    record(attacker)
+    local victim = PVP.Players[src]
+    Anticheat.Detect(attacker, kind, ('%s em %s'):format(detail, victim and victim.name or ('#' .. src)))
+end)
+
+-- Clip pedido depois de um report: frames { t = ms antes do pedido (negativo), img = data URI } → pvp_report_clips.
+RegisterNetEvent('pvp:ac:clip', function(reportId, frames)
+    local src = source
+    reportId = math.tointeger(tonumber(reportId))
+    local want = clipWanted[src]
+    if not reportId or not want or not want[reportId] or GetGameTimer() - want[reportId] > 120000 then return end
+    want[reportId] = nil
+    local clean = Anticheat.CleanClip(frames)
+    if not clean then return end
+    MySQL.insert('INSERT IGNORE INTO pvp_report_clips (report_id, frames) VALUES (?, ?)', { reportId, json.encode(clean) })
+end)
+
+--- Pura: só frames válidos (imagens pequenas, até MaxFrames). nil se não houver nenhum.
+function Anticheat.CleanClip(frames)
+    if type(frames) ~= 'table' then return nil end
+    local out, total = {}, 0
+    for i = 1, math.min(#frames, A.MaxFrames) do
+        local f = frames[i]
+        local img = type(f) == 'table' and f.img
+        local t = type(f) == 'table' and tonumber(f.t)
+        if type(img) == 'string' and t and #img <= A.MaxFrameBytes and (img:match('^data:image/webp;base64,') or img:match('^data:image/jpeg;base64,'))
+            and not img:find('[^%w%+/=:;,%-]') then
+            total = total + #img
+            if total > A.MaxClipBytes then break end
+            out[#out + 1] = { t = math.floor(t), img = img }
+        end
+    end
+    return #out > 0 and out or nil
+end
+
+-- Anti-ESP: numa ronda, um jogador vivo só recebe do servidor o que está a menos de CullRadius metros. Um menu
+-- não consegue desenhar quem o jogo não conhece. Mortos (a ver colegas), staff e lobby ficam com o normal (0).
+local function applyCulling(src, radius)
+    if culled[src] == radius then return end
+    culled[src] = radius
+    pcall(SetPlayerCullingRadius, src, radius + 0.0)
+end
+
+CreateThread(function()
+    while true do
+        Wait(1000)
+        local radius = A.CullRadius or 0
+        for src in pairs(PVP.Players) do
+            local game, pl = Game.PlayerState(src)
+            local on = radius > 0 and pl and not pl.left and pl.alive and (game.phase == 'live' or game.phase == 'buy')
+            applyCulling(src, on and radius or 0)
+        end
+    end
+end)
+
 -- ------------------------------------------------------------------ relatórios do client
 
 -- O que só o próprio jogo consegue ver. O client é do jogador (pode mentir ou calar-se), por isso tudo o que dá
@@ -399,6 +524,7 @@ AddEventHandler('onResourceStart', function(name) restarted[name] = GetGameTimer
 AddEventHandler('playerDropped', function()
     local src = source
     strikes[src], punished[src], heartbeat[src] = nil, nil, nil
+    aimStats[src], lastHits[src], recordUntil[src], clipWanted[src], culled[src] = nil, nil, nil, nil, nil
     for key in pairs(lastLog) do
         if key:match('^(%d+):') == tostring(src) then lastLog[key] = nil end
     end
@@ -409,4 +535,6 @@ assert(h32(-1) == 0xFFFFFFFF and h32('12') == 12 and h32(nil) == nil)
 assert(AMBIENT_EXPLOSION[7] and not AMBIENT_EXPLOSION[2] and not AMBIENT_EXPLOSION[4])
 assert(WEAPON_EXPLOSION[4] and not WEAPON_EXPLOSION[9] and not WEAPON_EXPLOSION[27] and not WEAPON_EXPLOSION[28])
 assert(KNOWN[h32(GetHashKey('WEAPON_PISTOL'))] and not KNOWN[h32(GetHashKey('WEAPON_RPG'))])
+assert(Anticheat.JudgeHit(false, 0) == 'magicbullet' and Anticheat.JudgeHit(true, 170) == 'silentaim' and Anticheat.JudgeHit(true, 20) == nil)
+assert(Anticheat.CleanClip({ { t = -100, img = 'data:image/webp;base64,AAAA' }, { t = 1, img = '<script>' } })[2] == nil)
 assert(isInjected(nil) == false and isInjected('_cfx_internal') == false)

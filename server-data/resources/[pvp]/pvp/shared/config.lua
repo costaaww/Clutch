@@ -927,6 +927,7 @@ Config.Text = {
     AdminUnbanned = '%s foi desbanido.',
     AdminNotBanned = 'Esse jogador não está banido.',
     AdminNewReport = 'Novo report contra %s. Vê a aba Admin.',
+    ClipMissing = 'Este report não tem clip.',
     AdminReportClosed = 'Report marcado como resolvido.',
     WarningUsage = 'Uso: /aviso <mensagem>',
     WarningEmpty = 'Escreve a mensagem do aviso.',
@@ -977,6 +978,7 @@ Config.Anticheat = {
         projectile = { action = 'kick', strikes = 1, label = 'Projétil de arma não entregue' },
         -- Estado do próprio jogador durante a partida (lido no servidor e no client)
         godmode    = { action = 'ban',  strikes = 2, label = 'Godmode (invencível)' },
+        godmodesrv = { action = 'log',  strikes = 3, label = 'Godmode (lido no servidor)' }, -- novo a 19/12: por validar
         health     = { action = 'kick', strikes = 2, label = 'Vida/colete acima do máximo ou a subir sozinho' },
         weapon     = { action = 'kick', strikes = 2, label = 'Arma na mão que o servidor não entregou' },
         damage     = { action = 'ban',  strikes = 2, label = 'Multiplicador de dano alterado' },
@@ -988,6 +990,10 @@ Config.Anticheat = {
         killmenu   = { action = 'kick', strikes = 5, label = 'Tiros com arma que não está na mão (menu de kill)' },
         ptfx       = { action = 'log',  strikes = 5, label = 'Efeitos de partículas em rede' },
         heartbeat  = { action = 'kick', strikes = 1, label = 'Anti-batota parado no client' },
+        -- Mira (19/12): heurísticas novas, só report (com clip) até serem validadas no servidor ao vivo.
+        magicbullet = { action = 'log', strikes = 4, label = 'Magic bullet (acertos sem linha de vista)' },
+        silentaim   = { action = 'log', strikes = 4, label = 'Silent aim (acertos para onde não está virado)' },
+        aimbot      = { action = 'log', strikes = 1, label = 'Aimbot (percentagem de headshots anormal)' },
         resource   = { action = 'kick', strikes = 1, label = 'Recurso do servidor parado no client' },
     },
     Limits = {
@@ -1000,6 +1006,25 @@ Config.Anticheat = {
         VehicleFactor = 2.5,
         FloatTime = 2500,      -- ms parado no ar (sem cair nem saltar) até contar como NoClip
         DamageModifier = 1.05, -- multiplicador de dano acima disto = batota (o jogo usa 1,0)
+    },
+    -- Mira e anti-ESP (server/anticheat.lua secção 4, client/anticheat.lua)
+    Aim = {
+        CullRadius = 250.0,     -- anti-ESP: numa ronda, vivo, só se recebe quem está a menos disto (0 = normal do OneSync, 424 m)
+        SilentAngle = 75.0,     -- graus entre para onde o atirador está virado e a vítima (visto no jogo da vítima)
+        HeadshotMinHits = 25,   -- aimbot: acertos em jogadores na partida antes de contar a percentagem…
+        HeadshotRatio = 0.65,   -- …e a partir desta fração na cabeça conta (jogadores bons andam pelos 0,25–0,40)
+        RecordMinHits = 10,     -- começa a gravar o ecrã a partir de 10 acertos com RecordRatio na cabeça
+        RecordRatio = 0.5,
+        RecordSeconds = 120,    -- o suspeito grava durante isto depois do último sinal
+        ClipSeconds = 10,       -- duração do clip guardado no report
+        ClipFps = 3,
+        ClipWidth = 480,
+        ClipQuality = 0.45,
+        MaxFrames = 40,
+        MaxFrameBytes = 90000,
+        MaxClipBytes = 2500000,
+        ClipDays = 30,          -- clips mais antigos são apagados no arranque
+        ClipKinds = { magicbullet = true, silentaim = true, aimbot = true },
     },
     -- Eventos que só menus de batota disparam (de recursos que este servidor NÃO tem). Disparar um = honeypot.
     -- Nunca pôr aqui eventos de recursos instalados (es_extended, esx_skin, ox_lib, pma-voice…).

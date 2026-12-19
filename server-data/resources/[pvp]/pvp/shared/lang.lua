@@ -152,6 +152,7 @@ Lang.en = {
     ['%s foi desbanido.'] = '%s was unbanned.',
     ['Esse jogador não está banido.'] = 'That player is not banned.',
     ['Novo report contra %s. Vê a aba Admin.'] = 'New report against %s. Check the Admin tab.',
+    ['Este report não tem clip.'] = 'This report has no clip.',
     ['Report marcado como resolvido.'] = 'Report marked as resolved.',
     ['Uso: /aviso <mensagem>'] = 'Usage: /aviso <message>',
     ['Escreve a mensagem do aviso.'] = 'Write the warning message.',

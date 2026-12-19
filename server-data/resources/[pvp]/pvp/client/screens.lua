@@ -31,6 +31,9 @@ local function capture(width, quality)
     return out ~= '' and out or nil
 end
 
+-- O anti-batota grava o ecrã de suspeitos com esta mesma captura (client/anticheat.lua).
+PVP.CaptureScreen = capture
+
 RegisterNetEvent('pvp:screens:thumb', function(width, quality)
     if busy or liveOn then return end
     busy = true

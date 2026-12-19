@@ -19,7 +19,7 @@ interface AdminBan {
 }
 interface AdminReport {
   id: number; kind: 'player' | 'anticheat'; reason: string; details: string; match?: string
-  status: 'open' | 'closed'; created: number; handledAt?: number; handledBy?: string; banned?: boolean
+  status: 'open' | 'closed'; created: number; handledAt?: number; handledBy?: string; banned?: boolean; clip?: boolean
   target: { pid: number; name: string }; reporter?: { pid: number; name: string }
 }
 interface AdminData extends Result {
@@ -63,6 +63,40 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <div className="adm-field"><span>{t(label)}</span><div>{children}</div></div>
 }
 
+interface ClipFrame { t: number; img: string }
+
+/** Clip de um report do anti-batota: frames do ecrã do jogador (t = ms antes do report), tocados no ritmo real. */
+function ClipViewer({ frames, onClose }: { frames: ClipFrame[]; onClose: () => void }) {
+  const [i, setI] = useState(0)
+  const [playing, setPlaying] = useState(true)
+  useEffect(() => {
+    if (!playing || !frames.length) return
+    const next = (i + 1) % frames.length
+    const gap = next === 0 ? 800 : Math.min(1000, Math.max(60, frames[next].t - frames[i].t))
+    const timer = setTimeout(() => setI(next), gap)
+    return () => clearTimeout(timer)
+  }, [i, playing, frames])
+  const f = frames[i]
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal adm-clip" onMouseDown={e => e.stopPropagation()}>
+        <div className="adm-clip-head">
+          <b>{t('Clip do report')}</b>
+          <span>{f ? `${(f.t / 1000).toFixed(1)} s` : ''}</span>
+          <button className="btn ghost small" onClick={onClose}>×</button>
+        </div>
+        {f && <img src={f.img} alt="" />}
+        <div className="adm-clip-bar">
+          <button className="btn small" onClick={() => setPlaying(p => !p)}>{t(playing ? 'Pausa' : 'Reproduzir')}</button>
+          <input type="range" min={0} max={Math.max(0, frames.length - 1)} value={i}
+            onChange={e => { setPlaying(false); setI(Number(e.target.value)) }} />
+          <small>{i + 1}/{frames.length}</small>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** Aba Admin. Só aparece quando o servidor diz que o jogador é admin; o servidor volta a verificar cada ação. */
 export function AdminPage({ run, full }: { run: (event: string, data?: object) => Promise<Result>; full: boolean }) {
   const [page, setPage] = useState<'mod' | 'store' | 'restart'>('mod')
@@ -92,6 +126,7 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
   const [pid, setPid] = useState('')
   const [reason, setReason] = useState('')
   const [hours, setHours] = useState(24)
+  const [clip, setClip] = useState<ClipFrame[] | null>(null)
 
   // Bans e reports pesquisam na base de dados; jogadores e partidas filtram aqui.
   const load = useCallback(async () => {
@@ -131,6 +166,11 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
   }
 
   const toggle = (key: string) => setOpen(o => (o === key ? null : key))
+
+  const showClip = async (id: number) => {
+    const res = (await run('admin:clip', { id })) as Result & { frames?: ClipFrame[] }
+    if (res.ok && Array.isArray(res.frames) && res.frames.length) setClip(res.frames)
+  }
 
   const qp = qPlayers.trim().toLowerCase()
   const players = list(data?.players).filter(p => !qp || has(p.name, qp) || has(p.pid, qp))
@@ -233,6 +273,7 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
                       <div className="adm-name">
                         {r.target.name} <small className="adm-pid">#{r.target.pid}</small>
                         {r.kind === 'anticheat' && <span className="tag accent">{t('Anti-batota')}</span>}
+                        {r.clip && <span className="tag">{t('Clip')}</span>}
                         {r.banned && <span className="tag">{t('Banido')}</span>}
                       </div>
                       <div className="adm-sub">{t(r.reason)} · {date(r.created)}</div>
@@ -250,6 +291,7 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
                         {r.status === 'open' ? t('Aberto') : `${t('Resolvido')} · ${r.handledBy ?? '—'} · ${date(r.handledAt)}`}
                       </Field>
                       <div className="adm-actions">
+                        {r.clip && <button className="btn small" onClick={() => showClip(r.id)}>{t('Ver clip')}</button>}
                         {!r.banned && <button className="btn ghost small" onClick={() => prefillBan(r.target.pid, t(r.reason))}>{t('Banir')}</button>}
                         {r.status === 'open' && (
                           <button className={`btn small ${confirm === `close:${r.id}` ? '' : 'ghost'}`} onClick={() => act(`close:${r.id}`, 'admin:closeReport', { id: r.id })}>
@@ -353,6 +395,7 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
           </div>
         )}
       </section>
+      {clip && <ClipViewer frames={clip} onClose={() => setClip(null)} />}
     </div>
   )
 }

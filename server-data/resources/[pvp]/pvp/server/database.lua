@@ -118,6 +118,16 @@ function DB.Migrate()
   KEY `idx_target` (`target`),
   CONSTRAINT `fk_pvp_reports_target` FOREIGN KEY (`target`) REFERENCES `pvp_players` (`identifier`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    -- Clips dos reports do anti-batota (mira): frames webp dos últimos segundos do ecrã do jogador, em JSON.
+    -- Sem FK (na VPS as FKs novas davam errno 150); apagados ao fim de Config.Anticheat.Aim.ClipDays dias.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_report_clips` (
+  `report_id` BIGINT UNSIGNED NOT NULL,
+  `frames` MEDIUMTEXT NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`report_id`),
+  KEY `idx_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    MySQL.query.await('DELETE FROM pvp_report_clips WHERE created_at < NOW() - INTERVAL ? DAY', { Config.Anticheat.Aim.ClipDays })
     -- VIPs da Loja (subscrições em Coins): uma linha por jogador e nível, com a data de fim.
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_vip` (
   `identifier` VARCHAR(60) NOT NULL,

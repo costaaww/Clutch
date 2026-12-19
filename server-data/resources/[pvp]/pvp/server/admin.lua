@@ -200,7 +200,8 @@ local function reports(q)
         SELECT r.id, r.kind, r.reason, r.details, r.match_info, r.status,
                UNIX_TIMESTAMP(r.created_at) AS created, UNIX_TIMESTAMP(r.handled_at) AS handledAt,
                t.pid AS tPid, t.nickname AS tNick, rp.pid AS rPid, rp.nickname AS rNick, h.pid AS hPid, h.nickname AS hNick,
-               EXISTS(SELECT 1 FROM pvp_bans b WHERE b.identifier = r.target AND %s) AS banned
+               EXISTS(SELECT 1 FROM pvp_bans b WHERE b.identifier = r.target AND %s) AS banned,
+               EXISTS(SELECT 1 FROM pvp_report_clips c WHERE c.report_id = r.id) AS clip
         FROM pvp_reports r
         JOIN pvp_players t ON t.identifier = r.target
         LEFT JOIN pvp_players rp ON rp.identifier = r.reporter
@@ -212,6 +213,7 @@ local function reports(q)
         list[#list + 1] = {
             id = r.id, kind = r.kind, reason = r.reason, details = r.details, match = r.match_info, status = r.status,
             created = num(r.created), handledAt = num(r.handledAt), banned = r.banned == 1 or r.banned == true,
+            clip = r.clip == 1 or r.clip == true,
             target = { pid = r.tPid, name = name(r.tNick, r.tPid) },
             reporter = r.rPid and { pid = r.rPid, name = name(r.rNick, r.rPid) } or nil,
             handledBy = name(r.hNick, r.hPid),
@@ -219,6 +221,17 @@ local function reports(q)
     end
     return list
 end
+
+-- Clip de um report do anti-batota (frames webp dos últimos segundos do ecrã do jogador).
+lib.callback.register('pvp:admin:clip', function(src, data)
+    local _, err = guard(src, 'clip')
+    if err then return err end
+    local id = type(data) == 'table' and math.tointeger(tonumber(data.id))
+    local raw = id and MySQL.scalar.await('SELECT frames FROM pvp_report_clips WHERE report_id = ?', { id })
+    local ok, frames = pcall(json.decode, raw or '')
+    if not ok or type(frames) ~= 'table' then return fail(T.ClipMissing) end
+    return { ok = true, frames = frames }
+end)
 
 -- data = { bans = texto, reports = texto } (pesquisa feita na base de dados; jogadores e partidas filtram na NUI)
 lib.callback.register('pvp:admin:get', function(src, data)
