@@ -494,8 +494,10 @@ function WebAdmin.Redact(line)
         if low:find(v, 1, true) then return '[linha escondida: fala de ' .. v .. ']' end
     end
     line = line:gsub('cfxk_[%w_]+', 'cfxk_***')
-    line = line:gsub('[%w_%-]+%.[%w_%-]+%.[%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-][%w_%-]+', function(t)
-        return #t >= 50 and '***token***' or t end)
+    -- tokens com pontos (JWT, token do bot): uma só passagem, sem retrocesso (o padrão antigo era lento em linhas compridas)
+    line = line:gsub('[%w_%-%.]+', function(t)
+        if #t >= 50 and select(2, t:gsub('%.', '')) >= 2 then return '***token***' end
+    end)
     line = line:gsub('(mysql://)[^%s"\']+', '%1***')
     line = line:gsub('([Pp]ass[%w]*%s*[=:]%s*)[^;%s"\']+', '%1***')
     line = line:gsub('([Bb]ot%s+)[%w_%-%.]+', '%1***')
@@ -512,7 +514,7 @@ local function consolePush(text)
         line = line:gsub('\r', '')
         if line ~= '' then
             consoleSeq = consoleSeq + 1
-            consoleLines[#consoleLines + 1] = { seq = consoleSeq, t = os.time(), text = WebAdmin.Redact(line):sub(1, 2000) }
+            consoleLines[#consoleLines + 1] = { seq = consoleSeq, t = os.time(), text = WebAdmin.Redact(line:sub(1, 2000)) }
             if #consoleLines > ConsoleMax then table.remove(consoleLines, 1) end
         end
     end
