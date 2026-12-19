@@ -269,3 +269,9 @@ RegisterNetEvent('pvp:ffa:staffShow', function(list)
 end)
 
 AddEventHandler('onResourceStop', function(res) if res == GetCurrentResourceName() then clearBlips() end end)
+
+-- Stab City: a roulote do Trevor (parque das roulotes dos Lost, ~49.5, 3744.5) é um IPL que o jogo só carrega na
+-- história. Sem ele fica só a base vazia no meio do FFA.
+CreateThread(function()
+    if not IsIplActive('methtrailer_grp1') then RequestIpl('methtrailer_grp1') end
+end)
