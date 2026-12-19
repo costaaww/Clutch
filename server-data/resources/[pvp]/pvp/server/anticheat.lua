@@ -25,6 +25,10 @@ for _, w in ipairs(Weapons.List) do KNOWN[h32(w.hashKey)] = w end
 -- São canceladas na mesma (ninguém leva dano de explosões), mas não contam como batota.
 local AMBIENT_EXPLOSION = {}
 for _, t in ipairs({ 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 23, 24, 26, 27, 28, 31, 34 }) do AMBIENT_EXPLOSION[t] = true end
+-- Só estas contam como batota (granadas, RPG, bombas, munições explosivas...). O resto (bombas de gasolina, barris,
+-- botijas, carros, aviões, tipos novos do GTA) cancela-se sem report, porque nasce de tiros normais.
+local WEAPON_EXPLOSION = {}
+for _, t in ipairs({ 0, 1, 2, 3, 4, 5, 18, 19, 20, 21, 25, 32, 36, 38, 40, 43, 59 }) do WEAPON_EXPLOSION[t] = true end
 
 local strikes = {}   -- [src] = { [kind] = { times = {}, details = {} } }
 local punished = {}  -- [src] = true: já expulso/banido (não repete)
@@ -161,7 +165,7 @@ AddEventHandler('explosionEvent', function(sender, ev)
     local bx, by, bz = tonumber(ev.posX), tonumber(ev.posY), tonumber(ev.posZ)
     if bx and by and bz and #blasts < 200 then blasts[#blasts + 1] = { x = bx, y = by, z = bz, at = GetGameTimer() } end
     if ruin then return end
-    if AMBIENT_EXPLOSION[kind] and not ev.isInvisible then return end
+    if not WEAPON_EXPLOSION[kind] and not ev.isInvisible then return end
     Anticheat.Detect(sender, 'explosion', ('tipo %d%s%s, dano %.1f'):format(kind, ev.isInvisible and ', invisível' or '',
         ev.isAudible == false and ', sem som' or '', tonumber(ev.damageScale) or 0))
 end)
@@ -214,16 +218,15 @@ AddEventHandler('startProjectileEvent', function(sender, data)
     Anticheat.Detect(sender, 'projectile', ('projétil %s da arma %s'):format(tostring(data.projectileHash), tostring(data.weaponHash)))
 end)
 
--- Fogo em rede (molotov, "fogo nos pés" dos menus). Carros a arder também chegam aqui: só regista.
+-- Fogo e partículas também nascem de tiros em bombas de gasolina, barris e carros a arder: não contam como batota
+-- (davam reports a quem disparava). Fora da Ruína cancelam-se; na Ruína passam, como as explosões.
 AddEventHandler('fireEvent', function(sender)
-    CancelEvent()
-    Anticheat.Detect(sender, 'fire', 'fogo criado em rede')
+    if not inRuin(sender) then CancelEvent() end
 end)
 
 -- Partículas em rede: o jogo não usa nenhuma; os menus enchem o ecrã dos outros com elas.
-AddEventHandler('ptFxEvent', function(sender, data)
-    CancelEvent()
-    Anticheat.Detect(sender, 'ptfx', ('efeito %s'):format(type(data) == 'table' and tostring(data.effectHash) or '?'))
+AddEventHandler('ptFxEvent', function(sender)
+    if not inRuin(sender) then CancelEvent() end
 end)
 
 -- Eventos isco: nenhum recurso deste servidor os usa; só um menu de batota os dispara.
@@ -404,5 +407,6 @@ end)
 -- Testes puros (correm no arranque como os outros módulos).
 assert(h32(-1) == 0xFFFFFFFF and h32('12') == 12 and h32(nil) == nil)
 assert(AMBIENT_EXPLOSION[7] and not AMBIENT_EXPLOSION[2] and not AMBIENT_EXPLOSION[4])
+assert(WEAPON_EXPLOSION[4] and not WEAPON_EXPLOSION[9] and not WEAPON_EXPLOSION[27] and not WEAPON_EXPLOSION[28])
 assert(KNOWN[h32(GetHashKey('WEAPON_PISTOL'))] and not KNOWN[h32(GetHashKey('WEAPON_RPG'))])
 assert(isInjected(nil) == false and isInjected('_cfx_internal') == false)

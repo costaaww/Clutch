@@ -18,6 +18,7 @@ local bagOpen          -- mala aberta (fecha a mais de 3 m)
 local inSafe, leaving, leaveToken = false, false, 0
 local inFarm = false
 local dead = false
+local falseDeadAt = nil -- desde quando está marcado como morto com o ped vivo (ver slowLoop)
 local lastShot = -100000
 local healing, busy, looting = false, false, false
 local deathCam
@@ -1369,6 +1370,17 @@ local function slowLoop()
         local ped = PlayerPedId()
         local pos = GetEntityCoords(ped)
         if not dead and isDead(ped) then onDeath(nil, 0) end
+        -- Dano de fogo ou de explosão (bombas de gasolina) às vezes chega com o bit de morte sem o jogador morrer: ficava
+        -- marcado como morto para sempre (sem loot dos zombies nem interações). Vivo há 3 s = não morreu.
+        if dead and not isDead(ped) and GetEntityHealth(ped) > 100 then
+            falseDeadAt = falseDeadAt or GetGameTimer()
+            if GetGameTimer() - falseDeadAt > 3000 then
+                dead, falseDeadAt = false, nil
+                stopDeathCam()
+            end
+        else
+            falseDeadAt = nil
+        end
         local hidden = Ruin.StaffHidden and Ruin.StaffHidden() -- a staff em noclip ou spectate não passa pelas zonas
         if not dead and not hidden then
             zoneTick(ped, pos)
