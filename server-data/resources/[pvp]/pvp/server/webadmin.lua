@@ -528,10 +528,25 @@ if RegisterConsoleListener then
     end)
 end
 
+-- Respostas pequenas (~10 KB): com jogadores ligados o FXServer não acaba respostas grandes. O browser pede o resto a seguir.
+local ConsoleBudget = 10 * 1024
 local function consoleSince(since)
+    local first, size = #consoleLines + 1, 0
+    if since == 0 then -- primeira vez: as últimas linhas que cabem
+        while first > 1 and size + #consoleLines[first - 1].text + 40 <= ConsoleBudget do
+            first = first - 1
+            size = size + #consoleLines[first].text + 40
+        end
+        return { table.unpack(consoleLines, first) }
+    end
     local out = {}
-    for _, l in ipairs(consoleLines) do if l.seq > since then out[#out + 1] = l end end
-    if #out > 500 then out = { table.unpack(out, #out - 499) } end
+    for _, l in ipairs(consoleLines) do
+        if l.seq > since then
+            size = size + #l.text + 40
+            if size > ConsoleBudget and #out > 0 then break end
+            out[#out + 1] = l
+        end
+    end
     return out
 end
 
@@ -763,11 +778,57 @@ local function serveCached(res, data, err)
     reply(res, 202, { loading = true })
 end
 
-Screens.ServeAdmin = function(_, res)
+-- Com jogadores ligados o HTTP do FXServer deixa de acabar respostas grandes (o admin.html parava nos ~21 KB de 56 KB).
+-- Por isso a página vai aos bocados: um carregador pequeno pede ?part=0..N-1 (12 KB cada), junta-os e escreve a página.
+local PartSize = 12 * 1024
+local LOADER = [[<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b0d12"><title>Clutch · Administração</title></head>
+<body style="background:#0b0d12;color:#9aa3b5;font:15px -apple-system,system-ui,sans-serif;padding:28px">A carregar o painel… <span id="p"></span>
+<script>(async () => {
+  const n = __N__, v = '__V__', parts = [], el = document.getElementById('p');
+  for (let i = 0; i < n; i++) {
+    let ok = false;
+    for (let t = 0; t < 8 && !ok; t++) {
+      try {
+        const c = new AbortController(), to = setTimeout(() => c.abort(), 6000);
+        const r = await fetch(location.pathname + '?part=' + i + '&v=' + v + '&r=' + Date.now(), { cache: 'no-store', signal: c.signal });
+        clearTimeout(to);
+        if (r.status === 409) return location.reload();
+        if (!r.ok) throw new Error(r.status);
+        parts[i] = new Uint8Array(await r.arrayBuffer()); ok = true;
+      } catch (e) { await new Promise(f => setTimeout(f, 400 * (t + 1))); }
+    }
+    if (!ok) { el.textContent = '— não deu, recarrega a página.'; return; }
+    el.textContent = (i + 1) + '/' + n;
+  }
+  const all = new Uint8Array(parts.reduce((a, b) => a + b.length, 0)); let o = 0;
+  for (const b of parts) { all.set(b, o); o += b.length; }
+  const html = new TextDecoder().decode(all);
+  document.open(); document.write(html); document.close();
+})();</script></body></html>]]
+
+Screens.ServeAdmin = function(_, res, query)
     local html = LoadResourceFile(RES, 'staff/admin.html')
-    res.writeHead(html and 200 or 404, { ['Content-Type'] = 'text/html; charset=utf-8', ['Cache-Control'] = 'no-store',
-        ['X-Frame-Options'] = 'DENY', ['Referrer-Policy'] = 'no-referrer' })
-    res.send(html or 'staff/admin.html não encontrado')
+    local headers = { ['Cache-Control'] = 'no-store', ['X-Frame-Options'] = 'DENY', ['Referrer-Policy'] = 'no-referrer' }
+    if not html then
+        headers['Content-Type'] = 'text/plain; charset=utf-8'
+        res.writeHead(404, headers)
+        return res.send('staff/admin.html não encontrado')
+    end
+    local n, v = math.ceil(#html / PartSize), tostring(#html)
+    local part = query and tonumber(query.part)
+    if part then
+        if query.v ~= v then res.writeHead(409, headers) return res.send('') end -- o ficheiro mudou a meio: o carregador recomeça
+        part = math.floor(part)
+        if part < 0 or part >= n then res.writeHead(404, headers) return res.send('') end
+        headers['Content-Type'] = 'application/octet-stream'
+        res.writeHead(200, headers)
+        return res.send(html:sub(part * PartSize + 1, (part + 1) * PartSize))
+    end
+    headers['Content-Type'] = 'text/html; charset=utf-8'
+    res.writeHead(200, headers)
+    res.send((LOADER:gsub('__N__', tostring(n)):gsub('__V__', v)))
 end
 
 local loginTries = {} -- [ip] = { n, at }
@@ -830,7 +891,8 @@ api('users', function(_, res, q) serveCached(res, cached('users:' .. (q.q or '')
 api('user', function(_, res, q)
     local pid = int(q.pid)
     if not pid then return reply(res, 400, { error = 'ID inválido.' }) end
-    if q.fresh == '1' then cache['user:' .. pid] = nil end
+    local c = cache['user:' .. pid]
+    if q.fresh == '1' and c and not c.busy and c.at and now() - c.at >= 3 then cache['user:' .. pid] = nil end
     serveCached(res, cached('user:' .. pid, 20, function() return userDetail(pid) end))
 end)
 api('retention', function(_, res) serveCached(res, cached('retention', 600, retention)) end)
@@ -841,7 +903,9 @@ api('log', function(_, res, q)
     serveCached(res, cached(('log:%s:%d'):format(q.q or '', before), 10, function() return auditLog(q.q, before) end))
 end)
 api('discord', function(_, res, q)
-    if q.fresh == '1' then cache.discord = nil end
+    -- fresh só apaga a cache se já tiver 15 s (senão cada repetição do browser ia outra vez ao Discord e dava 429)
+    local c = cache.discord
+    if q.fresh == '1' and c and not c.busy and c.at and now() - c.at >= 15 then cache.discord = nil end
     serveCached(res, cached('discord', 300, discordInfo))
 end)
 api('console', function(_, res, q)

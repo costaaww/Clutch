@@ -132,7 +132,7 @@ async function call(path, params = {}, tries = 0) {
   if (S) u.searchParams.set('s', S);
   const r = await fetch(u, { cache: 'no-store' });
   let j = {}; try { j = await r.json(); } catch (e) {}
-  if (r.status === 202 && tries < 40) { await sleep(500 + tries * 50); return call(path, params, tries + 1); }
+  if (r.status === 202 && tries < 40) { await sleep(500 + tries * 50); const { fresh, ...rest } = params; return call(path, rest, tries + 1); }
   if (r.status === 401 && j.relogin && tries < 2) { if (await login()) return call(path, params, tries + 1); }
   if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
   return j;

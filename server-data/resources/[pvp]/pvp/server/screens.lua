@@ -237,7 +237,7 @@ SetHttpHandler(function(req, res)
         end
         return serveSite(res)
     end
-    if path == '/admin' and Screens.ServeAdmin then return Screens.ServeAdmin(req, res) end
+    if path == '/admin' and Screens.ServeAdmin then return Screens.ServeAdmin(req, res, parseQuery(qs)) end
     local route = routes[(req.method or 'GET'):upper() .. ' ' .. path]
     if not route then res.writeHead(404) return res.send('') end
     local query = parseQuery(qs)
