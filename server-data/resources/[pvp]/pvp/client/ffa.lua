@@ -53,7 +53,14 @@ local function spawnAt(s)
     FreezeEntityPosition(ped, true)
 
     local x, y, found = s.x, s.y, nil
-    for _ = 1, 8 do
+    if s.fixed then -- spawn definido pela staff: posição exata (só espera pela colisão)
+        SetEntityCoordsNoOffset(ped, s.x, s.y, s.z + 1.0, false, false, false)
+        local untilT = GetGameTimer() + 2500
+        RequestCollisionAtCoord(s.x, s.y, s.z)
+        while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < untilT do Wait(0) end
+        found = vector3(s.x, s.y, s.z)
+    end
+    for _ = 1, found and 0 or 8 do
         SetEntityCoordsNoOffset(ped, x, y, s.z + 2.0, false, false, false)
         local untilT = GetGameTimer() + 2500
         RequestCollisionAtCoord(x, y, s.z)
@@ -201,3 +208,64 @@ AddEventHandler('onResourceStop', function(resource)
         DoScreenFadeIn(0)
     end
 end)
+
+-- Staff (/pvpffa ver): mostra os spawns definidos no mapa (blips) e no chão (marcadores com o número).
+local staffShow, staffPoints, staffBlips = false, {}, {}
+
+local function clearBlips()
+    for _, b in ipairs(staffBlips) do RemoveBlip(b) end
+    staffBlips = {}
+end
+
+local function drawBlips()
+    clearBlips()
+    if not staffShow then return end
+    for i, p in ipairs(staffPoints) do
+        local b = AddBlipForCoord(p.x + 0.0, p.y + 0.0, p.z + 0.0)
+        SetBlipSprite(b, 1)
+        SetBlipColour(b, 46)
+        SetBlipScale(b, 0.7)
+        ShowNumberOnBlip(b, i)
+        staffBlips[#staffBlips + 1] = b
+    end
+end
+
+RegisterNetEvent('pvp:ffa:staffPoints', function(list)
+    staffPoints = type(list) == 'table' and list or {}
+    drawBlips()
+end)
+
+RegisterNetEvent('pvp:ffa:staffShow', function(list)
+    staffPoints = type(list) == 'table' and list or {}
+    staffShow = not staffShow
+    drawBlips()
+    TriggerEvent('chat:addMessage', { args = { 'FFA', staffShow and ('%d spawns à vista. /pvpffa ver para esconder.'):format(#staffPoints) or 'Spawns escondidos.' } })
+    if not staffShow then return end
+    CreateThread(function()
+        while staffShow do
+            local me = GetEntityCoords(PlayerPedId())
+            for i, p in ipairs(staffPoints) do
+                local x, y, z = p.x + 0.0, p.y + 0.0, p.z + 0.0
+                if #(me - vector3(x, y, z)) < 120.0 then
+                    DrawMarker(1, x, y, z - 0.05, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2, 1.2, 0.6, 245, 185, 66, 150, false, false, 2, false, nil, nil, false)
+                    local h = math.rad((p.h or 0.0) + 0.0)
+                    DrawMarker(2, x - math.sin(h) * 0.9, y + math.cos(h) * 0.9, z + 0.4, 0.0, 0.0, 0.0, 90.0, (p.h or 0.0) + 0.0, 0.0, 0.4, 0.4, 0.4, 255, 255, 255, 180, false, false, 2, false, nil, nil, false)
+                    local onScreen, sx, sy = World3dToScreen2d(x, y, z + 1.2)
+                    if onScreen then
+                        SetTextScale(0.0, 0.4)
+                        SetTextFont(4)
+                        SetTextCentre(true)
+                        SetTextOutline()
+                        SetTextColour(255, 255, 255, 230)
+                        BeginTextCommandDisplayText('STRING')
+                        AddTextComponentSubstringPlayerName(('FFA %d'):format(i))
+                        EndTextCommandDisplayText(sx, sy)
+                    end
+                end
+            end
+            Wait(0)
+        end
+    end)
+end)
+
+AddEventHandler('onResourceStop', function(res) if res == GetCurrentResourceName() then clearBlips() end end)
