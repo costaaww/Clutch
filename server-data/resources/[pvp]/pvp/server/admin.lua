@@ -260,15 +260,15 @@ lib.callback.register('pvp:admin:kick', function(src, data)
     if target == src or Admin.IsMod(target) then return fail(T.AdminCannotTarget) end
     local tname, reason = PVP.Players[target].name, Reports.Clean(data.reason, 120)
     print(('[pvp] admin %s expulsou %s: %s'):format(p.name, tname, reason))
+    PVP.Audit(p.name, 'kick', ('%s: %s'):format(tname, reason))
     DropPlayer(tostring(target), T.KickMessage:format(reason ~= '' and reason or '-'))
     return { ok = true, message = T.AdminKicked:format(tname) }
 end)
 
 -- data = { pid, reason, hours } (hours: 0 = permanente, 1, 24, 168, 720)
 -- Um ban novo substitui o ativo (fica no histórico como revogado) e resolve os reports abertos contra o jogador.
-lib.callback.register('pvp:admin:ban', function(src, data)
-    local p, err = guard(src, 'ban')
-    if not p then return err end
+--- O ban em si (aba Admin e painel de administração, server/webadmin.lua). p = { identifier, name } de quem bane.
+function Admin.Ban(p, data)
     local reason, hours = Admin.ValidateBan(data)
     if not reason then return fail(hours) end
     local target = accountByPid(data)
@@ -293,6 +293,7 @@ lib.callback.register('pvp:admin:ban', function(src, data)
         :format(ACTIVE), { target.identifier })
     if not ban then return fail(T.ServerError) end
     print(('[pvp] admin %s baniu %s (ban #%d, %s h): %s'):format(p.name, target.name, ban.id, hours == 0 and 'perm' or hours, reason))
+    PVP.Audit(p.name, 'ban', ('%s (#%d), %s: %s'):format(target.name, target.pid, hours == 0 and 'permanente' or (hours .. ' h'), reason))
 
     -- Expulsa o jogador e qualquer outra conta ligada que partilhe um identificador/HWID com o ban (contas alternativas).
     local banned = {}
@@ -313,6 +314,12 @@ lib.callback.register('pvp:admin:ban', function(src, data)
         end
     end
     return { ok = true, message = T.AdminBanned:format(target.name, ban.id) }
+end
+
+lib.callback.register('pvp:admin:ban', function(src, data)
+    local p, err = guard(src, 'ban')
+    if not p then return err end
+    return Admin.Ban(p, data)
 end)
 --- Ban automático do anti-batota (server/anticheat.lua): o mesmo que o da aba Admin (todos os identificadores e HWID
 --- da conta, contas alternativas ligadas expulsas), sem admin (banned_by NULL). Devolve o id do ban ou nil.
@@ -352,16 +359,21 @@ function Admin.AutoBan(src, reason, hours)
 end
 
 -- data = { pid }. O ban fica no histórico, marcado como revogado por este admin.
-lib.callback.register('pvp:admin:unban', function(src, data)
-    local p, err = guard(src, 'unban')
-    if not p then return err end
+function Admin.Unban(p, data)
     local target = accountByPid(data)
     if not target then return fail(T.PlayerNotFound) end
     local changed = MySQL.update.await(('UPDATE pvp_bans SET unbanned_at = NOW(), unbanned_by = ? WHERE identifier = ? AND %s'):format(ACTIVE),
         { p.identifier, target.identifier })
     if changed == 0 then return fail(T.AdminNotBanned) end
     print(('[pvp] admin %s desbaniu %s'):format(p.name, target.name))
+    PVP.Audit(p.name, 'unban', ('%s (#%d)'):format(target.name, target.pid))
     return { ok = true, message = T.AdminUnbanned:format(target.name) }
+end
+
+lib.callback.register('pvp:admin:unban', function(src, data)
+    local p, err = guard(src, 'unban')
+    if not p then return err end
+    return Admin.Unban(p, data)
 end)
 
 -- data = { id } (report aberto)
@@ -423,8 +435,10 @@ local function broadcastWarning(text, by)
     if text == '' then return nil end
     TriggerClientEvent('pvp:warning', -1, text)
     print(('[pvp] aviso de %s: %s'):format(by, text))
+    PVP.Audit(by, 'aviso', text)
     return text
 end
+Admin.Warn = broadcastWarning -- também usado pelo painel de administração (server/webadmin.lua)
 
 RegisterCommand('aviso', function(src, _, raw)
     local function reply(text)
@@ -459,6 +473,7 @@ exports('staffKick', function(pid, reason, by)
     local tname = PVP.Players[target].name
     reason = Reports.Clean(type(reason) == 'string' and reason or '', 120)
     print(('[pvp] %s (Discord) expulsou %s: %s'):format(tostring(by or '?'), tname, reason))
+    PVP.Audit(('%s (Discord)'):format(tostring(by or '?')), 'kick', ('%s: %s'):format(tname, reason))
     DropPlayer(tostring(target), T.KickMessage:format(reason ~= '' and reason or '-'))
     return { ok = true, message = T.AdminKicked:format(tname) }
 end)
@@ -499,6 +514,7 @@ RegisterCommand('darcaixa', function(src, args)
     local name = ('%s (#%d)'):format(PVP.Players[target].name or GetPlayerName(target), pid)
     reply(T.GiveBoxDone:format(given, Store.Crate(crateId).label, name))
     print(('[pvp] darcaixa: %s deu %dx %s a %s'):format(src == 0 and 'consola' or (GetPlayerName(src) .. ' [' .. src .. ']'), given, crateId, name))
+    PVP.Audit(src == 0 and 'consola' or GetPlayerName(src), 'caixa', ('%dx %s a %s'):format(given, crateId, name))
 end, false)
 
 -- pvpjogadores (só na consola do servidor): quem está ligado, com o ID único, o cargo (admin, moderador ou jogador) e se
@@ -533,6 +549,7 @@ RegisterCommand('pvpgrupo', function(src, args)
 
     xPlayer.setGroup(group)
     local name = ('%s (#%d)'):format(PVP.Players[target].name or GetPlayerName(target), pid)
+    PVP.Audit(src == 0 and 'consola' or GetPlayerName(src), 'grupo', ('%s → %s'):format(name, group))
     SetTimeout(200, function() -- deixa o add_principal/remove_principal do ESX aplicar-se antes de verificar
         local admin, staff = Admin.Is(target), Admin.IsMod(target)
         if group ~= 'admin' and admin then

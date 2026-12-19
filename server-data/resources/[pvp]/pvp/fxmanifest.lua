@@ -58,6 +58,8 @@ server_scripts {
     'server/restart.lua',
     'server/anticheat.lua',
     'server/screens.lua',
+    'server/webadmin.js', -- aleatórios seguros e hashes para o painel de administração
+    'server/webadmin.lua', -- painel de administração do dono (<pvp_painel_url>admin)
 }
 
 client_scripts {

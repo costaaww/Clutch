@@ -28,6 +28,13 @@ function PVP.SourceFromPid(pid)
     end
 end
 
+--- Registo das ações da staff (lido no painel de administração, server/webadmin.lua). Não espera pela base de dados.
+function PVP.Audit(by, action, detail)
+    if not PVP.dbReady then return end
+    MySQL.insert('INSERT INTO pvp_admin_log (by_name, action, detail) VALUES (?, ?, ?)',
+        { tostring(by or '?'):sub(1, 64), tostring(action):sub(1, 32), detail ~= nil and tostring(detail):sub(1, 500) or nil })
+end
+
 function PVP.Notify(src, kind, text)
     TriggerClientEvent('pvp:notify', src, kind, text)
 end
@@ -191,6 +198,7 @@ local function loadPlayer(src, xPlayer)
     PVP.FetchAvatar(src)
     Tebex.OnPlayerLoaded(src) -- compras Tebex feitas antes de a conta existir (ou com o jogador fora)
     Playtime.Start(src, xPlayer.identifier) -- tempo de jogo (server/playtime.lua)
+    if WebAdmin then WebAdmin.Seen(xPlayer.identifier) end -- jogadores ativos por dia (retenção no painel)
     TriggerClientEvent('pvp:client:ready', src, true)
 end
 

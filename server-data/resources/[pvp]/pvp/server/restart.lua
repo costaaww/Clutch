@@ -40,6 +40,7 @@ local function schedule(seconds, by)
     save()
     announce('scheduled')
     print(('[pvp] restart agendado por %s para %s (daqui a %d s)'):format(by, os.date('%Y-%m-%d %H:%M', state.at), seconds))
+    PVP.Audit(by, 'restart', ('agendado para %s'):format(os.date('%Y-%m-%d %H:%M', state.at)))
 end
 
 local function cancel(by)
@@ -48,6 +49,7 @@ local function cancel(by)
     save()
     announce('cancelled')
     print(('[pvp] restart cancelado por %s'):format(by))
+    PVP.Audit(by, 'restart', 'cancelado')
     return true
 end
 
@@ -136,3 +138,12 @@ RegisterCommand('pvp_restart', function(src, args)
     end
     reply(state and ('Restart às %s (daqui a %d min).'):format(os.date('%H:%M', state.at), math.ceil((state.at - os.time()) / 60)) or T.RestartNone)
 end, true)
+
+-- Para o painel de administração (server/webadmin.lua).
+Restart = {
+    MinSeconds = MIN_SECONDS, MaxSeconds = MAX_SECONDS,
+    State = public,
+    Running = function() return restarting end,
+    Schedule = schedule,
+    Cancel = cancel,
+}

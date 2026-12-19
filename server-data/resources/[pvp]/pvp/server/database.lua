@@ -238,6 +238,33 @@ function DB.Migrate()
         })
         print('^2[pvp] base de dados: ranking por modo juntado no ranking geral^7')
     end
+    -- Painel de administração (server/webadmin.lua): registo das ações da staff, amostras de 5 em 5 min e quem jogou em cada dia.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_admin_log` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `by_name` VARCHAR(64) NOT NULL,
+  `action` VARCHAR(32) NOT NULL,
+  `detail` VARCHAR(500) NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_at` (`at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_metrics` (
+  `at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `players` SMALLINT UNSIGNED NOT NULL,
+  `lobby` SMALLINT UNSIGNED NOT NULL,
+  `queue` SMALLINT UNSIGNED NOT NULL,
+  `in_match` SMALLINT UNSIGNED NOT NULL,
+  `ruin` SMALLINT UNSIGNED NOT NULL,
+  `matches` SMALLINT UNSIGNED NOT NULL,
+  `lua_kb` INT UNSIGNED NOT NULL,
+  PRIMARY KEY (`at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_daily_active` (
+  `day` DATE NOT NULL,
+  `identifier` VARCHAR(60) NOT NULL,
+  PRIMARY KEY (`day`, `identifier`),
+  KEY `idx_identifier` (`identifier`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
 end
 
 --- O nome já está em uso por outra conta? (comparação sem distinguir maiúsculas, como a chave única)

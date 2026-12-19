@@ -173,6 +173,7 @@ RegisterCommand('pvp_givevip', function(source, args)
     local now = os.time()
     local ends = days > 0 and Vip.Extend(p.vip and p.vip[tier.id], now, days) or nil
     if not DB.SetVip(p.identifier, tier.id, ends) then return reply('Falhou a gravar na base de dados.') end
+    PVP.Audit(source == 0 and 'consola' or GetPlayerName(source), 'vip', ('%s %d dias a #%d'):format(tier.id, days, p.pid))
     if PVP.Players[target] ~= p then return end
     p.vip = p.vip or {}
     p.vip[tier.id] = ends

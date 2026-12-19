@@ -190,6 +190,7 @@ RegisterCommand('pvp_givecoins', function(source, args)
 
     if not pid or not amount or amount == 0 then return reply('Uso: pvp_givecoins <ID fixo> <quantidade>') end
     local reference = source == 0 and 'console' or ('admin:' .. source)
+    PVP.Audit(source == 0 and 'consola' or GetPlayerName(source), 'coins', ('%+d Coins a #%d'):format(amount, pid))
     if not target or not PVP.Players[target] then
         local row = MySQL.single.await('SELECT identifier, nickname FROM pvp_players WHERE pid = ?', { pid })
         if not row then return reply(T.PlayerNotFound) end

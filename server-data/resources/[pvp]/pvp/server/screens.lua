@@ -135,7 +135,9 @@ local function playerList(since)
     return list
 end
 
-local routes = {}
+-- Rotas do site (o painel de administração, server/webadmin.lua, junta as suas aqui: só pode haver um SetHttpHandler).
+Screens.Routes = {}
+local routes = Screens.Routes
 
 --- Bot do Discord (/staff painel): link de uso único que regista o IP de quem o abrir (o Discord não dá o IP).
 --- O bot já confirmou os cargos de staff antes de chamar isto.
@@ -203,11 +205,18 @@ local function serveSite(res)
     res.send(html or 'staff/index.html não encontrado')
 end
 
+local function unescape(v)
+    return (v:gsub('+', ' '):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end))
+end
+
 local function parseQuery(qs)
     local q = {}
-    for k, v in (qs or ''):gmatch('([^&=?]+)=([^&]*)') do q[k] = v end
+    for k, v in (qs or ''):gmatch('([^&=?]+)=([^&]*)') do q[unescape(k)] = unescape(v) end
     return q
 end
+
+-- Para o painel de administração (server/webadmin.lua).
+Screens.IpOf, Screens.Reply = ipOf, reply
 
 SetHttpHandler(function(req, res)
     if not C.Enabled then res.writeHead(404) return res.send('') end
@@ -220,6 +229,7 @@ SetHttpHandler(function(req, res)
         end
         return serveSite(res)
     end
+    if path == '/admin' and Screens.ServeAdmin then return Screens.ServeAdmin(req, res) end
     local route = routes[(req.method or 'GET'):upper() .. ' ' .. path]
     if not route then res.writeHead(404) return res.send('') end
     local query = parseQuery(qs)
@@ -299,7 +309,7 @@ end)
 
 -- Autoverificação
 do
-    local q = parseQuery('since=12&id=3')
-    assert(q.since == '12' and q.id == '3')
+    local q = parseQuery('since=12&id=3&t=ol%C3%A1+mundo%26')
+    assert(q.since == '12' and q.id == '3' and q.t == 'olá mundo&')
     assert(ipOf('1.2.3.4:5678') == '1.2.3.4' and ipOf('[::ffff:1.2.3.4]:5678') == '1.2.3.4' and ipOf('ip:1.2.3.4') == '1.2.3.4')
 end
