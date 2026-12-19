@@ -36,3 +36,6 @@ server-monitor-token.key
 .claude/
 _caixas/
 _marca/
+
+# Chaves locais (nunca no git)
+_chaves/
