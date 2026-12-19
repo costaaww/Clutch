@@ -153,6 +153,7 @@ end
 function Matches.Finish(match, text)
     match.closed = true
     matches[match.id] = nil
+    if match.tournament and Tournament then Tournament.OnMatchClosed(match) end -- torneio sem resultado: volta a "pronto"
     eachPlayer(match, function(src)
         playerMatch[src] = nil
         local p = PVP.Players[src]
@@ -173,6 +174,11 @@ end
 
 --- declinedBy: quem carregou em recusar/esperar. Sem ele (tempo esgotado), contam como recusa todos os que não aceitaram.
 local function cancelAccept(match, declinedBy)
+    if match.tournament then -- partida de torneio lançada pela staff: ninguém volta à fila
+        Matches.Finish(match)
+        eachPlayer(match, function(src) PVP.Notify(src, 'error', T.MatchNotAccepted) end)
+        return
+    end
     if match.alt then
         local decliners = {}
         for _, entry in ipairs(match.entries) do
@@ -249,6 +255,7 @@ function Matches.Create(mode, entriesA, entriesB, opts)
         bans = {},
         deadline = os.time() + Config.Matchmaking.AcceptSeconds,
         alt = opts.alt,
+        tournament = opts.tournament, -- { matchId, teamOf } (server/tournament.lua): sem fila e sem MMR
         format = opts.alt and opts.alt.format or mode.id, -- fica no histórico (ex.: '5v4')
         splitPlayers = {},
     }

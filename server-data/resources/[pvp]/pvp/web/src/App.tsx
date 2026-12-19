@@ -34,6 +34,7 @@ import { CoinsModal } from './components/CoinsModal'
 import { goBack } from './back'
 import { SettingsPage } from './pages/SettingsPage'
 import { InventoryPage } from './pages/InventoryPage'
+import { TournamentPage } from './pages/TournamentPage'
 import { AdminPage, AdminSpectate, type AdminSpectateHud, type SpectateView } from './pages/AdminPage'
 
 /** npm run dev com ?ruina no endereço: em vez do lobby de exemplo, abre os ecrãs da Ruína com dados de exemplo. */
@@ -377,6 +378,7 @@ export default function App() {
         )}
         {tab === 'admin' && (lobby.admin || lobby.staff) && <AdminPage run={run} full={!!lobby.admin} />}
         {tab === 'ranking' && <RankingPage profile={lobby.profile} ranks={lobby.ranks} run={run} />}
+        {tab === 'tournament' && <TournamentPage run={run} />}
         </ErrorBoundary>
       </main>
 

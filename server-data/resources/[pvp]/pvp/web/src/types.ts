@@ -1,4 +1,4 @@
-export type Tab = 'play' | 'loadout' | 'pass' | 'wardrobe' | 'inventory' | 'shop' | 'settings' | 'ranking' | 'admin'
+export type Tab = 'play' | 'loadout' | 'pass' | 'wardrobe' | 'inventory' | 'shop' | 'settings' | 'ranking' | 'tournament' | 'admin'
 
 export type PlayerStatus = 'available' | 'searching' | 'in_match'
 
@@ -618,4 +618,76 @@ export function normalizeClothing(res: Result): ClothingData {
     rarities: arr(d.rarities),
     rarity: d.rarity && typeof d.rarity === 'object' ? d.rarity : {},
   }
+}
+
+// ------------------------------------------------------------------ torneio (server/tournament.lua, aba Torneio)
+
+export interface TournamentPlayer {
+  name: string
+  pid?: number
+  avatar?: string
+  /** false: ainda não entrou no servidor com este Discord (o nome é o do Discord). */
+  linked: boolean
+}
+
+export interface TournamentTeam {
+  id: number
+  name: string
+  seed?: number
+  players: TournamentPlayer[]
+  /** A equipa de quem está a ver. */
+  self: boolean
+}
+
+export type TournamentMatchState = 'pendente' | 'pronto' | 'a_jogar' | 'terminado' | 'bye'
+
+export interface TournamentMatch {
+  id: number
+  round: number
+  position: number
+  a?: number
+  b?: number
+  winner?: number
+  scoreA?: number
+  scoreB?: number
+  state: TournamentMatchState
+  third: boolean
+}
+
+export interface TournamentRound {
+  round: number
+  label: string
+  matches: TournamentMatch[]
+}
+
+export interface TournamentDate {
+  year: number
+  month: number
+  day: number
+  hour: number
+  min: number
+  /** 0 = domingo. */
+  wday: number
+  /** Segundos até começar (negativo se já passou). */
+  startsIn: number
+}
+
+export interface TournamentInfo {
+  id: number
+  name: string
+  format: string
+  state: 'inscricoes' | 'a_decorrer' | 'terminado'
+  date: TournamentDate | false
+  prizes: { place: number; text: string }[]
+  teams: TournamentTeam[]
+  rounds: TournamentRound[]
+  third: TournamentMatch | false
+  podium: { first?: number; second?: number; third?: number } | false
+  mine: number | false
+  next: TournamentMatch | false
+  eliminated: boolean
+}
+
+export interface TournamentData extends Result {
+  tournament: TournamentInfo | false
 }

@@ -270,6 +270,8 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
       emitNui('match:update', mockMatch)
       if (left.length <= 1) setTimeout(startMockGame, 6000)
     }, 1200)
+  } else if (event === 'tournament:get') {
+    return mockTournament() as Result
   } else if (event === 'ranking:get') {
     const names = ['Nyx', 'Vortex', 'Kaze', 'Sara', 'Duarte', 'Miguel', 'Rafa', 'Inês', 'Leo', 'Bruno', 'Marta', 'Zé', 'Hugo', 'Rita']
     const top = names.map((name, i) => {
@@ -621,4 +623,44 @@ export const MOCK_MAPS = {
       cars: { a: [], b: [] }, fixed: [], defense: 'cars', attack: 'cars', avoid: [], photo: false,
     },
   ],
+}
+
+/**
+ * Torneio de exemplo (aba Torneio). No browser: ?torneio=vazio | inscricoes | podio (sem nada: bracket com a 1.ª ronda jogada).
+ * 8 equipas, a minha é a "Os Brabos" (seed 3).
+ */
+function mockTournament() {
+  const mode = new URLSearchParams(window.location.search).get('torneio') || 'bracket'
+  if (mode === 'vazio') return { ok: true, tournament: false }
+  const names: [string, string, string, number?][] = [
+    ['Clutch Kings', 'Nyx', 'Vortex', 14], ['Headhunters', 'Kaze', 'Sara', 22], ['Os Brabos', 'Duarte', 'Miguel', 1], ['Last Round', 'Rafa', 'Inês', 31],
+    ['Flick Masters', 'Leo', 'Bruno', 45], ['Zona Norte', 'Marta', 'Zé', 52], ['Sem Plano', 'Hugo', 'Rita', 63], ['Night Owls', 'Tiago', 'Joana'],
+  ]
+  const teams = names.map(([name, p1, p2, pid], i) => ({
+    id: i + 1, name, seed: mode === 'inscricoes' ? undefined : i + 1, self: i === 2,
+    players: [{ name: p1, pid, linked: !!pid }, { name: p2, pid: pid ? pid + 1 : undefined, linked: !!pid }],
+  }))
+  const date = { year: 2026, month: 12, day: 21, hour: 18, min: 0, wday: 1, startsIn: 2 * 86400 + 3600 * 3 }
+  const prizes = [{ place: 1, text: '50€' }, { place: 2, text: 'VIP ACCESS ALL para os dois jogadores' }, { place: 3, text: '1.500 Coins para cada jogador' }]
+  const base = { id: 1, name: 'Clutch PvP · Torneio Oficial 2v2', format: '2v2', date, prizes, teams, mine: 3, eliminated: false }
+  if (mode === 'inscricoes') return { ok: true, tournament: { ...base, state: 'inscricoes', rounds: [], third: false, podium: false, next: false } }
+  // Seeds 1v8, 4v5, 2v7, 3v6 (como o servidor).
+  type M = { id: number; round: number; position: number; a?: number; b?: number; winner?: number; scoreA?: number; scoreB?: number; state: string; third: boolean }
+  const m = (id: number, round: number, position: number, a?: number, b?: number, winner?: number, sa?: number, sb?: number, state = 'pendente', third = false): M =>
+    ({ id, round, position, a, b, winner, scoreA: sa, scoreB: sb, state, third })
+  if (mode === 'podio') {
+    const r1 = [m(1, 1, 1, 1, 8, 1, 13, 4, 'terminado'), m(2, 1, 2, 4, 5, 4, 13, 11, 'terminado'), m(3, 1, 3, 2, 7, 2, 13, 6, 'terminado'), m(4, 1, 4, 3, 6, 3, 13, 9, 'terminado')]
+    const r2 = [m(5, 2, 1, 1, 4, 1, 13, 10, 'terminado'), m(6, 2, 2, 2, 3, 3, 9, 13, 'terminado')]
+    const r3 = [m(7, 3, 1, 1, 3, 3, 11, 13, 'terminado')]
+    const third = m(8, 3, 1, 4, 2, 2, 7, 13, 'terminado', true)
+    return { ok: true, tournament: { ...base, state: 'terminado', rounds: [
+      { round: 1, label: 'Quartos de final', matches: r1 }, { round: 2, label: 'Meias-finais', matches: r2 }, { round: 3, label: 'Final', matches: r3 },
+    ], third, podium: { first: 3, second: 1, third: 2 }, next: false } }
+  }
+  const r1 = [m(1, 1, 1, 1, 8, 1, 13, 4, 'terminado'), m(2, 1, 2, 4, 5, 5, 11, 13, 'terminado'), m(3, 1, 3, 2, 7, 2, 13, 6, 'terminado'), m(4, 1, 4, 3, 6, 3, 13, 9, 'terminado')]
+  const r2 = [m(5, 2, 1, 1, 5, undefined, undefined, undefined, 'a_jogar'), m(6, 2, 2, 2, 3, undefined, undefined, undefined, 'pronto')]
+  const r3 = [m(7, 3, 1)]
+  return { ok: true, tournament: { ...base, state: 'a_decorrer', rounds: [
+    { round: 1, label: 'Quartos de final', matches: r1 }, { round: 2, label: 'Meias-finais', matches: r2 }, { round: 3, label: 'Final', matches: r3 },
+  ], third: m(8, 3, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: r2[1] } }
 }

@@ -1,0 +1,309 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Avatar } from '../components/Avatar'
+import { TrophyIcon } from '../components/Icons'
+import { t } from '../i18n'
+import { useNuiEvent } from '../hooks/useNui'
+import { timeLeft } from './ShopPage'
+import type { Result, TournamentData, TournamentInfo, TournamentMatch, TournamentTeam } from '../types'
+
+interface Props {
+  run: (event: string, data?: object) => Promise<Result>
+}
+
+type View = 'bracket' | 'teams' | 'podium'
+
+const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
+const STATE_LABEL: Record<TournamentInfo['state'], string> = { inscricoes: 'Inscrições abertas', a_decorrer: 'A decorrer', terminado: 'Terminado' }
+const pad = (n: number) => String(n).padStart(2, '0')
+const list = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : v && typeof v === 'object' ? (Object.values(v) as T[]) : [])
+
+/** Nome de cada ronda a contar do fim (traduzido aqui, não no Lua). */
+function roundLabel(round: number, total: number) {
+  const fromEnd = total - round
+  if (fromEnd === 0) return t('Final')
+  if (fromEnd === 1) return t('Meias-finais')
+  if (fromEnd === 2) return t('Quartos de final')
+  if (fromEnd === 3) return t('Oitavos de final')
+  return t('Ronda {0}', round)
+}
+
+/** Lua manda {} em vez de [] e omite os campos nil: normaliza tudo. */
+function normalize(info: TournamentInfo): TournamentInfo {
+  return {
+    ...info,
+    prizes: list(info.prizes),
+    teams: list<TournamentTeam>(info.teams).map(tm => ({ ...tm, players: list(tm.players) })),
+    rounds: list<TournamentInfo['rounds'][number]>(info.rounds).map(r => ({ ...r, matches: list<TournamentMatch>(r.matches).sort((x, y) => x.position - y.position) })),
+  }
+}
+
+/** Aba Torneio: info, equipas, bracket por rondas (3.º lugar à parte) e pódio. Os dados vêm de pvp:tournament:get. */
+export function TournamentPage({ run }: Props) {
+  const [data, setData] = useState<TournamentInfo | false | null>(null)
+  const [view, setView] = useState<View | null>(null)
+
+  const load = useCallback(() => {
+    run('tournament:get').then(res => {
+      if (!res.ok) return
+      const tour = (res as TournamentData).tournament
+      setData(tour ? normalize(tour) : false)
+    })
+  }, [run])
+
+  useEffect(load, [load])
+  useNuiEvent('tournament:changed', load) // equipa nova, bracket gerado, resultado...
+
+  if (data === null) return <div className="tn"><div className="tn-card tn-loading" /></div>
+  if (data === false) return <Empty />
+
+  const teams: Record<number, TournamentTeam> = {}
+  for (const tm of data.teams) teams[tm.id] = tm
+  const hasBracket = data.rounds.length > 0
+  const podium = data.state === 'terminado' && data.podium ? data.podium : null
+  const current: View = view ?? (podium ? 'podium' : hasBracket ? 'bracket' : 'teams')
+
+  return (
+    <div className="tn">
+      <Header info={data} teams={teams} />
+
+      <section className="tn-card tn-body">
+        <header className="tn-body-head">
+          <div className="rb-seg">
+            {podium && <button className={current === 'podium' ? 'active' : ''} onClick={() => setView('podium')}>{t('Pódio')}</button>}
+            <button className={current === 'bracket' ? 'active' : ''} onClick={() => setView('bracket')}>{t('Bracket')}</button>
+            <button className={current === 'teams' ? 'active' : ''} onClick={() => setView('teams')}>{t('Equipas')} · {data.teams.length}</button>
+          </div>
+          {current === 'bracket' && hasBracket && <Legend />}
+        </header>
+
+        {current === 'podium' && podium && <Podium podium={podium} teams={teams} prizes={data.prizes} />}
+        {current === 'bracket' && (hasBracket
+          ? <Bracket info={data} teams={teams} />
+          : <div className="tn-empty-inline">
+              <b>{t('O bracket ainda não foi sorteado.')}</b>
+              <span>{t('É sorteado pela staff quando fecharem as inscrições.')}</span>
+            </div>)}
+        {current === 'teams' && <Teams teams={data.teams} />}
+      </section>
+    </div>
+  )
+}
+
+function dateText(info: TournamentInfo) {
+  if (!info.date) return '—'
+  const d = info.date
+  return t('{0}, {1}/{2} às {3}:{4}', t(WEEKDAYS[d.wday] ?? ''), pad(d.day), pad(d.month), pad(d.hour), pad(d.min))
+}
+
+function Header({ info, teams }: { info: TournamentInfo; teams: Record<number, TournamentTeam> }) {
+  const mine = info.mine ? teams[info.mine] : undefined
+  const startsIn = info.date ? info.date.startsIn : 0
+  return (
+    <section className="tn-card tn-head">
+      <div className="tn-title">
+        <span className="tn-icon"><TrophyIcon size={30} /></span>
+        <div className="tn-title-text">
+          <span className="rb-kicker">{t('Torneio oficial')}</span>
+          <b className="tn-name">{info.name}</b>
+          <div className="tn-meta">
+            <span className="tn-chip">{info.format}</span>
+            <span className="tn-chip">{dateText(info)}</span>
+            <span className={`tn-chip tn-state ${info.state}`}>{t(STATE_LABEL[info.state])}</span>
+            {info.state === 'inscricoes' && startsIn > 0 && <span className="tn-soon">{t('Começa em {0}', timeLeft(startsIn))}</span>}
+          </div>
+        </div>
+      </div>
+
+      <div className="tn-prizes">
+        {info.prizes.map(p => (
+          <div key={p.place} className={`tn-prize m${p.place}`}>
+            <span className="tn-prize-place mono">{p.place}.º</span>
+            <span className="tn-prize-text">{t(p.text)}</span>
+          </div>
+        ))}
+      </div>
+
+      <MyTeam info={info} mine={mine} teams={teams} />
+    </section>
+  )
+}
+
+/** Faixa da equipa do jogador: próximo jogo, eliminada ou campeã. Sem equipa: como se inscrever. */
+function MyTeam({ info, mine, teams }: { info: TournamentInfo; mine?: TournamentTeam; teams: Record<number, TournamentTeam> }) {
+  if (!mine) {
+    return (
+      <div className="tn-mine none">
+        <span>{info.state === 'inscricoes' ? t('Inscrições por ticket no Discord: junta o teu parceiro e inscreve a tua dupla.') : t('Não estás inscrito neste torneio.')}</span>
+      </div>
+    )
+  }
+  const podium = info.podium || {}
+  const place = podium.first === mine.id ? 1 : podium.second === mine.id ? 2 : podium.third === mine.id ? 3 : 0
+  const next = info.next || null
+  const total = info.rounds.length
+  let status: string
+  if (info.state === 'inscricoes') status = t('Inscrita. O bracket é sorteado quando fecharem as inscrições.')
+  else if (place && info.state === 'terminado') status = t('Terminou em {0}.º lugar!', place)
+  else if (next) {
+    const rival = teams[next.a === mine.id ? next.b ?? 0 : next.a ?? 0]
+    const where = next.third ? t('3.º lugar') : `${roundLabel(next.round, total)} #${next.position}`
+    status = next.state === 'a_jogar' ? t('A jogar agora: {0} contra {1}', where, rival?.name ?? '?')
+      : rival ? t('Próximo jogo: {0} contra {1}', where, rival.name) : t('Próximo jogo: {0} (adversário a definir)', where)
+  } else if (info.eliminated) status = t('Eliminada. Obrigado por jogares!')
+  else status = t('À espera do próximo jogo.')
+  return (
+    <div className={`tn-mine ${place === 1 ? 'champ' : ''}`}>
+      <span className="tn-mine-kicker">{t('A tua equipa')}</span>
+      <b>{mine.name}</b>
+      <span className="tn-mine-players">{mine.players.map(p => p.name).join(' · ')}</span>
+      <span className="tn-mine-status">{status}</span>
+    </div>
+  )
+}
+
+function Legend() {
+  return (
+    <div className="tn-legend">
+      <span><i className="dot live" />{t('A decorrer')}</span>
+      <span><i className="dot win" />{t('Vencedor')}</span>
+      <span><i className="dot self" />{t('A tua equipa')}</span>
+    </div>
+  )
+}
+
+function Bracket({ info, teams }: { info: TournamentInfo; teams: Record<number, TournamentTeam> }) {
+  const total = info.rounds.length
+  // Altura de cada "fatia" da primeira ronda: as rondas seguintes ocupam o dobro, para os jogos ficarem a meio dos dois de onde vêm.
+  const first = info.rounds[0]?.matches.length ?? 1
+  const slot = first > 8 ? 78 : first > 4 ? 88 : first > 2 ? 150 : 200
+  return (
+    <div className="tn-bracket-wrap">
+      <div className="tn-bracket">
+        {info.rounds.map(r => (
+          <div key={r.round} className="tn-round">
+            <div className="tn-round-head">{roundLabel(r.round, total)}</div>
+            <div className="tn-round-body">
+              {r.matches.map(m => (
+                <div key={m.id} className={`tn-slot ${r.round < total ? 'feeds' : ''} ${m.position % 2 ? 'top' : 'bottom'}`}
+                  style={{ height: slot * 2 ** (r.round - 1) }}>
+                  {r.round > 1 && <i className="tn-in" />}
+                  <MatchCard match={m} teams={teams} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        {info.third && (
+          <div className="tn-round tn-third">
+            <div className="tn-round-head">{t('3.º lugar')}</div>
+            <div className="tn-round-body">
+              <div className="tn-slot" style={{ height: slot * 2 ** (total - 1) }}>
+                <MatchCard match={info.third} teams={teams} />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function MatchCard({ match: m, teams }: { match: TournamentMatch; teams: Record<number, TournamentTeam> }) {
+  const done = m.state === 'terminado' || m.state === 'bye'
+  const row = (id: number | undefined, score: number | undefined) => {
+    const tm = id ? teams[id] : undefined
+    const won = done && m.winner !== undefined && m.winner === id
+    const lost = m.state === 'terminado' && id !== undefined && !won
+    return (
+      <div className={`tn-team ${won ? 'won' : ''} ${lost ? 'lost' : ''} ${tm?.self ? 'self' : ''} ${tm ? '' : 'tbd'}`}>
+        {tm?.seed !== undefined && <span className="tn-seed mono">{tm.seed}</span>}
+        <span className="tn-team-name">{tm ? tm.name : m.state === 'bye' ? t('Sem adversário') : t('A definir')}</span>
+        <span className="tn-score mono">{m.state === 'terminado' && score !== undefined ? score : ''}</span>
+      </div>
+    )
+  }
+  return (
+    <div className={`tn-match ${m.state}`}>
+      <div className="tn-match-head">
+        <span className="mono">P{m.id}</span>
+        {m.state === 'a_jogar' && <span className="tn-live">{t('Ao vivo')}</span>}
+        {m.state === 'bye' && <span>{t('Passa direto')}</span>}
+      </div>
+      {row(m.a, m.scoreA)}
+      {row(m.b, m.scoreB)}
+    </div>
+  )
+}
+
+function Teams({ teams }: { teams: TournamentTeam[] }) {
+  if (teams.length === 0) {
+    return (
+      <div className="tn-empty-inline">
+        <b>{t('Ainda não há equipas inscritas.')}</b>
+        <span>{t('Inscrições por ticket no Discord: junta o teu parceiro e inscreve a tua dupla.')}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="tn-teams">
+      {teams.map((tm, i) => (
+        <div key={tm.id} className={`tn-team-card ${tm.self ? 'self' : ''}`}>
+          <div className="tn-team-card-head">
+            <span className="tn-seed mono">{tm.seed ?? i + 1}</span>
+            <b>{tm.name}</b>
+            {tm.self && <span className="tn-you">{t('A tua equipa')}</span>}
+          </div>
+          {tm.players.map((p, j) => (
+            <div key={j} className="tn-player">
+              <Avatar src={p.avatar} name={p.name} size={28} />
+              <span className="tn-player-name">{p.name}</span>
+              <span className="tn-player-id mono">{p.pid ? `#${p.pid}` : t('Discord')}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Podium({ podium, teams, prizes }: { podium: { first?: number; second?: number; third?: number }; teams: Record<number, TournamentTeam>; prizes: TournamentInfo['prizes'] }) {
+  const places = [
+    { place: 2, id: podium.second },
+    { place: 1, id: podium.first },
+    { place: 3, id: podium.third },
+  ]
+  return (
+    <div className="tn-podium">
+      {places.map(({ place, id }) => {
+        const tm = id ? teams[id] : undefined
+        const prize = prizes.find(p => p.place === place)
+        return (
+          <div key={place} className={`tn-step m${place} ${tm?.self ? 'self' : ''}`}>
+            <div className="tn-step-team">
+              <div className="tn-step-avatars">{tm?.players.map((p, j) => <Avatar key={j} src={p.avatar} name={p.name} size={place === 1 ? 52 : 44} />)}</div>
+              <b className="tn-step-name">{tm ? tm.name : '—'}</b>
+              <span className="tn-step-players">{tm ? tm.players.map(p => p.name).join(' · ') : ''}</span>
+            </div>
+            <div className="tn-step-block">
+              <span className="tn-step-place mono">{place}</span>
+              {prize && <span className="tn-step-prize">{t(prize.text)}</span>}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Empty() {
+  return (
+    <div className="tn">
+      <div className="tn-card tn-empty">
+        <span className="tn-icon big"><TrophyIcon size={44} /></span>
+        <b>{t('Ainda não há nenhum torneio marcado.')}</b>
+        <span>{t('Inscrições por ticket no Discord: junta o teu parceiro e inscreve a tua dupla.')}</span>
+        <span className="muted small">{t('Quando a staff abrir um torneio, as equipas e o bracket aparecem aqui.')}</span>
+      </div>
+    </div>
+  )
+}

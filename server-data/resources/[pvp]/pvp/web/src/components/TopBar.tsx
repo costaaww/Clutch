@@ -11,6 +11,7 @@ export const TABS: { id: Tab; label: string }[] = [
   { id: 'wardrobe', label: 'Vestuário' },
   { id: 'inventory', label: 'Inventário' },
   { id: 'ranking', label: 'Ranking' },
+  { id: 'tournament', label: 'Torneio' },
   { id: 'shop', label: 'Loja' },
   { id: 'settings', label: 'Definições' },
 ]

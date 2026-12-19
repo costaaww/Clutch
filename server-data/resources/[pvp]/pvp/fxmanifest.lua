@@ -50,6 +50,7 @@ server_scripts {
     'server/friends.lua',
     'server/whitelist.lua',
     'server/playtime.lua',
+    'server/tournament.lua', -- torneio oficial 2v2: /torneio no Discord e aba Torneio no lobby
     'server/discord_bot.js', -- bot do Discord: comando /playtime (ligação ao gateway do Discord)
     'server/ruin.lua',
     'server/ruin_staff.lua',

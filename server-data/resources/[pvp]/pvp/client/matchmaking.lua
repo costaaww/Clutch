@@ -2,6 +2,12 @@
 PVP.Forward('mm:start', 'pvp:mm:start')
 PVP.Forward('mm:cancel', 'pvp:mm:cancel')
 PVP.Forward('ranking:get', 'pvp:ranking:get')
+PVP.Forward('tournament:get', 'pvp:tournament:get') -- aba Torneio (server/tournament.lua)
+
+-- O bracket mudou (equipa inscrita, resultado, ...): a aba Torneio volta a pedir os dados se estiver aberta.
+RegisterNetEvent('pvp:tournament:changed', function()
+    PVP.SendUI('tournament:changed', {})
+end)
 
 RegisterNetEvent('pvp:mm:counts', function(counts)
     PVP.SendUI('mm:counts', counts)

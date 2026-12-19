@@ -3039,3 +3039,120 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; padding: 0 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: var(--text); font: inherit; font-size: 11px; font-weight: 800; text-align: center; }
 .ffa-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width .25s linear; }
 .ffa-hint { font-size: 11px; color: rgba(255,255,255,.7); text-shadow: 0 1px 3px rgba(0,0,0,.8); gap: 4px; }
+
+/* ------------------------------------------------------------------ Torneio (pages/TournamentPage.tsx) */
+.tn { height: 100%; max-width: 1500px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.tn-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg, 6px); backdrop-filter: blur(10px); }
+.tn-loading { height: 160px; }
+
+.tn-head {
+  flex-shrink: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 28px; padding: 18px 22px;
+  border-top: 2px solid var(--warn); background: linear-gradient(100deg, rgba(245, 185, 66, .10), transparent 45%), var(--panel);
+}
+.tn-title { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.tn-icon { display: grid; place-items: center; width: 58px; height: 58px; flex: none; border-radius: 50%; color: var(--warn);
+  background: rgba(245, 185, 66, .12); border: 1px solid rgba(245, 185, 66, .35); }
+.tn-icon.big { width: 84px; height: 84px; }
+.tn-title-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tn-name { font-size: 26px; font-weight: 800; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.tn-chip { padding: 4px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius); font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--text); background: rgba(255,255,255,.03); }
+.tn-state.inscricoes { color: var(--ok); border-color: rgba(61, 220, 151, .45); background: rgba(61, 220, 151, .08); }
+.tn-state.a_decorrer { color: var(--accent); border-color: rgba(255, 79, 94, .5); background: var(--accent-dim); }
+.tn-state.terminado { color: var(--muted); }
+.tn-soon { font-size: 12px; color: var(--muted); margin-left: 4px; }
+
+.tn-prizes { display: flex; flex-direction: column; gap: 6px; justify-content: center; min-width: 330px; }
+.tn-prize { --medal: #8a919e; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: var(--radius);
+  background: rgba(255,255,255,.03); box-shadow: inset 3px 0 0 var(--medal); }
+.tn-prize.m1 { --medal: #f5c542; } .tn-prize.m2 { --medal: #c9d1dc; } .tn-prize.m3 { --medal: #d08a4f; }
+.tn-prize-place { width: 28px; font-size: 14px; font-weight: 800; color: var(--medal); }
+.tn-prize-text { font-size: 13px; font-weight: 600; }
+
+.tn-mine { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: var(--radius);
+  background: var(--accent-dim); box-shadow: inset 3px 0 0 var(--accent); font-size: 13px; }
+.tn-mine.none { background: rgba(255,255,255,.03); box-shadow: inset 3px 0 0 var(--line-strong); color: var(--muted); }
+.tn-mine.champ { background: rgba(245, 197, 66, .12); box-shadow: inset 3px 0 0 #f5c542; }
+.tn-mine-kicker { font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.tn-mine b { font-size: 15px; }
+.tn-mine-players { color: var(--muted); }
+.tn-mine-status { margin-left: auto; font-weight: 700; }
+
+.tn-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 18px; }
+.tn-body-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+.tn-legend { display: flex; gap: 16px; font-size: 11px; color: var(--muted); }
+.tn-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tn-legend .dot { width: 8px; height: 8px; border-radius: 50%; }
+.dot.live { background: var(--accent); } .dot.win { background: var(--ok); } .dot.self { background: var(--warn); }
+
+/* Bracket: uma coluna por ronda; cada jogo ocupa uma fatia com o dobro da altura da ronda anterior (fica a meio dos dois de onde vem). */
+.tn-bracket-wrap { flex: 1; min-height: 0; overflow: auto; }
+.tn-bracket { display: flex; gap: 28px; min-width: min-content; padding: 0 4px 8px 0; }
+.tn-round { flex: 1 1 0; min-width: 230px; max-width: 330px; display: flex; flex-direction: column; }
+.tn-round-head { height: 28px; flex: none; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; border-bottom: 1px solid var(--line);
+  font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.tn-round-body { display: flex; flex-direction: column; }
+.tn-slot { position: relative; display: flex; align-items: center; }
+/* Ligações: traço para a direita e meia linha vertical até ao jogo seguinte. */
+.tn-slot.feeds::after { content: ''; position: absolute; right: -14px; top: 50%; width: 14px; border-top: 1px solid var(--line-strong); }
+.tn-slot.feeds::before { content: ''; position: absolute; right: -14px; border-right: 1px solid var(--line-strong); }
+.tn-slot.feeds.top::before { top: 50%; bottom: 0; }
+.tn-slot.feeds.bottom::before { top: 0; bottom: 50%; }
+.tn-in { position: absolute; left: -14px; top: 50%; width: 14px; border-top: 1px solid var(--line-strong); }
+.tn-third { margin-left: 18px; padding-left: 28px; border-left: 1px dashed var(--line-strong); }
+
+.tn-match { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(14, 17, 22, .92); overflow: hidden; }
+.tn-match.a_jogar { border-color: rgba(255, 79, 94, .6); box-shadow: 0 0 0 1px rgba(255, 79, 94, .25); }
+.tn-match.pendente { opacity: .75; }
+.tn-match.bye { opacity: .6; }
+.tn-match-head { height: 18px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 10px; font-weight: 700;
+  letter-spacing: .06em; color: var(--muted); background: rgba(255,255,255,.03); border-bottom: 1px solid var(--line); }
+.tn-live { color: var(--accent); text-transform: uppercase; }
+.tn-team { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 13px; font-weight: 600; }
+.tn-team + .tn-team { border-top: 1px solid var(--line); }
+.tn-team.won { color: #fff; font-weight: 800; box-shadow: inset 3px 0 0 var(--ok); background: rgba(61, 220, 151, .07); }
+.tn-team.lost { color: var(--muted); }
+.tn-team.lost .tn-team-name { text-decoration: line-through; text-decoration-color: rgba(255,255,255,.25); }
+.tn-team.tbd { color: var(--muted); font-style: italic; font-weight: 500; }
+.tn-team.self { background: rgba(245, 185, 66, .13); }
+.tn-team.self.won { box-shadow: inset 3px 0 0 var(--warn); }
+.tn-seed { width: 18px; flex: none; font-size: 10px; color: var(--muted); text-align: center; }
+.tn-team-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-score { width: 22px; flex: none; text-align: right; font-weight: 800; }
+
+/* Equipas */
+.tn-teams { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 10px; padding-right: 4px; }
+.tn-team-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg, 6px); background: rgba(255,255,255,.025); display: flex; flex-direction: column; gap: 8px; }
+.tn-team-card.self { border-color: rgba(245, 185, 66, .55); background: rgba(245, 185, 66, .07); }
+.tn-team-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tn-team-card-head .tn-seed { width: 22px; height: 22px; line-height: 22px; border-radius: 50%; background: rgba(255,255,255,.06); font-size: 11px; }
+.tn-team-card-head b { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-you { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--warn); }
+.tn-player { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 13px; }
+.tn-player-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-player-id { font-size: 11px; color: var(--muted); }
+
+/* Pódio */
+.tn-podium { flex: 1; min-height: 0; display: flex; align-items: flex-end; justify-content: center; gap: 18px; padding: 10px 0 4px; }
+.tn-step { --medal: #8a919e; width: 300px; display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+.tn-step.m1 { --medal: #f5c542; } .tn-step.m2 { --medal: #c9d1dc; } .tn-step.m3 { --medal: #d08a4f; }
+.tn-step-team { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.tn-step-avatars { display: flex; gap: 6px; }
+.tn-step-name { font-size: 20px; font-weight: 800; }
+.tn-step.m1 .tn-step-name { font-size: 24px; color: var(--medal); }
+.tn-step-players { font-size: 12px; color: var(--muted); }
+.tn-step-block { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; padding-top: 18px;
+  border: 1px solid var(--line); border-top: 3px solid var(--medal); border-radius: var(--radius-lg, 6px) var(--radius-lg, 6px) 0 0;
+  background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.015)); }
+.tn-step.m1 .tn-step-block { height: 260px; background: linear-gradient(180deg, rgba(245, 197, 66, .16), rgba(255,255,255,.015)); }
+.tn-step.m2 .tn-step-block { height: 200px; }
+.tn-step.m3 .tn-step-block { height: 150px; }
+.tn-step-place { font-size: 46px; font-weight: 800; line-height: 1; color: var(--medal); }
+.tn-step-prize { padding: 0 16px; font-size: 13px; font-weight: 700; text-align: center; }
+.tn-step.self .tn-step-block { box-shadow: inset 0 0 0 1px var(--warn); }
+
+/* Vazio */
+.tn-empty { margin: auto; width: 560px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 44px 36px; text-align: center; font-size: 14px; color: var(--muted); }
+.tn-empty b { font-size: 18px; color: var(--text); margin-top: 6px; }
+.tn-empty-inline { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 0; text-align: center; color: var(--muted); font-size: 13px; }
+.tn-empty-inline b { color: var(--text); font-size: 15px; }

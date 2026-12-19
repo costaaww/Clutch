@@ -6,6 +6,9 @@
 //   /jogadores [lista:true]        → jogadores online / máximo, quantos no lobby, na fila, em partida e na Ruína
 //   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
 //   /staff aviso mensagem:<texto> | kick jogador:#N [motivo]                (só staff, server/admin.lua)
+//   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar/ver | resultado | terminar
+//            | partida iniciar                                            (só staff, server/tournament.lua)
+//   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
 // /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
 // mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
 // /ruina e /staff: só quem tem um dos cargos de Config.Screens.Roles (os do painel dos ecrãs); as respostas só as vê quem
@@ -68,7 +71,55 @@ const COMMANDS = [{
             { type: 3, name: 'motivo', description: 'Aparece ao jogador', required: false, max_length: 120 },
         ] },
     ],
+}, {
+    name: 'torneio',
+    description: 'Staff: torneio oficial 2v2 (equipas, bracket e resultados)',
+    dm_permission: false,
+    options: [
+        { type: 1, name: 'criar', description: 'Criar o torneio e abrir as inscrições', options: [
+            { type: 3, name: 'nome', description: 'Nome do torneio', required: true, min_length: 3, max_length: 48 },
+            { type: 3, name: 'data', description: 'Data e hora (ex.: 21/12 18h ou 21/12/2026 18:00)', required: true, max_length: 32 },
+        ] },
+        { type: 2, name: 'equipa', description: 'Inscrever, remover ou editar uma equipa', options: [
+            { type: 1, name: 'registar', description: 'Inscrever uma equipa de 2 jogadores', options: [
+                { type: 3, name: 'nome', description: 'Nome da equipa (2 a 24 caracteres)', required: true, min_length: 2, max_length: 24 },
+                { type: 6, name: 'jogador1', description: 'Primeiro jogador (membro do Discord)', required: true },
+                { type: 6, name: 'jogador2', description: 'Segundo jogador (membro do Discord)', required: true },
+            ] },
+            { type: 1, name: 'remover', description: 'Tirar uma equipa (só antes de gerar o bracket)', options: [teamOption()] },
+            { type: 1, name: 'editar', description: 'Trocar um jogador ou mudar o nome da equipa', options: [
+                teamOption(),
+                { type: 6, name: 'sair', description: 'Jogador que sai', required: false },
+                { type: 6, name: 'entrar', description: 'Jogador que entra', required: false },
+                { type: 3, name: 'nome', description: 'Nome novo da equipa', required: false, min_length: 2, max_length: 24 },
+            ] },
+        ] },
+        { type: 1, name: 'equipas', description: 'Lista das equipas inscritas' },
+        { type: 2, name: 'brackets', description: 'Gerar ou ver o bracket', options: [
+            { type: 1, name: 'gerar', description: 'Sorteio aleatório do bracket (fecha as inscrições)' },
+            { type: 1, name: 'ver', description: 'Ver o bracket e os resultados' },
+        ] },
+        { type: 1, name: 'resultado', description: 'Registar o vencedor de uma partida (avança no bracket)', options: [
+            matchOption(),
+            { type: 3, name: 'vencedor', description: 'Equipa que ganhou', required: true, autocomplete: true, max_length: 12 },
+            { type: 3, name: 'pontos', description: 'Resultado, o do vencedor primeiro (ex.: 13-7)', required: false, max_length: 7 },
+        ] },
+        { type: 1, name: 'terminar', description: 'Fechar o torneio e mostrar o pódio', options: [
+            { type: 5, name: 'forcar', description: 'Fechar mesmo sem a final jogada (sem pódio)', required: false },
+        ] },
+        { type: 2, name: 'partida', description: 'Partidas no servidor', options: [
+            { type: 1, name: 'iniciar', description: 'Meter as duas equipas numa partida 2v2 (o vencedor grava-se sozinho)', options: [matchOption()] },
+        ] },
+    ],
 }];
+
+function teamOption() {
+    return { type: 3, name: 'equipa', description: 'Equipa do torneio', required: true, autocomplete: true, max_length: 12 };
+}
+
+function matchOption() {
+    return { type: 3, name: 'partida', description: 'Partida do bracket', required: true, autocomplete: true, max_length: 12 };
+}
 
 function ruinPlayerOption() {
     return { type: 3, name: 'jogador', description: 'ID do jogador na Ruína (#123)', required: true, autocomplete: true, max_length: 12 };
@@ -366,6 +417,7 @@ function staffCommand(it) {
 /** Sugestões enquanto se escreve: jogadores (da Ruína ou todos, no kick) e itens da Ruína. */
 function autocompleteChoices(it) {
     if (!isStaff(it)) return [];
+    if (it.data.name === 'torneio') return torneioChoices(it);
     const { sub } = subcommand(it);
     const subOpts = ((it.data.options || [])[0] || {}).options || [];
     const focused = subOpts.find((o) => o.focused);
@@ -382,6 +434,207 @@ function autocompleteChoices(it) {
         return arr(global.exports[RES].ruinItems())
             .filter((i) => !q || String(i.name).includes(q) || String(i.label || '').toLowerCase().includes(q)).slice(0, 25)
             .map((i) => ({ name: short(`${i.label} (${i.type === 'weapon' ? 'arma' : 'carro'})`), value: String(i.name) }));
+    }
+    return [];
+}
+
+// ---------------------------------------------------------------- staff: /torneio (server/tournament.lua)
+
+const TOURNEY_COLOR = 0xffb938;
+const STATE_LABEL = { inscricoes: 'Inscrições abertas', a_decorrer: 'A decorrer', terminado: 'Terminado' };
+const MATCH_ICON = { pendente: '⏳', pronto: '🟡', a_jogar: '🔴', terminado: '✅', bye: '➖' };
+const MEDALS = ['🥇', '🥈', '🥉'];
+
+function tourneyState() {
+    try { return global.exports[RES].tournamentState() || null; } catch (e) { return null; }
+}
+
+/** Subcomando com grupo ("equipa registar") ou sem ("criar"), as opções e a que está a ser escrita (autocompletar). */
+function tourneySub(it) {
+    let opt = (it.data && Array.isArray(it.data.options) ? it.data.options : [])[0] || {};
+    let path = opt.name || '';
+    if (opt.type === 2) {
+        opt = (opt.options || [])[0] || {};
+        path += ' ' + (opt.name || '');
+    }
+    const opts = {};
+    let focused = null;
+    for (const o of opt.options || []) {
+        opts[o.name] = o.value;
+        if (o.focused) focused = o;
+    }
+    return { path, opts, focused };
+}
+
+/** Nome de um membro escolhido numa opção de utilizador (alcunha no servidor, nome global ou utilizador). */
+function resolvedName(it, id) {
+    const r = (it.data && it.data.resolved) || {};
+    const m = (r.members || {})[id] || {};
+    const u = (r.users || {})[id] || {};
+    return String(m.nick || u.global_name || u.username || '').slice(0, 64);
+}
+
+function resolvedBot(it, id) {
+    const u = (((it.data && it.data.resolved) || {}).users || {})[id];
+    return !!(u && u.bot);
+}
+
+function teamMap(st) {
+    const map = {};
+    for (const tm of arr(st && st.teams)) map[tm.id] = tm;
+    return map;
+}
+
+function teamText(tm) {
+    return tm ? `**${clean(tm.name, 24)}**` : '*a definir*';
+}
+
+function matchLine(m, teams) {
+    const a = teams[m.a], b = teams[m.b];
+    if (m.state === 'bye') return `${MATCH_ICON.bye} \`P${m.id}\` ${teamText(a || b)} passa (sem adversário)`;
+    const score = m.scoreA !== false && m.scoreA != null ? ` ${m.scoreA}–${m.scoreB} ` : ' vs ';
+    const name = (tm, id) => (m.winner && m.winner === id ? `🏅${teamText(tm)}` : tm ? clean(tm.name, 24) : '*a definir*');
+    return `${MATCH_ICON[m.state] || '•'} \`P${m.id}\` ${name(a, m.a)}${score}${name(b, m.b)}`;
+}
+
+function fieldText(lines) {
+    let text = '';
+    for (const line of lines) {
+        if (text.length + line.length + 1 > 1000) { text += '\n…'; break; }
+        text += (text ? '\n' : '') + line;
+    }
+    return text || '—';
+}
+
+function headerText(st) {
+    const date = st.date ? String(st.date).replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}).*$/, '$3/$2/$1 às $4:$5') : '-';
+    return `**${clean(st.format || '2v2', 8)}** · ${date} · ${STATE_LABEL[st.state] || st.state} · ${arr(st.teams).length} equipas`;
+}
+
+function podiumLines(st, teams) {
+    const p = st.podium || {};
+    const prizes = arr(st.prizes);
+    return [p.first, p.second, p.third].map((id, i) => (id ? `${MEDALS[i]} ${teamText(teams[id])}${prizes[i] ? ` — ${clean(prizes[i].text, 60)}` : ''}` : null))
+        .filter(Boolean);
+}
+
+function noTourney() {
+    return staffBox(false, 'Ainda não há nenhum torneio. Cria um com `/torneio criar`.');
+}
+
+function teamsEmbed(st) {
+    if (!st) return noTourney();
+    const list = arr(st.teams);
+    const lines = list.map((tm, i) => `\`${tm.seed ? '#' + tm.seed : String(i + 1).padStart(2, ' ')}\` ${teamText(tm)} — <@${tm.discord1}> (${clean(tm.name1, 24)}) & <@${tm.discord2}> (${clean(tm.name2, 24)})`);
+    let text = headerText(st) + '\n\n';
+    if (lines.length === 0) text += 'Ainda não há equipas inscritas. Usa `/torneio equipa registar`.';
+    for (const line of lines) {
+        if (text.length + line.length > 3900) { text += '\n…'; break; }
+        text += line + '\n';
+    }
+    return { color: TOURNEY_COLOR, title: `👥 ${clean(st.name, 48)} · equipas`, description: text, footer: { text: 'Entre parênteses: o nome no jogo (ou no Discord, se ainda não entrou)' } };
+}
+
+function bracketEmbed(st) {
+    if (!st) return noTourney();
+    const teams = teamMap(st);
+    const matches = arr(st.matches);
+    const fields = [];
+    if (matches.length === 0) {
+        return { color: TOURNEY_COLOR, title: `🏆 ${clean(st.name, 48)}`, description: headerText(st) + '\n\nO bracket ainda não foi gerado (`/torneio brackets gerar`).' };
+    }
+    for (let r = 1; r <= st.rounds; r++) {
+        const round = matches.filter((m) => m.round === r && !m.third).sort((x, y) => x.position - y.position);
+        if (round.length) fields.push({ name: round[0].label, value: fieldText(round.map((m) => matchLine(m, teams))), inline: false });
+    }
+    const third = matches.find((m) => m.third);
+    if (third) fields.push({ name: '3.º lugar', value: matchLine(third, teams), inline: false });
+    const podium = podiumLines(st, teams);
+    if (podium.length) fields.push({ name: st.state === 'terminado' ? 'Pódio' : 'Pódio (provisório)', value: podium.join('\n'), inline: false });
+    return {
+        color: TOURNEY_COLOR, title: `🏆 ${clean(st.name, 48)} · bracket`, description: headerText(st), fields,
+        footer: { text: '⏳ à espera · 🟡 pronta · 🔴 a decorrer · ✅ terminada · ➖ sem adversário · Pn = n.º da partida' },
+        timestamp: new Date().toISOString(),
+    };
+}
+
+function finishEmbed(st, res) {
+    if (!st || !st.podium) return staffBox(true, res.message);
+    return { color: TOURNEY_COLOR, title: `🏆 ${clean(st.name, 48)} · pódio`, description: podiumLines(st, teamMap(st)).join('\n'), footer: { text: 'Os prémios são entregues pela staff' } };
+}
+
+/** Mensagem do bracket num canal (convar pvp_torneio_canal): cria-a uma vez e depois edita-a. */
+async function updateTourneyChannel() {
+    const channel = GetConvar('pvp_torneio_canal', '');
+    const st = tourneyState();
+    if (!/^\d{17,20}$/.test(channel) || !st) return;
+    const body = { embeds: [st.matches && arr(st.matches).length ? bracketEmbed(st) : teamsEmbed(st)], allowed_mentions: { parse: [] } };
+    if (st.message) {
+        try { return await rest('PATCH', `/channels/${channel}/messages/${st.message}`, body); } catch (e) {
+            if (!/HTTP 404/.test(e.message)) throw e; // apagada: cria outra
+        }
+    }
+    const msg = await rest('POST', `/channels/${channel}/messages`, body);
+    if (msg && msg.id) global.exports[RES].tournamentSetMessage(st.id, String(msg.id));
+}
+
+const TOURNEY_ACTIONS = {
+    'criar': (o) => ['create', { nome: o.nome, data: o.data }],
+    'equipa registar': (o, it) => ['teamAdd', { nome: o.nome, p1: o.jogador1, p2: o.jogador2, n1: resolvedName(it, o.jogador1), n2: resolvedName(it, o.jogador2) }],
+    'equipa remover': (o) => ['teamRemove', { equipa: o.equipa }],
+    'equipa editar': (o, it) => ['teamEdit', { equipa: o.equipa, sair: o.sair, entrar: o.entrar, nentrar: o.entrar && resolvedName(it, o.entrar), nome: o.nome }],
+    'brackets gerar': () => ['generate', {}],
+    'resultado': (o) => ['result', { partida: o.partida, vencedor: o.vencedor, pontos: o.pontos }],
+    'terminar': (o) => ['finish', { forcar: o.forcar === true }],
+    'partida iniciar': (o) => ['start', { partida: o.partida }],
+};
+
+async function torneioCommand(it) {
+    const { path, opts } = tourneySub(it);
+    if (path === 'equipas') return teamsEmbed(tourneyState());
+    if (path === 'brackets ver') return bracketEmbed(tourneyState());
+    const make = TOURNEY_ACTIONS[path];
+    if (!make) return staffBox(false, 'Comando desconhecido.');
+    for (const id of [opts.jogador1, opts.jogador2, opts.entrar]) {
+        if (id && resolvedBot(it, id)) return staffBox(false, `<@${id}> é um bot.`);
+    }
+    const [action, raw] = make(opts, it);
+    const data = {};
+    for (const [k, v] of Object.entries(raw)) if (v !== undefined && v !== null && v !== '') data[k] = typeof v === 'boolean' ? v : String(v);
+    const res = await callLua('tournamentCmd', action, data, staffName(it));
+    if (!res || !res.ok) return staffBox(false, res && res.error);
+    updateTourneyChannel().catch((e) => console.log(`${TAG} não consegui atualizar o bracket no canal: ${e.message}`));
+    if (action === 'finish') return finishEmbed(tourneyState(), res);
+    if (action === 'generate') return Object.assign(bracketEmbed(tourneyState()), { title: '✅ Bracket gerado' });
+    return staffBox(true, res.message);
+}
+
+/** Sugestões do /torneio: equipas, partidas do bracket e o vencedor (as duas equipas da partida escolhida). */
+function torneioChoices(it) {
+    const { path, opts, focused } = tourneySub(it);
+    const st = tourneyState();
+    if (!focused || !st) return [];
+    const q = String(focused.value || '').trim().toLowerCase().replace(/^[#p]/, '');
+    const teams = teamMap(st);
+    const short = (s) => String(s).slice(0, 100);
+    if (focused.name === 'equipa') {
+        return arr(st.teams).filter((tm) => !q || String(tm.name).toLowerCase().includes(q) || String(tm.name1).toLowerCase().includes(q)
+            || String(tm.name2).toLowerCase().includes(q)).slice(0, 25)
+            .map((tm) => ({ name: short(`${tm.name} · ${tm.name1} & ${tm.name2}`), value: String(tm.id) }));
+    }
+    if (focused.name === 'partida') {
+        const ok = path === 'partida iniciar' ? (m) => m.state === 'pronto' : (m) => (m.state === 'pronto' || m.state === 'terminado') && m.a && m.b;
+        return arr(st.matches).filter(ok)
+            .map((m) => ({ m, label: `P${m.id} · ${m.third ? '3.º lugar' : `${m.label} #${m.position}`} · ${(teams[m.a] || {}).name || '?'} vs ${(teams[m.b] || {}).name || '?'}${m.state === 'terminado' ? ' (corrigir)' : ''}` }))
+            .filter((x) => !q || x.label.toLowerCase().includes(q))
+            .sort((x, y) => (x.m.state === 'pronto' ? 0 : 1) - (y.m.state === 'pronto' ? 0 : 1) || x.m.round - y.m.round || x.m.position - y.m.position)
+            .slice(0, 25).map((x) => ({ name: short(x.label), value: String(x.m.id) }));
+    }
+    if (focused.name === 'vencedor') {
+        const m = arr(st.matches).find((x) => String(x.id) === String(opts.partida || '').replace(/^p/i, ''));
+        const ids = m ? [m.a, m.b].filter(Boolean) : [];
+        return ids.map((id) => teams[id]).filter(Boolean).filter((tm) => !q || String(tm.name).toLowerCase().includes(q))
+            .map((tm) => ({ name: short(`${tm.name} · ${tm.name1} & ${tm.name2}`), value: String(tm.id) }));
     }
     return [];
 }
@@ -409,7 +662,7 @@ async function registerCommands() {
     console.log(`${TAG} comandos ${COMMANDS.map((c) => '/' + c.name).join(', ')} registados ${guild ? 'no servidor do Discord' : '(global)'}`);
 }
 
-const STAFF_COMMANDS = { ruina: true, staff: true };
+const STAFF_COMMANDS = { ruina: true, staff: true, torneio: true };
 
 async function onInteraction(it) {
     const name = it.data && it.data.name;
@@ -434,8 +687,9 @@ async function onInteraction(it) {
     try {
         if (name === 'ruina') result = await ruinaCommand(it);
         else if (name === 'staff') result = staffCommand(it);
+        else if (name === 'torneio') result = await torneioCommand(it);
         else result = name === 'jogadores' ? jogadoresCommand(it.data.options) : await playtimeCommand(it.data.options);
-        if (staff) console.log(`${TAG} /${name} ${subcommand(it).sub} por ${staffName(it)}`);
+        if (staff) console.log(`${TAG} /${name} ${name === 'torneio' ? tourneySub(it).path : subcommand(it).sub} por ${staffName(it)}`);
     } catch (e) {
         console.log(`${TAG} erro no /${name}: ${e && e.message}`);
         result = staff ? staffBox(false, 'Não consegui fazer isso agora. Tenta de novo daqui a pouco.')
@@ -566,5 +820,6 @@ setTimeout(() => {
 
 // Para testes fora do FXServer (node): module.exports só existe aí.
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { playtimeCommand, jogadoresCommand, formatTime, clean, ruinaCommand, staffCommand, autocompleteChoices, isStaff, COMMANDS };
+    module.exports = { playtimeCommand, jogadoresCommand, formatTime, clean, ruinaCommand, staffCommand, autocompleteChoices, isStaff, COMMANDS,
+        torneioCommand, torneioChoices, bracketEmbed, teamsEmbed, tourneySub };
 }

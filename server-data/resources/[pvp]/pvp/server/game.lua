@@ -1475,9 +1475,18 @@ local function finishGame(game)
         local short = sizes[pl.side] < sizes[pl.side == 'attackers' and 'defenders' or 'attackers']
         pl.mmrLines, total = Game.MmrBreakdown(pl.won, pl.left, pl.kills, pl.mvp, short)
         pl.mmrAfter = math.max(0, pl.mmrBefore + total)
+        if match.tournament then -- partidas do torneio (server/tournament.lua) não mexem no MMR
+            pl.mmrLines, pl.mmrAfter = { { label = 'Partida de torneio (sem MMR)', value = 0 } }, pl.mmrBefore
+        end
     end
 
     DB.SaveMatch(game.dbId, match, game.score, winner, game.players)
+    if match.tournament and Tournament then
+        -- Marca já (antes do Matches.Finish mais abaixo) para o torneio não voltar a partida a "pronto".
+        match.tournament.finished = true
+        local score, players = { attackers = game.score.attackers, defenders = game.score.defenders }, game.players
+        CreateThread(function() Tournament.OnGameFinished(match.tournament, winner, score, players) end)
+    end
     Ranking.Invalidate()
     Progression.OnMatchFinished(game.players)
 

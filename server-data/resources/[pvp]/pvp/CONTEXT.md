@@ -847,3 +847,24 @@ Muitos módulos têm blocos `assert` que correm no arranque: ranks, matchmaker, 
 - **Discord (só cargos de `Config.Screens.Roles`):** `/ruina jogadores | points | item | curar | reviver | lobby | inventario` (exports `ruinPlayers`, `ruinItems`, `ruinStaff`) e `/staff aviso | kick` (exports `staffWarn`, `staffKick` em `server/admin.lua`). Respostas só para quem usou o comando; os jogadores escolhem-se pelo ID com sugestões.
 - **Idiomas:** os textos do Lua estão em `Lang.en` (`shared/lang.lua`, secção Ruína) e os da NUI em `web/src/i18n.ts`.
 - **Pré-visualização dos ecrãs:** `npm run dev` em `web/` e abrir `http://localhost:5173/?ruina` (`RuinPreview.tsx`, só em modo dev; não entra no build).
+
+---
+
+## 24. Torneio oficial 2v2 (`server/tournament.lua`, `/torneio` no Discord, aba Torneio)
+
+- **Inscrições:** os jogadores pedem por ticket no Discord e a staff regista a equipa com `/torneio`. Só cargos de `Config.Screens.Roles`; respostas só para quem usou o comando; sugestões (autocompletar) de equipas e partidas.
+- **Tabelas** (criadas no arranque por `server/tournament.lua`, **sem chaves estrangeiras**): `pvp_tournaments` (nome, formato, estado `inscricoes`/`a_decorrer`/`terminado`, data_inicio, rondas, mensagem_discord), `pvp_tournament_teams` (nome, discord1, discord2, nome1/nome2 = nome no Discord, seed), `pvp_tournament_matches` (ronda, posicao, terceiro_lugar, equipa_a/b, vencedor, pontos_a/b, estado `pendente`/`pronto`/`a_jogar`/`terminado`/`bye`). Só há um torneio aberto de cada vez; a aba mostra o mais recente.
+- **Bracket:** eliminação simples, sorteio aleatório (seed = ordem do sorteio), byes até à potência de 2 seguinte (distribuídos pela ordem de seeds 1×último, nunca dois byes juntos), mais o jogo do 3.º lugar entre os vencidos das meias. `Tournament.Resolve` (puro, com asserts) põe cada vencedor no jogo seguinte e faz passar os byes. Corrigir um resultado só dá enquanto o jogo seguinte não foi jogado.
+- **Comandos:**
+  - `/torneio criar nome:<texto> data:<21/12 18h | 21/12/2026 18:00 | 2026-12-21 18:00>`
+  - `/torneio equipa registar nome:<texto> jogador1:@membro jogador2:@membro` (nome único; o mesmo jogador não pode estar em duas equipas; só com inscrições abertas)
+  - `/torneio equipa remover equipa:<equipa>` (só antes do bracket)
+  - `/torneio equipa editar equipa:<equipa> [sair:@membro entrar:@membro] [nome:<texto>]`
+  - `/torneio equipas` · `/torneio brackets gerar` (fecha as inscrições) · `/torneio brackets ver`
+  - `/torneio resultado partida:<Pn> vencedor:<equipa> [pontos:13-7]` (o do vencedor primeiro)
+  - `/torneio terminar [forcar:True]` (pódio; `forcar` fecha sem final jogada)
+  - `/torneio partida iniciar partida:<Pn>`: os 4 jogadores (ligados pelo `discord:` do FiveM, livres no lobby) recebem a partida 2v2 normal (aceitar → veto → jogo). Usa `Matches.Create(..., { tournament = { matchId, teamOf } })`: se alguém recusar não volta ninguém à fila; no fim o vencedor e os pontos gravam-se sozinhos (`Tournament.OnGameFinished`, chamado em `finishGame`). **Partidas de torneio não mexem no MMR** (linha "Partida de torneio (sem MMR)"); contam vitórias/derrotas e o resto como uma partida normal. Se a partida for cancelada antes do fim, volta a `pronto`.
+- **Canal com o bracket (opcional):** `set pvp_torneio_canal "<ID do canal>"` → o bot cria lá uma mensagem com o bracket e edita-a a cada mudança (ID guardado em `pvp_tournaments.mensagem_discord`).
+- **Nomes:** o Discord liga-se à conta do jogo por `pvp_player_ids` (`discord:<id>`): no jogo aparece o nome do Clutch e o ID fixo; quem ainda não entrou aparece com o nome do Discord (marcado "Discord"). A NUI nunca recebe IDs do Discord.
+- **Aba Torneio (`web/src/pages/TournamentPage.tsx`):** callback `pvp:tournament:get`; info (nome, formato, data, estado, prémios de `Tournament.Prizes`), faixa "A tua equipa" com o próximo jogo, separadores Pódio (quando termina), Bracket (colunas por ronda, 3.º lugar à parte, vencedor a verde, a própria equipa a amarelo, "Ao vivo") e Equipas; estado vazio "Inscrições por ticket no Discord". Atualiza sozinha com o evento `pvp:tournament:changed`. Pré-visualização: `npm run dev` e `?torneio=vazio | inscricoes | podio` (sem nada: bracket a meio).
+- Os prémios (50€, VIP ACCESS ALL, 1.500 Coins) são só mostrados; a staff entrega-os à mão.

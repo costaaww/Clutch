@@ -1,0 +1,738 @@
+-- Torneio oficial (2v2): equipas inscritas pela staff no Discord (/torneio, server/discord_bot.js), bracket de eliminação
+-- simples com byes até à potência de 2 seguinte e jogo do 3.º lugar entre os vencidos das meias-finais.
+-- A aba "Torneio" do lobby lê o estado com o callback pvp:tournament:get; quando muda, todos recebem pvp:tournament:changed.
+-- Tabelas (sem chaves estrangeiras): pvp_tournaments, pvp_tournament_teams, pvp_tournament_matches.
+-- Partida no jogo (/torneio partida iniciar): Matches.Create com as duas equipas (opts.tournament); o vencedor grava-se
+-- sozinho no fim (Tournament.OnGameFinished, chamado em server/game.lua). Partidas de torneio não mexem no MMR.
+Tournament = {}
+
+local MODE_ID = '2v2'
+local TEAM_SIZE = 2
+--- Prémios mostrados no lobby e no Discord (entregues à mão pela staff).
+Tournament.Prizes = {
+    { place = 1, text = '50€' },
+    { place = 2, text = 'VIP ACCESS ALL para os dois jogadores' },
+    { place = 3, text = '1.500 Coins para cada jogador' },
+}
+
+local state = nil      -- vista do torneio atual (o mais recente; ver Tournament.Reload)
+local loadedAt = 0
+local live = {}        -- [id da partida do torneio] = match de server/matches.lua a decorrer
+
+local function fail(message) return { ok = false, error = message } end
+local function ok(message) return { ok = true, message = message } end
+
+-- ------------------------------------------------------------------ bracket (funções puras)
+
+--- Ordem das seeds no bracket (1 contra o último, 2 contra o penúltimo, nunca dois byes juntos).
+function Tournament.SeedOrder(size)
+    local order = { 1, 2 }
+    while #order < size do
+        local nxt, total = {}, #order * 2 + 1
+        for _, s in ipairs(order) do
+            nxt[#nxt + 1] = s
+            nxt[#nxt + 1] = total - s
+        end
+        order = nxt
+    end
+    return order
+end
+
+--- Número de rondas para n equipas (2 → 1, 3-4 → 2, 5-8 → 3, ...).
+function Tournament.Rounds(n)
+    local size, rounds = 2, 1
+    while size < n do size, rounds = size * 2, rounds + 1 end
+    return rounds, size
+end
+
+--- Partidas de um bracket novo. teamIds já vem sorteado: a posição na lista é a seed.
+--- Devolve { { ronda, posicao, terceiro, a, b } } (round 1 com as equipas; as outras vazias).
+function Tournament.Build(teamIds)
+    local rounds, size = Tournament.Rounds(#teamIds)
+    local order = Tournament.SeedOrder(size)
+    local list = {}
+    for p = 1, size // 2 do
+        list[#list + 1] = { ronda = 1, posicao = p, terceiro = false, a = teamIds[order[p * 2 - 1]], b = teamIds[order[p * 2]] }
+    end
+    for r = 2, rounds do
+        for p = 1, size >> r do list[#list + 1] = { ronda = r, posicao = p, terceiro = false } end
+    end
+    if rounds >= 2 then list[#list + 1] = { ronda = rounds, posicao = 1, terceiro = true } end
+    return list, rounds
+end
+
+local function key(r, p, third) return ('%d:%d:%d'):format(r, p, third and 1 or 0) end
+local function done(m) return m ~= nil and (m.estado == 'terminado' or m.estado == 'bye') end
+local function loserOf(m)
+    if not m or m.estado ~= 'terminado' or not m.vencedor then return nil end
+    return m.vencedor == m.a and m.b or m.a
+end
+
+--- Quem vem para cada lugar (vencedores e, no 3.º lugar, os vencidos das meias) e o estado de cada partida.
+--- Partidas sem adversário (byes) passam sozinhas. Muda a lista e devolve-a.
+function Tournament.Resolve(list, rounds)
+    local idx = {}
+    for _, m in ipairs(list) do idx[key(m.ronda, m.posicao, m.terceiro)] = m end
+    table.sort(list, function(x, y)
+        if x.ronda ~= y.ronda then return x.ronda < y.ronda end
+        if x.terceiro ~= y.terceiro then return not x.terceiro end
+        return x.posicao < y.posicao
+    end)
+    for _, m in ipairs(list) do
+        local feedersDone = true
+        if m.ronda > 1 then
+            local fa, fb
+            if m.terceiro then
+                fa, fb = idx[key(rounds - 1, 1, false)], idx[key(rounds - 1, 2, false)]
+                m.a, m.b = loserOf(fa), loserOf(fb)
+            else
+                fa, fb = idx[key(m.ronda - 1, m.posicao * 2 - 1, false)], idx[key(m.ronda - 1, m.posicao * 2, false)]
+                m.a = done(fa) and fa.vencedor or nil
+                m.b = done(fb) and fb.vencedor or nil
+            end
+            feedersDone = done(fa) and done(fb)
+        end
+        if m.estado ~= 'terminado' and m.estado ~= 'a_jogar' then
+            if feedersDone and (m.a == nil or m.b == nil) then
+                m.estado, m.vencedor, m.pa, m.pb = 'bye', m.a or m.b, nil, nil
+            elseif m.a and m.b then
+                m.estado, m.vencedor = 'pronto', nil
+            else
+                m.estado, m.vencedor = 'pendente', nil
+            end
+        end
+    end
+    return list
+end
+
+--- Partidas que dependem do resultado de m (a seguinte e, nas meias, o jogo do 3.º lugar).
+function Tournament.Dependents(list, m, rounds)
+    local out = {}
+    for _, d in ipairs(list) do
+        if not m.terceiro and d.ronda == m.ronda + 1 then
+            if d.terceiro and m.ronda == rounds - 1 then out[#out + 1] = d
+            elseif not d.terceiro and d.posicao == (m.posicao + 1) // 2 then out[#out + 1] = d end
+        end
+    end
+    return out
+end
+
+--- { first, second, third } (ids das equipas) quando a final está decidida.
+function Tournament.Podium(list, rounds)
+    local final, third
+    for _, m in ipairs(list) do
+        if m.ronda == rounds and m.posicao == 1 then
+            if m.terceiro then third = m else final = m end
+        end
+    end
+    if not done(final) then return nil end
+    return { first = final.vencedor, second = loserOf(final), third = third and done(third) and third.vencedor or nil }
+end
+
+--- Nome de cada ronda a contar do fim.
+function Tournament.RoundLabel(r, rounds)
+    local fromEnd = rounds - r
+    if fromEnd == 0 then return 'Final' end
+    if fromEnd == 1 then return 'Meias-finais' end
+    if fromEnd == 2 then return 'Quartos de final' end
+    if fromEnd == 3 then return 'Oitavos de final' end
+    return ('Ronda %d'):format(r)
+end
+
+--- "21/12 18h", "21/12/2026 18:00", "2026-12-21 18:00" → 'AAAA-MM-DD HH:MM:00' (ou nil). Sem hora: 18:00.
+function Tournament.ParseDate(text, now)
+    text = tostring(text or ''):gsub('^%s+', ''):gsub('%s+$', ''):lower()
+    now = now or os.time()
+    local y, mo, d, rest, noYear
+    local a, b, c, r = text:match('^(%d%d%d%d)%-(%d%d?)%-(%d%d?)(.*)$')
+    if a then y, mo, d, rest = tonumber(a), tonumber(b), tonumber(c), r
+    else
+        a, b, c, r = text:match('^(%d%d?)[/%-.](%d%d?)[/%-.](%d%d%d%d)(.*)$')
+        if a then d, mo, y, rest = tonumber(a), tonumber(b), tonumber(c), r
+        else
+            a, b, r = text:match('^(%d%d?)[/%-.](%d%d?)(.*)$')
+            if not a then return nil end
+            d, mo, rest = tonumber(a), tonumber(b), r
+            y, noYear = tonumber(os.date('%Y', now)), true
+        end
+    end
+    rest = rest:gsub('^[%s,]*', ''):gsub('^às%s*', ''):gsub('^as%s*', '')
+    local h, mi = 18, 0
+    if rest ~= '' then
+        local hh, mm = rest:match('^(%d%d?)[h:](%d%d)$')
+        if not hh then hh = rest:match('^(%d%d?)h?$') mm = '0' end
+        if not hh then return nil end
+        h, mi = tonumber(hh), tonumber(mm)
+    end
+    if mo < 1 or mo > 12 or d < 1 or d > 31 or h > 23 or mi > 59 then return nil end
+    local ts = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = 0 })
+    local t = os.date('*t', ts)
+    if t.day ~= d or t.month ~= mo then return nil end -- 31/02 e afins
+    -- Sem ano e a data já passou há mais de um mês: é a do ano que vem.
+    if noYear and ts < now - 30 * 86400 then ts = os.time({ year = y + 1, month = mo, day = d, hour = h, min = mi, sec = 0 }) end
+    return os.date('%Y-%m-%d %H:%M:00', ts)
+end
+
+local function cleanName(text, min, max)
+    text = tostring(text or ''):gsub('[%c<>@`*_~|\\]', ''):gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', '')
+    local len = utf8.len(text) or #text
+    if len < min or len > max then return nil end
+    return text
+end
+Tournament.CleanName = cleanName
+
+local function discordId(v)
+    v = tostring(v or ''):match('^<?@?!?(%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d+)>?$')
+    if v and #v <= 20 then return v end
+end
+
+-- ------------------------------------------------------------------ base de dados
+
+local function migrate()
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_tournaments` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `nome` VARCHAR(64) NOT NULL,
+  `formato` VARCHAR(8) NOT NULL DEFAULT '2v2',
+  `estado` VARCHAR(16) NOT NULL DEFAULT 'inscricoes',
+  `data_inicio` DATETIME NULL,
+  `rondas` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `mensagem_discord` VARCHAR(64) NULL,
+  `criado_por` VARCHAR(64) NULL,
+  `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_tournament_teams` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `tournament_id` INT UNSIGNED NOT NULL,
+  `nome` VARCHAR(32) NOT NULL,
+  `discord1` VARCHAR(20) NOT NULL,
+  `discord2` VARCHAR(20) NOT NULL,
+  `nome1` VARCHAR(64) NULL,
+  `nome2` VARCHAR(64) NULL,
+  `seed` SMALLINT UNSIGNED NULL,
+  `criado_por` VARCHAR(64) NULL,
+  `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_pvp_tteams_tournament` (`tournament_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_tournament_matches` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `tournament_id` INT UNSIGNED NOT NULL,
+  `ronda` TINYINT UNSIGNED NOT NULL,
+  `posicao` SMALLINT UNSIGNED NOT NULL,
+  `terceiro_lugar` TINYINT(1) NOT NULL DEFAULT 0,
+  `equipa_a` INT UNSIGNED NULL,
+  `equipa_b` INT UNSIGNED NULL,
+  `vencedor` INT UNSIGNED NULL,
+  `pontos_a` SMALLINT UNSIGNED NULL,
+  `pontos_b` SMALLINT UNSIGNED NULL,
+  `estado` VARCHAR(16) NOT NULL DEFAULT 'pendente',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_pvp_tmatch` (`tournament_id`, `ronda`, `posicao`, `terceiro_lugar`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+end
+
+local function rowMatch(r)
+    return { id = r.id, ronda = r.ronda, posicao = r.posicao, terceiro = r.terceiro_lugar == 1 or r.terceiro_lugar == true,
+        a = r.equipa_a, b = r.equipa_b, vencedor = r.vencedor, pa = r.pontos_a, pb = r.pontos_b, estado = r.estado }
+end
+
+--- Lê o torneio mais recente (o que ainda não terminou, se houver) e os nomes dos jogadores no jogo.
+function Tournament.Reload()
+    local t = MySQL.single.await([[SELECT id, nome, formato, estado, rondas, mensagem_discord,
+        DATE_FORMAT(data_inicio, '%Y-%m-%d %H:%i') AS data_txt FROM pvp_tournaments
+        ORDER BY (estado <> 'terminado') DESC, id DESC LIMIT 1]])
+    loadedAt = os.time()
+    if not t then state = nil return end
+    local teams = MySQL.query.await('SELECT * FROM pvp_tournament_teams WHERE tournament_id = ? ORDER BY COALESCE(seed, 999), id', { t.id }) or {}
+    local matches = {}
+    for _, r in ipairs(MySQL.query.await('SELECT * FROM pvp_tournament_matches WHERE tournament_id = ?', { t.id }) or {}) do
+        matches[#matches + 1] = rowMatch(r)
+    end
+    -- Nome no jogo de quem tem o Discord ligado à FiveM (pvp_player_ids guarda "discord:<id>").
+    local values, players = {}, {}
+    for _, tm in ipairs(teams) do
+        values[#values + 1] = 'discord:' .. tm.discord1
+        values[#values + 1] = 'discord:' .. tm.discord2
+    end
+    if #values > 0 then
+        local rows = MySQL.query.await(([[SELECT i.value, p.pid, p.nickname, p.avatar FROM pvp_player_ids i
+            JOIN pvp_players p ON p.identifier = i.identifier WHERE i.value IN (%s) ORDER BY i.last_seen ASC]])
+            :format(('?,'):rep(#values):sub(1, -2)), values) or {}
+        for _, r in ipairs(rows) do -- o mais recente fica por último e ganha
+            players[r.value:sub(9)] = { pid = r.pid, nickname = r.nickname, avatar = r.avatar }
+        end
+    end
+    state = { id = t.id, nome = t.nome, formato = t.formato, estado = t.estado, rondas = t.rondas, data = t.data_txt,
+        mensagem = t.mensagem_discord, teams = teams, matches = matches, players = players }
+    if #matches > 0 then Tournament.Resolve(matches, t.rondas) end
+end
+
+local function changed()
+    Tournament.Reload()
+    TriggerClientEvent('pvp:tournament:changed', -1)
+end
+
+local function active()
+    if state and state.estado ~= 'terminado' then return state end
+end
+
+local function teamById(id)
+    for _, tm in ipairs(state and state.teams or {}) do
+        if tm.id == id then return tm end
+    end
+end
+
+local function matchById(id)
+    for _, m in ipairs(state and state.matches or {}) do
+        if m.id == id then return m end
+    end
+end
+
+local function saveMatches(list)
+    local queries = {}
+    for _, m in ipairs(list) do
+        queries[#queries + 1] = { query = [[UPDATE pvp_tournament_matches SET equipa_a = ?, equipa_b = ?, vencedor = ?,
+            pontos_a = ?, pontos_b = ?, estado = ? WHERE id = ?]], values = { m.a, m.b, m.vencedor, m.pa, m.pb, m.estado, m.id } }
+    end
+    return #queries == 0 or MySQL.transaction.await(queries)
+end
+
+local function teamLabel(id)
+    local tm = teamById(id)
+    return tm and tm.nome or '?'
+end
+
+local function playerName(discord, fallback)
+    local p = state and state.players[discord]
+    if p and p.nickname then return p.nickname end
+    if p then return ('Jogador #%d'):format(p.pid) end
+    return fallback or 'Por entrar'
+end
+
+-- ------------------------------------------------------------------ ações da staff (Discord)
+
+local ACTIONS = {}
+
+function ACTIONS.create(data, by)
+    if active() then return fail(('Já há um torneio a decorrer: %s. Termina-o primeiro (/torneio terminar).'):format(state.nome)) end
+    local nome = cleanName(data.nome, 3, 48)
+    if not nome then return fail('O nome do torneio tem de ter entre 3 e 48 caracteres.') end
+    local date = Tournament.ParseDate(data.data)
+    if not date then return fail('Não percebi a data. Exemplos: `21/12 18h`, `21/12/2026 18:00`.') end
+    MySQL.insert.await('INSERT INTO pvp_tournaments (nome, formato, estado, data_inicio, criado_por) VALUES (?, ?, ?, ?, ?)',
+        { nome, MODE_ID, 'inscricoes', date, by })
+    changed()
+    return ok(('Torneio **%s** criado (%s, %s). Inscrições abertas: regista as equipas com `/torneio equipa registar`.')
+        :format(nome, MODE_ID, date:sub(1, 16)))
+end
+
+local function playerTeam(t, discord, except)
+    for _, tm in ipairs(t.teams) do
+        if tm.id ~= except and (tm.discord1 == discord or tm.discord2 == discord) then return tm end
+    end
+end
+
+local function nameTaken(t, nome, except)
+    for _, tm in ipairs(t.teams) do
+        if tm.id ~= except and tm.nome:lower() == nome:lower() then return true end
+    end
+end
+
+function ACTIONS.teamAdd(data, by)
+    local t = active()
+    if not t then return fail('Não há nenhum torneio aberto. Cria um com `/torneio criar`.') end
+    if t.estado ~= 'inscricoes' then return fail('As inscrições já fecharam (o bracket foi gerado).') end
+    local nome = cleanName(data.nome, 2, 24)
+    if not nome then return fail('O nome da equipa tem de ter entre 2 e 24 caracteres.') end
+    local p1, p2 = discordId(data.p1), discordId(data.p2)
+    if not p1 or not p2 then return fail('Escolhe os dois jogadores (membros do Discord).') end
+    if p1 == p2 then return fail('Os dois jogadores têm de ser pessoas diferentes.') end
+    if nameTaken(t, nome) then return fail(('Já há uma equipa chamada **%s**.'):format(nome)) end
+    for _, d in ipairs({ p1, p2 }) do
+        local other = playerTeam(t, d)
+        if other then return fail(('<@%s> já está na equipa **%s**.'):format(d, other.nome)) end
+    end
+    MySQL.insert.await([[INSERT INTO pvp_tournament_teams (tournament_id, nome, discord1, discord2, nome1, nome2, criado_por)
+        VALUES (?, ?, ?, ?, ?, ?, ?)]], { t.id, nome, p1, p2, cleanName(data.n1, 1, 64), cleanName(data.n2, 1, 64), by })
+    changed()
+    return ok(('Equipa **%s** inscrita: <@%s> e <@%s>. (%d equipas)'):format(nome, p1, p2, #state.teams))
+end
+
+function ACTIONS.teamRemove(data)
+    local t = active()
+    if not t then return fail('Não há nenhum torneio aberto.') end
+    local tm = teamById(math.tointeger(tonumber(data.equipa)))
+    if not tm then return fail('Essa equipa não existe neste torneio.') end
+    if t.estado ~= 'inscricoes' then return fail('O bracket já foi gerado: já não se podem tirar equipas (troca um jogador com `/torneio equipa editar`).') end
+    MySQL.query.await('DELETE FROM pvp_tournament_teams WHERE id = ? AND tournament_id = ?', { tm.id, t.id })
+    changed()
+    return ok(('Equipa **%s** removida.'):format(tm.nome))
+end
+
+function ACTIONS.teamEdit(data)
+    local t = active()
+    if not t then return fail('Não há nenhum torneio aberto.') end
+    local tm = teamById(math.tointeger(tonumber(data.equipa)))
+    if not tm then return fail('Essa equipa não existe neste torneio.') end
+    local nome, d1, d2, n1, n2 = tm.nome, tm.discord1, tm.discord2, tm.nome1, tm.nome2
+    local changes = {}
+    if data.nome and data.nome ~= '' then
+        nome = cleanName(data.nome, 2, 24)
+        if not nome then return fail('O nome da equipa tem de ter entre 2 e 24 caracteres.') end
+        if nameTaken(t, nome, tm.id) then return fail(('Já há uma equipa chamada **%s**.'):format(nome)) end
+        changes[#changes + 1] = ('nome: **%s**'):format(nome)
+    end
+    if data.sair or data.entrar then
+        local out, inn = discordId(data.sair), discordId(data.entrar)
+        if not out or not inn then return fail('Para trocar um jogador indica quem sai e quem entra.') end
+        if out ~= d1 and out ~= d2 then return fail(('<@%s> não está na equipa **%s**.'):format(out, tm.nome)) end
+        if inn == d1 or inn == d2 then return fail(('<@%s> já está na equipa.'):format(inn)) end
+        local other = playerTeam(t, inn, tm.id)
+        if other then return fail(('<@%s> já está na equipa **%s**.'):format(inn, other.nome)) end
+        if out == d1 then d1, n1 = inn, cleanName(data.nentrar, 1, 64) else d2, n2 = inn, cleanName(data.nentrar, 1, 64) end
+        changes[#changes + 1] = ('<@%s> sai, <@%s> entra'):format(out, inn)
+    end
+    if #changes == 0 then return fail('Nada para mudar: indica um nome novo ou quem sai e quem entra.') end
+    MySQL.update.await('UPDATE pvp_tournament_teams SET nome = ?, discord1 = ?, discord2 = ?, nome1 = ?, nome2 = ? WHERE id = ?',
+        { nome, d1, d2, n1, n2, tm.id })
+    changed()
+    return ok(('Equipa **%s** atualizada (%s).'):format(nome, table.concat(changes, '; ')))
+end
+
+function ACTIONS.generate()
+    local t = active()
+    if not t then return fail('Não há nenhum torneio aberto.') end
+    if t.estado ~= 'inscricoes' then return fail('O bracket já foi gerado.') end
+    if #t.teams < 2 then return fail('São precisas pelo menos 2 equipas.') end
+    local ids = {}
+    for _, tm in ipairs(t.teams) do ids[#ids + 1] = tm.id end
+    for i = #ids, 2, -1 do
+        local j = math.random(i)
+        ids[i], ids[j] = ids[j], ids[i]
+    end
+    local list, rounds = Tournament.Build(ids)
+    local queries = {
+        { query = "UPDATE pvp_tournaments SET estado = 'a_decorrer', rondas = ? WHERE id = ? AND estado = 'inscricoes'", values = { rounds, t.id } },
+    }
+    for seed, id in ipairs(ids) do
+        queries[#queries + 1] = { query = 'UPDATE pvp_tournament_teams SET seed = ? WHERE id = ?', values = { seed, id } }
+    end
+    for _, m in ipairs(list) do
+        queries[#queries + 1] = { query = [[INSERT INTO pvp_tournament_matches (tournament_id, ronda, posicao, terceiro_lugar, equipa_a, equipa_b)
+            VALUES (?, ?, ?, ?, ?, ?)]], values = { t.id, m.ronda, m.posicao, m.terceiro and 1 or 0, m.a, m.b } }
+    end
+    if not MySQL.transaction.await(queries) then return fail('Não consegui gravar o bracket.') end
+    Tournament.Reload()
+    saveMatches(state.matches) -- byes da 1.ª ronda já passam
+    changed()
+    local _, size = Tournament.Rounds(#ids)
+    return ok(('Bracket gerado: %d equipas, %d rondas%s. Inscrições fechadas.'):format(#ids, rounds,
+        size > #ids and (', %d bye(s) na 1.ª ronda'):format(size - #ids) or ''))
+end
+
+--- Grava o vencedor de uma partida e faz avançar o bracket. points = { winner, loser } ou nil.
+local function record(m, winnerId, points)
+    local list = state.matches
+    for _, d in ipairs(Tournament.Dependents(list, m, state.rondas)) do
+        if d.estado == 'terminado' or d.estado == 'a_jogar' then
+            return fail(('Já se jogou (ou está a jogar-se) a partida seguinte (%s #%d): não dá para mudar este resultado.')
+                :format(Tournament.RoundLabel(d.ronda, state.rondas), d.posicao))
+        end
+    end
+    m.vencedor, m.estado = winnerId, 'terminado'
+    if points then
+        if winnerId == m.a then m.pa, m.pb = points[1], points[2] else m.pa, m.pb = points[2], points[1] end
+    else
+        m.pa, m.pb = nil, nil
+    end
+    Tournament.Resolve(list, state.rondas)
+    if not saveMatches(list) then return fail('Não consegui gravar o resultado.') end
+    changed()
+    local podium = Tournament.Podium(state.matches, state.rondas)
+    local tail = ''
+    if podium and (state.rondas < 2 or podium.third) then
+        tail = '\nO bracket está completo: fecha o torneio com `/torneio terminar` para mostrar o pódio.'
+    end
+    return ok(('%s #%d: venceu **%s**%s.%s'):format(Tournament.RoundLabel(m.ronda, state.rondas) .. (m.terceiro and ' (3.º lugar)' or ''),
+        m.posicao, teamLabel(winnerId), points and (' (%d-%d)'):format(points[1], points[2]) or '', tail))
+end
+
+function ACTIONS.result(data)
+    local t = active()
+    if not t or t.estado ~= 'a_decorrer' then return fail('Não há nenhum torneio com o bracket gerado.') end
+    local m = matchById(math.tointeger(tonumber(data.partida)))
+    if not m then return fail('Essa partida não existe neste torneio.') end
+    if not m.a or not m.b or m.estado == 'bye' then return fail('Essa partida ainda não tem as duas equipas.') end
+    if m.estado == 'a_jogar' then return fail('Essa partida está a decorrer no servidor: o resultado grava-se sozinho no fim.') end
+    local winner = math.tointeger(tonumber(data.vencedor))
+    if winner ~= m.a and winner ~= m.b then return fail('O vencedor tem de ser uma das duas equipas desta partida.') end
+    local points
+    if data.pontos and data.pontos ~= '' then
+        local x, y = tostring(data.pontos):match('^%s*(%d+)%s*[-x:/]%s*(%d+)%s*$')
+        x, y = tonumber(x), tonumber(y)
+        if not x or x > 99 or y > 99 then return fail('Os pontos escrevem-se assim: `13-7` (o do vencedor primeiro).') end
+        if x <= y then return fail('O vencedor tem de ter mais pontos (o do vencedor primeiro, ex.: `13-7`).') end
+        points = { x, y }
+    end
+    return record(m, winner, points)
+end
+
+function ACTIONS.finish(data)
+    local t = active()
+    if not t then return fail('Não há nenhum torneio aberto.') end
+    local podium = #t.matches > 0 and Tournament.Podium(t.matches, t.rondas)
+    if not podium and not data.forcar then
+        return fail('A final ainda não tem vencedor. Para fechar o torneio na mesma (sem pódio), usa `forcar:True`.')
+    end
+    for id in pairs(live) do
+        if matchById(id) then return fail('Há uma partida deste torneio a decorrer no servidor. Espera que acabe.') end
+    end
+    MySQL.update.await("UPDATE pvp_tournaments SET estado = 'terminado' WHERE id = ?", { t.id })
+    changed()
+    if not podium then return ok(('Torneio **%s** fechado sem pódio.'):format(t.nome)) end
+    return ok(('Torneio **%s** terminado. 🥇 %s · 🥈 %s%s'):format(t.nome, teamLabel(podium.first), teamLabel(podium.second),
+        podium.third and (' · 🥉 %s'):format(teamLabel(podium.third)) or ''))
+end
+
+-- ------------------------------------------------------------------ partida no servidor
+
+local function sourceOfDiscord(discord)
+    local want = 'discord:' .. discord
+    for src in pairs(PVP.Players) do
+        if GetPlayerIdentifierByType(src, 'discord') == want then return src end
+    end
+end
+
+local function modeDef()
+    for _, mode in ipairs(Config.Modes) do
+        if mode.id == MODE_ID then return mode end
+    end
+end
+
+function ACTIONS.start(data)
+    local t = active()
+    if not t or t.estado ~= 'a_decorrer' then return fail('Não há nenhum torneio com o bracket gerado.') end
+    local m = matchById(math.tointeger(tonumber(data.partida)))
+    if not m then return fail('Essa partida não existe neste torneio.') end
+    if m.estado ~= 'pronto' then
+        return fail(m.estado == 'a_jogar' and 'Essa partida já está a decorrer.' or m.estado == 'terminado' and 'Essa partida já tem resultado.'
+            or 'Essa partida ainda não tem as duas equipas.')
+    end
+    local mode = modeDef()
+    if not mode then return fail('O modo 2v2 não existe na config.') end
+    local entries, teamOf = {}, {}
+    for i, teamId in ipairs({ m.a, m.b }) do
+        local tm = teamById(teamId)
+        local members = {}
+        for _, d in ipairs({ tm.discord1, tm.discord2 }) do
+            local src = sourceOfDiscord(d)
+            local p = src and PVP.Players[src]
+            if not p then return fail(('<@%s> (%s) não está ligado ao servidor (ou não tem o Discord ligado à FiveM).'):format(d, tm.nome)) end
+            if p.status ~= PVP.Status.Available or Game.PlayerState(src) or (Ruin and Ruin.Has and Ruin.Has(src)) then
+                return fail(('%s (%s) não está livre no lobby (está na fila, numa partida ou na Ruína).'):format(p.name, tm.nome))
+            end
+            members[#members + 1] = src
+            teamOf[src] = teamId
+        end
+        entries[i] = { { partyId = -m.id, members = members } }
+    end
+    assert(#entries[1][1].members == TEAM_SIZE and #entries[2][1].members == TEAM_SIZE)
+    local match = Matches.Create(mode, entries[1], entries[2], { tournament = { matchId = m.id, teamOf = teamOf } })
+    live[m.id] = match
+    m.estado = 'a_jogar'
+    saveMatches({ m })
+    changed()
+    return ok(('Partida lançada: **%s** contra **%s**. Os 4 jogadores têm de aceitar; o vencedor grava-se sozinho no fim.')
+        :format(teamLabel(m.a), teamLabel(m.b)))
+end
+
+--- Fim de uma partida de torneio no servidor (server/game.lua, finishGame). winnerSide = 'attackers' | 'defenders'.
+function Tournament.OnGameFinished(info, winnerSide, score, players)
+    live[info.matchId] = nil
+    if not state then return end
+    local m = matchById(info.matchId)
+    if not m or m.estado ~= 'a_jogar' then return end
+    local sideOf = {}
+    for src, pl in pairs(players) do
+        local team = info.teamOf[src]
+        if team then sideOf[team] = pl.side end
+    end
+    local winner = sideOf[m.a] == winnerSide and m.a or sideOf[m.b] == winnerSide and m.b or nil
+    m.estado = 'pronto'
+    if not winner then return saveMatches({ m }) and changed() end
+    local loser = winner == m.a and m.b or m.a
+    local res = record(m, winner, { score[sideOf[winner]] or 0, score[sideOf[loser]] or 0 })
+    print(('[pvp] torneio: %s'):format(res.ok and res.message or res.error))
+end
+
+--- A partida de torneio fechou (server/matches.lua, Matches.Finish). Se não houve resultado, volta a "pronto".
+function Tournament.OnMatchClosed(match)
+    local info = match.tournament
+    if not info or live[info.matchId] ~= match then return end
+    live[info.matchId] = nil
+    if info.finished then return end -- acabou no jogo: o resultado grava-se em Tournament.OnGameFinished
+    CreateThread(function()
+        local m = state and matchById(info.matchId)
+        if m and m.estado == 'a_jogar' then
+            m.estado = 'pronto'
+            saveMatches({ m })
+            changed()
+        end
+    end)
+end
+
+-- ------------------------------------------------------------------ vistas
+
+local function dateParts(txt)
+    local y, mo, d, h, mi = tostring(txt or ''):match('^(%d+)-(%d+)-(%d+) (%d+):(%d+)')
+    if not y then return nil end
+    local ts = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi) })
+    return { year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi),
+        wday = tonumber(os.date('%w', ts)), startsIn = ts - os.time() }
+end
+
+--- Estado para a NUI (sem IDs do Discord). selfDiscord: o Discord de quem pede, para destacar a equipa dele.
+function Tournament.View(selfDiscord)
+    if not state then return { ok = true, tournament = false } end
+    local teams, mine = {}, nil
+    for _, tm in ipairs(state.teams) do
+        local players = {}
+        for i, d in ipairs({ tm.discord1, tm.discord2 }) do
+            local p = state.players[d]
+            players[i] = { name = playerName(d, tm['nome' .. i]), pid = p and p.pid or nil, avatar = p and p.avatar or nil, linked = p ~= nil }
+        end
+        local self = selfDiscord ~= nil and (tm.discord1 == selfDiscord or tm.discord2 == selfDiscord)
+        if self then mine = tm.id end
+        teams[#teams + 1] = { id = tm.id, name = tm.nome, seed = tm.seed, players = players, self = self }
+    end
+    local rounds, third, nextMatch, out = {}, false, nil, nil
+    for r = 1, state.rondas do rounds[r] = { round = r, label = Tournament.RoundLabel(r, state.rondas), matches = {} } end
+    for _, m in ipairs(state.matches) do
+        local v = { id = m.id, round = m.ronda, position = m.posicao, a = m.a, b = m.b, winner = m.vencedor,
+            scoreA = m.pa, scoreB = m.pb, state = m.estado, third = m.terceiro }
+        if m.terceiro then third = v else rounds[m.ronda].matches[#rounds[m.ronda].matches + 1] = v end
+        if mine and (m.a == mine or m.b == mine) and (m.estado == 'pronto' or m.estado == 'a_jogar' or m.estado == 'pendente') then
+            if not nextMatch or m.ronda < nextMatch.round then nextMatch = v end
+        end
+        if mine and m.estado == 'terminado' and (m.a == mine or m.b == mine) and m.vencedor ~= mine and not m.terceiro then out = true end
+    end
+    local podium = #state.matches > 0 and Tournament.Podium(state.matches, state.rondas) or nil
+    local prizes = {}
+    for i, p in ipairs(Tournament.Prizes) do prizes[i] = { place = p.place, text = p.text } end
+    return { ok = true, tournament = {
+        id = state.id, name = state.nome, format = state.formato, state = state.estado, date = dateParts(state.data) or false,
+        prizes = prizes, teams = teams, rounds = rounds, third = third, podium = podium or false,
+        mine = mine or false, next = nextMatch or false, eliminated = out == true,
+    } }
+end
+
+--- Estado para o bot (com os IDs do Discord, só no servidor).
+function Tournament.DiscordView()
+    if not state then return false end
+    local teams = {}
+    for _, tm in ipairs(state.teams) do
+        teams[#teams + 1] = { id = tm.id, name = tm.nome, seed = tm.seed, discord1 = tm.discord1, discord2 = tm.discord2,
+            name1 = playerName(tm.discord1, tm.nome1), name2 = playerName(tm.discord2, tm.nome2) }
+    end
+    local matches = {}
+    for _, m in ipairs(state.matches) do
+        matches[#matches + 1] = { id = m.id, round = m.ronda, position = m.posicao, third = m.terceiro, a = m.a or false, b = m.b or false,
+            winner = m.vencedor or false, scoreA = m.pa or false, scoreB = m.pb or false, state = m.estado,
+            label = Tournament.RoundLabel(m.ronda, state.rondas) }
+    end
+    local podium = #state.matches > 0 and Tournament.Podium(state.matches, state.rondas) or nil
+    return { id = state.id, name = state.nome, format = state.formato, state = state.estado, date = state.data or false,
+        rounds = state.rondas, teams = teams, matches = matches, podium = podium or false, message = state.mensagem or false,
+        prizes = Tournament.Prizes }
+end
+
+-- ------------------------------------------------------------------ ligações
+
+lib.callback.register('pvp:tournament:get', function(src)
+    if not Utils.Throttle(src, 'tournament', 500) then return fail(Config.Text.TooFast) end
+    if os.time() - loadedAt > 60 then Tournament.Reload() end -- nomes de quem entrou entretanto
+    local d = GetPlayerIdentifierByType(src, 'discord')
+    return Tournament.View(d and d:gsub('^discord:', '') or nil)
+end)
+
+exports('tournamentState', function() return Tournament.DiscordView() end)
+
+--- Ação pedida no Discord: create, teamAdd, teamRemove, teamEdit, generate, result, finish, start. Responde por cb(res).
+exports('tournamentCmd', function(action, data, by, cb)
+    CreateThread(function()
+        local fn = ACTIONS[action]
+        local okCall, res = pcall(function()
+            if not fn then return fail('Ação desconhecida.') end
+            local r = fn(type(data) == 'table' and data or {}, tostring(by or '?'):sub(1, 64))
+            if r.ok then print(('[pvp] torneio (%s, Discord): %s'):format(tostring(by or '?'), action)) end
+            return r
+        end)
+        if not okCall then print('[pvp] erro no /torneio: ' .. tostring(res)) end
+        cb(okCall and res or fail('Algo de errado aconteceu.'))
+    end)
+end)
+
+--- Guarda o ID da mensagem do bracket no canal (convar pvp_torneio_canal), para a editar depois.
+exports('tournamentSetMessage', function(id, message)
+    CreateThread(function()
+        MySQL.update.await('UPDATE pvp_tournaments SET mensagem_discord = ? WHERE id = ?', { message, id })
+        if state and state.id == id then state.mensagem = message end
+    end)
+end)
+
+CreateThread(function()
+    while not PVP.dbReady do Wait(200) end
+    migrate()
+    Tournament.Reload()
+end)
+
+-- Autoverificação
+do
+    assert(table.concat(Tournament.SeedOrder(8), ',') == '1,8,4,5,2,7,3,6')
+    assert(select(1, Tournament.Rounds(2)) == 1 and select(1, Tournament.Rounds(3)) == 2 and select(1, Tournament.Rounds(8)) == 3)
+    assert(select(1, Tournament.Rounds(9)) == 4)
+
+    --- Joga um bracket inteiro (ganha sempre a equipa com id mais baixo) e devolve o pódio.
+    local function play(n)
+        local ids = {}
+        for i = 1, n do ids[i] = i end
+        local list, rounds = Tournament.Build(ids)
+        for i, m in ipairs(list) do m.id = i end
+        for _ = 1, #list do
+            Tournament.Resolve(list, rounds)
+            for _, m in ipairs(list) do
+                if m.estado == 'pronto' then m.vencedor, m.estado = math.min(m.a, m.b), 'terminado' end
+            end
+        end
+        Tournament.Resolve(list, rounds)
+        return Tournament.Podium(list, rounds), list, rounds
+    end
+    local p8, l8 = play(8)
+    assert(#l8 == 8 and p8.first == 1 and p8.second == 2 and p8.third == 3)
+    local p5, l5 = play(5) -- 3 byes na 1.ª ronda
+    assert(#l5 == 8 and p5.first == 1 and p5.second and p5.third)
+    local byes = 0
+    for _, m in ipairs(l5) do if m.estado == 'bye' then byes = byes + 1 end end
+    assert(byes == 3)
+    local p3 = play(3) -- meia-final com bye: o 3.º lugar fica para quem perdeu a outra meia
+    assert(p3.first == 1 and p3.second == 2 and p3.third == 3)
+    local p2, l2 = play(2)
+    assert(#l2 == 1 and p2.first == 1 and p2.second == 2 and p2.third == nil)
+
+    -- Dependentes: a meia-final 1 alimenta a final e o 3.º lugar.
+    local _, l4, r4 = play(4)
+    local semi
+    for _, m in ipairs(l4) do if m.ronda == 1 and m.posicao == 1 then semi = m end end
+    assert(#Tournament.Dependents(l4, semi, r4) == 2)
+
+    local now = os.time({ year = 2026, month = 12, day = 19, hour = 12 })
+    assert(Tournament.ParseDate('21/12 18h', now) == '2026-12-21 18:00:00')
+    assert(Tournament.ParseDate('21/12/2026 18:30', now) == '2026-12-21 18:30:00')
+    assert(Tournament.ParseDate('2026-12-21 18:00', now) == '2026-12-21 18:00:00')
+    assert(Tournament.ParseDate('05/01', now) == '2027-01-05 18:00:00')
+    assert(Tournament.ParseDate('21/12 às 18:00', now) == '2026-12-21 18:00:00')
+    assert(Tournament.ParseDate('31/02 18h', now) == nil and Tournament.ParseDate('amanhã', now) == nil)
+    assert(cleanName('  Os <b>Brabos  ', 2, 24) == 'Os bBrabos' and cleanName('x', 2, 24) == nil)
+    assert(discordId('<@123456789012345678>') == '123456789012345678' and discordId('12') == nil)
+end
