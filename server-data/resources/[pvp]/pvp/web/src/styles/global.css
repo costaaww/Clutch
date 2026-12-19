@@ -2998,3 +2998,11 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .rx-staff-invrow img { width: 34px; height: 22px; object-fit: contain; }
 .rx-staff-invrow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rx-staff-kd { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+
+/* Admin > Restart */
+.adm-restart { max-width: 640px; }
+.adm-restart-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin: 8px 0 18px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0,0,0,.2); }
+.adm-restart-state.on { border-color: var(--accent); background: var(--accent-dim); }
+.adm-restart-clock { font-size: 28px; font-weight: 800; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.adm-restart-num { width: 80px; padding: 6px 8px; }
+.adm-restart input[type="time"] { padding: 8px 10px; color: inherit; width: 140px; }

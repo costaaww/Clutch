@@ -53,6 +53,7 @@ server_scripts {
     'server/ruin.lua',
     'server/ruin_staff.lua',
     'server/admin.lua',
+    'server/restart.lua',
     'server/anticheat.lua',
     'server/screens.lua',
 }
@@ -78,6 +79,7 @@ client_scripts {
     'client/ruin_staff.lua',
     'client/weaponskins.lua',
     'client/admin.lua',
+    'client/restart.lua',
     'client/anticheat.lua',
     'client/screens.lua',
 }
