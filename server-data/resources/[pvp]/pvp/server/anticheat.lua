@@ -53,6 +53,12 @@ local function srcOf(v)
     return n and n > 0 and n or nil
 end
 
+--- Jogador na Ruína (mundo aberto com RPG, lança-mísseis e veículos com mísseis).
+local function inRuin(sender)
+    local src = srcOf(sender)
+    return src ~= nil and Ruin ~= nil and Ruin.Has ~= nil and Ruin.Has(src)
+end
+
 local function matchInfo(src)
     local game = Game.PlayerState(src)
     if not game then return nil end
@@ -137,10 +143,13 @@ end
 -- Explosões: nenhuma arma do servidor explode. Todas são canceladas; as que não vêm do mapa (carro, bomba de
 -- gasolina…) ou são invisíveis/silenciosas (o truque dos menus para matar ou dar ragdoll) contam como batota.
 AddEventHandler('explosionEvent', function(sender, ev)
-    CancelEvent()
+    -- Na Ruína as explosões passam (RPG, lança-mísseis e mísseis dos veículos), menos as invisíveis, que são dos menus.
+    local allowed = type(ev) == 'table' and not ev.isInvisible and inRuin(sender)
+    if not allowed then CancelEvent() end
     if type(ev) ~= 'table' then return end
     local bx, by, bz = tonumber(ev.posX), tonumber(ev.posY), tonumber(ev.posZ)
     if bx and by and bz and #blasts < 200 then blasts[#blasts + 1] = { x = bx, y = by, z = bz, at = GetGameTimer() } end
+    if allowed then return end
     local kind = math.tointeger(tonumber(ev.explosionType)) or -1
     if AMBIENT_EXPLOSION[kind] and not ev.isInvisible then return end
     Anticheat.Detect(sender, 'explosion', ('tipo %d%s%s, dano %.1f'):format(kind, ev.isInvisible and ', invisível' or '',
@@ -186,6 +195,7 @@ end)
 
 -- Projéteis (granadas, rockets, bombas…): nenhuma arma do servidor dispara projéteis.
 AddEventHandler('startProjectileEvent', function(sender, data)
+    if inRuin(sender) then return end -- RPG, lança-mísseis e mísseis dos veículos da Ruína
     CancelEvent()
     if type(data) ~= 'table' then return end
     Anticheat.Detect(sender, 'projectile', ('projétil %s da arma %s'):format(tostring(data.projectileHash), tostring(data.weaponHash)))

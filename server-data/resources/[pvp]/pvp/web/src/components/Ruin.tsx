@@ -1,163 +1,171 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+// Modo Ruína: porte do modo extinction da LATINOS (os mesmos ecrãs, abas, fluxos e teclas) com as cores, as letras e o
+// logótipo do Clutch. O Lua (client/ruin.lua) abre e alimenta cada ecrã e mostra os avisos com as notificações nativas do
+// GTA; aqui só se desenha e se pedem as ações (o servidor valida tudo).
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { fetchNui, isBrowser, useNuiEvent } from '../hooks/useNui'
 import { t } from '../i18n'
-import { fetchNui, useNuiEvent } from '../hooks/useNui'
-import { useNow } from '../hooks/useNow'
-import type { Result } from '../types'
-import { ItemIcon } from './RuinIcons'
 
-// Modo Ruína: HUD (dinheiro, nível, zona, atalhos, vida) e o painel (inventário em grelha, saque, mercado,
-// classificação, perfil e os NPCs das bases). O Lua (client/ruin.lua) manda o estado; cada ação passa pelo servidor.
-
-export type RuinKind = 'weapon' | 'ammo' | 'heal' | 'armour' | 'vehicle' | 'junk'
-export type NpcRole = 'shop' | 'guns' | 'garage' | 'stash' | 'medic' | 'travel'
-export interface RuinItem {
-  id: string; count: number; label: string; kind: RuinKind; weight: number; icon?: string; vclass?: string
-  sell: number; shop?: NpcRole; level?: number; heal?: number; armour?: number; ammo?: string
+export type RuinItem = { name: string; label: string; count: number; type: 'weapon' | 'vehicle'; weight: number }
+export type RuinInv = {
+  inventory: RuinItem[]
+  protected: RuinItem[]
+  fast: string[] // nome do item em cada atalho (1–7), '' = vazio
+  weight: number
+  maxWeight: number
+  protWeight: number
+  protMax: number
 }
-export interface RuinShopItem { id: string; label: string; kind: RuinKind; price: number; pack: number; level: number; weight: number; icon?: string; vclass?: string; shop: NpcRole }
-export interface HotZone { id: string; label: string; endsIn: number }
-export interface RuinState {
-  money: number; xp: number; level: number; levelXp: number; nextXp?: number
-  bag: RuinItem[]; pocket: RuinItem[]; stash: RuinItem[]
-  bagWeight: number; pocketWeight: number; stashWeight: number; bagCap: number; pocketCap: number; stashCap: number
-  zone: 'safe' | 'hot' | 'wild'; zoneLabel?: string; base?: string; combat: number
-  kills: number; deaths: number; zkills: number; hotKills: number
-  shortcuts: string[]; vehicle?: string; dead: boolean; hot?: HotZone
-  medicPrice: number; travelPrice: number
+export type RuinPage = 'inventory' | 'mercado' | 'crew' | 'perfil'
+export type RuinScreen = 'main' | 'stash' | 'shop' | 'teleport'
+export type MarketRow = { item: string; label: string; type: string; offers: number }
+export type OfferRow = { offerId: number; item: string; sellerName: string; price: number }
+export type MyOfferRow = { offerId: number; item: string; label: string; type: string; price: number; sold: boolean }
+export type CrewPlayer = { id: number; pid?: number; rank: string; name: string; online: boolean; me?: boolean }
+export type Crew = {
+  name: string
+  members: number
+  max: number
+  leader: boolean
+  players: CrewPlayer[]
+  candidates: { id: number; name: string }[]
+  invites: { partyId: number; from: string }[]
 }
-export interface RuinContainer { id: number; kind: 'bag' | 'airdrop' | 'corpse'; label?: string; items: RuinItem[] }
-interface Offer { id: number; item: string; label: string; kind: RuinKind; icon?: string; vclass?: string; weight: number; qty: number; price: number; seller: string; mine: boolean }
-interface TopRow { rank: number; name: string; level: number; xp: number; kills: number; deaths: number; zkills: number; hotKills: number; me: boolean }
-interface BaseInfo { id: string; label: string }
-type Tab = 'inventory' | 'loot' | 'market' | 'top' | 'profile'
-type Place = 'bag' | 'pocket' | 'stash' | 'container'
-interface PanelOpen { state: RuinState; shop?: RuinShopItem[]; container?: RuinContainer; tab?: Tab; npc?: NpcRole }
-interface FeedEntry { key: number; text: string; kind: string }
-interface Killed { name: string; hp: number; armour: number }
-type RuinResult = Result & { state?: RuinState; container?: RuinContainer; offers?: Offer[]; players?: TopRow[]; fee?: number }
+export type Profile = { points: number; kills: number; deaths: number; kd: string }
+export type ShopItem = { name: string; label: string; price: number; count?: number }
+export type Shop = { type: string; items: ShopItem[]; sell: ShopItem[] | null }
+export type Place = { id: string; label: string; x: number; y: number }
+export type DeathCam = { name: string; health: number; armor: number; weapon: string; hits: number; damage: number; distance: number }
+export type Progress = { text: string; time: number; key: number }
+export type Other = { kind: 'stash' | 'bag'; id: number; items: RuinItem[] }
+/** Um colega da squad no HUD: id = o ID do jogador; sem vida/colete quando está longe (o jogo não o tem por perto). */
+export type SquadMate = { id: number; name: string; health?: number; armour?: number }
+type Links = { discord?: string; tebex?: string }
 
-const SLOTS = [0, 1, 2, 3, 4]
-const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
-const fixState = (s: RuinState): RuinState => {
-  const sc = arr<string>(s.shortcuts)
-  return { ...s, bag: arr(s.bag), pocket: arr(s.pocket), stash: arr(s.stash), shortcuts: SLOTS.map(i => (typeof sc[i] === 'string' ? sc[i] : '')) }
+// ------------------------------------------------------------------ ligação ao Lua
+
+/** No browser (npm run dev com ?ruina) as ações vão para a simulação de RuinPreview.tsx em vez do Lua. */
+type Mock = (event: string, data: Record<string, unknown>) => unknown
+let mock: Mock | null = null
+export function setRuinMock(handler: Mock) { mock = handler }
+
+function call(event: string, data: Record<string, unknown> = {}) {
+  return fetchNui(event, data, isBrowser && mock ? mock(event, data) : undefined)
 }
-const fixContainer = (c?: RuinContainer) => (c ? { ...c, items: arr<RuinItem>(c.items) } : undefined)
-const money = (n: number) => `${Math.round(n).toLocaleString('pt-PT')} $`
-const kg = (n: number) => `${n.toFixed(1)} kg`
-const num = (n: number) => Math.round(n).toLocaleString('pt-PT')
 
-let feedKey = 0
+/** Imagem de um item (as dos itens do extinction da LATINOS, em web/public/ruin/items). */
+const IMAGE_ALIAS: Record<string, string> = { oppressor2: 'oppressor' }
+export const itemImage = (name: string) => {
+  const key = name.toLowerCase()
+  return `./ruin/items/${IMAGE_ALIAS[key] ?? key}.webp`
+}
+const onImageError = (e: { currentTarget: HTMLImageElement }) => {
+  if (!e.currentTarget.src.endsWith('/default.webp')) e.currentTarget.src = './ruin/items/default.webp'
+}
 
-/** Estado da Ruína guardado no App (sobrevive à troca entre lobby e jogo). */
+/** 1500000 → "1 500 000" (como na LATINOS). */
+export const points = (n: number) => String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+const kg = (n: number) => String(Math.round(n * 10) / 10)
+
+function openUrl(url?: string) {
+  if (!url) return
+  if (!isBrowser) (window.invokeNative as (native: string, arg: string) => void)('openUrl', url)
+  else window.open(url, '_blank')
+}
+
+// ------------------------------------------------------------------ estado
+
 export function useRuin() {
-  const [state, setState] = useState<RuinState | null>(null)
-  const [shop, setShop] = useState<RuinShopItem[]>([])
-  const [bases, setBases] = useState<BaseInfo[]>([])
-  const [panel, setPanel] = useState<PanelOpen | null>(null)
-  const [vitals, setVitals] = useState({ hp: 100, armour: 0 })
-  const [feed, setFeed] = useState<FeedEntry[]>([])
-  const [event, setEvent] = useState<{ text: string; key: number } | null>(null)
-  const [combatEnds, setCombatEnds] = useState(0)
-  const [protectEnds, setProtectEnds] = useState(0)
-  const [deadUntil, setDeadUntil] = useState(0)
-  const [killed, setKilled] = useState<Killed | null>(null)
-  const [hot, setHot] = useState<{ id: string; label: string; endsAt: number } | null>(null)
-  const [weapon, setWeapon] = useState('')
+  const [state, setState] = useState<{ links: Links } | null>(null) // não nulo enquanto está no modo
+  const [screen, setScreen] = useState<RuinScreen | null>(null)
+  const [page, setPageState] = useState<RuinPage>('inventory')
+  const [inv, setInv] = useState<RuinInv | null>(null)
+  const [other, setOther] = useState<Other | null>(null)
+  const [market, setMarket] = useState<MarketRow[]>([])
+  const [offers, setOffers] = useState<{ item: string; items: OfferRow[] } | null>(null)
+  const [myOffers, setMyOffers] = useState<MyOfferRow[]>([])
+  const [crew, setCrew] = useState<Crew | null>(null)
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [shop, setShop] = useState<Shop | null>(null)
+  const [places, setPlaces] = useState<Place[]>([])
+  const [death, setDeath] = useState<DeathCam | null>(null)
+  const [progress, setProgress] = useState<Progress | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [squad, setSquad] = useState<SquadMate[]>([])
+  const progressKey = useRef(0)
 
-  const addFeed = useCallback((text: string, kind: string) => {
-    const key = ++feedKey
-    setFeed(list => [...list.slice(-5), { key, text, kind }])
-    setTimeout(() => setFeed(list => list.filter(e => e.key !== key)), 6500)
+  useNuiEvent<{ links?: Links }>('ruin:start', data => setState({ links: data?.links ?? {} }))
+  useNuiEvent('ruin:stop', () => {
+    setState(null); setScreen(null); setInv(null); setOther(null); setOffers(null); setShop(null)
+    setDeath(null); setProgress(null); setLoading(false); setSquad([])
+  })
+  useNuiEvent<{ page?: RuinPage }>('ruin:open', data => {
+    setPageState(data?.page ?? 'inventory')
+    setOffers(null)
+    setScreen('main')
+  })
+  useNuiEvent('ruin:close', () => { setScreen(null); setOther(null); setOffers(null) })
+  useNuiEvent<RuinInv>('ruin:inv', data => setInv(data))
+  useNuiEvent<Other>('ruin:stash', data => { setOther(data); setScreen('stash') })
+  useNuiEvent<Other>('ruin:other', data => setOther(o => (o && data && o.id === data.id && o.kind === data.kind ? data : o)))
+  useNuiEvent<{ items: MarketRow[] }>('ruin:market', data => setMarket(Array.isArray(data?.items) ? data.items : []))
+  useNuiEvent<{ item: string; items: OfferRow[] }>('ruin:offers', data => setOffers(data && Array.isArray(data.items) ? data : null))
+  useNuiEvent<{ items: MyOfferRow[] }>('ruin:myOffers', data => setMyOffers(Array.isArray(data?.items) ? data.items : []))
+  useNuiEvent<Crew>('ruin:crew', data => setCrew(data ?? null))
+  useNuiEvent<Profile>('ruin:profile', data => setProfile(data ?? null))
+  useNuiEvent<{ type: string; items: ShopItem[] }>('ruin:shop', data => {
+    setShop({ type: data.type, items: Array.isArray(data.items) ? data.items : [], sell: null })
+    setScreen('shop')
+  })
+  useNuiEvent<{ items: ShopItem[] }>('ruin:shopSell', data => setShop(s => (s ? { ...s, sell: Array.isArray(data?.items) ? data.items : [] } : s)))
+  useNuiEvent<{ locations: Place[] }>('ruin:teleport', data => { setPlaces(Array.isArray(data?.locations) ? data.locations : []); setScreen('teleport') })
+  useNuiEvent<boolean>('ruin:loading', on => setLoading(on === true))
+  useNuiEvent<DeathCam | false>('ruin:deathcam', data => setDeath(data || null))
+  useNuiEvent<{ players?: SquadMate[] } | false>('ruin:squad', data =>
+    setSquad(data && Array.isArray(data.players) ? data.players.filter(m => m && typeof m.name === 'string') : []))
+  useNuiEvent<{ text: string; time: number } | false>('ruin:progress', data =>
+    setProgress(data ? { text: data.text, time: Math.max(100, data.time), key: ++progressKey.current } : null))
+
+  const setPage = useCallback((p: RuinPage) => {
+    setPageState(p)
+    setOffers(null)
+    call('ruin:page', { page: p }) // o Lua envia os dados desta aba (mercado, crew, perfil)
   }, [])
-  const takeHot = (h?: HotZone | null) => { if (h && h.id) setHot({ id: h.id, label: h.label, endsAt: Date.now() + (h.endsIn || 0) * 1000 }) }
+  const close = useCallback(() => { call('ruin:close') }, [])
 
-  useNuiEvent<{ state: RuinState; shop: RuinShopItem[]; hot?: HotZone; bases?: BaseInfo[] }>('ruin:start', d => {
-    setState(fixState(d.state)); setShop(arr(d.shop)); setBases(arr(d.bases)); setFeed([]); setEvent(null); setDeadUntil(0); setCombatEnds(0); setKilled(null)
-    takeHot(d.hot ?? d.state.hot)
-  })
-  useNuiEvent('ruin:stop', () => { setState(null); setPanel(null); setFeed([]); setEvent(null); setDeadUntil(0); setKilled(null); setHot(null) })
-  useNuiEvent<RuinState>('ruin:state', s => {
-    const fixed = fixState(s)
-    setState(fixed)
-    setPanel(p => (p ? { ...p, state: fixed } : p))
-    if (s.combat > 0) setCombatEnds(Date.now() + s.combat * 1000)
-    if (s.hot) takeHot(s.hot)
-  })
-  useNuiEvent<{ zone: RuinState['zone']; label?: string; base?: string; protect?: number }>('ruin:zone', z => {
-    setState(s => (s ? { ...s, zone: z.zone, zoneLabel: z.label, base: z.base } : s))
-    setProtectEnds(z.protect ? Date.now() + z.protect * 1000 : 0)
-  })
-  useNuiEvent<HotZone>('ruin:hot', h => takeHot(h))
-  useNuiEvent<number>('ruin:combat', sec => setCombatEnds(Date.now() + sec * 1000))
-  useNuiEvent<{ hp: number; armour: number }>('ruin:vitals', setVitals)
-  useNuiEvent<string>('ruin:weapon', w => setWeapon(typeof w === 'string' ? w : ''))
-  useNuiEvent<{ text: string; kind: string }>('ruin:feed', f => addFeed(f.text, f.kind))
-  useNuiEvent<{ text: string }>('ruin:event', e => setEvent({ text: e.text, key: Date.now() }))
-  useNuiEvent<{ seconds: number } | false>('ruin:dead', d => {
-    setDeadUntil(d ? Date.now() + d.seconds * 1000 : 0)
-    if (d) setCombatEnds(0); else setKilled(null)
-  })
-  useNuiEvent<Killed | false>('ruin:killed', k => setKilled(k || null))
-  useNuiEvent<PanelOpen | false>('ruin:panel', d => {
-    if (!d) return setPanel(null)
-    if (Array.isArray(d.shop)) setShop(d.shop)
-    setPanel({ ...d, state: fixState(d.state), container: fixContainer(d.container) })
-  })
-
-  useEffect(() => {
-    if (!event) return
-    const id = setTimeout(() => setEvent(null), 7000)
-    return () => clearTimeout(id)
-  }, [event])
-
-  // Fim do combate: aviso no feed.
-  useEffect(() => {
-    const ms = combatEnds - Date.now()
-    if (!combatEnds || ms <= 0) return
-    const id = setTimeout(() => addFeed(t('Já não estás em combate.'), 'safe'), ms + 150)
-    return () => clearTimeout(id)
-  }, [combatEnds, addFeed])
-
-  return { state, shop, bases, panel, setPanel, vitals, feed, event, combatEnds, protectEnds, deadUntil, killed, hot, weapon }
+  return {
+    state, screen, page, setPage, inv, other, market, offers, setOffers, myOffers, crew, profile,
+    shop, places, death, progress, loading, squad, close,
+  }
 }
-
 export type RuinView = ReturnType<typeof useRuin>
 
-// ------------------------------------------------------------------ HUD
+// ------------------------------------------------------------------ HUD (por cima do jogo)
 
-const ZONE_TEXT: Record<RuinState['zone'], string> = { safe: 'Zona segura', hot: 'Zona quente', wild: 'Terra de ninguém' }
-
-const itemCount = (s: RuinState, id: string) => (s.bag.find(i => i.id === id)?.count ?? 0) + (s.pocket.find(i => i.id === id)?.count ?? 0)
-const itemInfo = (s: RuinState, id: string) => s.bag.find(i => i.id === id) ?? s.pocket.find(i => i.id === id) ?? s.stash.find(i => i.id === id)
-
-function XpBar({ s }: { s: RuinState }) {
-  const span = s.nextXp ? s.nextXp - s.levelXp : 1
-  const pct = s.nextXp ? Math.min(100, Math.max(0, ((s.xp - s.levelXp) * 100) / span)) : 100
+/** Squad, barra de progresso (F1/F2) e ecrã de morte. Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
+export function RuinHud({ view }: { view: RuinView }) {
   return (
-    <div className="rh-level">
-      <span className="rh-lv">{s.level}</span>
-      <div className="rh-level-mid">
-        <span className="rh-xpbar"><i style={{ width: `${pct}%` }} /></span>
-        <small className="mono">{num(s.xp - s.levelXp)} / {s.nextXp ? num(span) : '—'} XP</small>
-      </div>
-      <span className="rh-lv next">{s.nextXp ? s.level + 1 : 'MÁX'}</span>
+    <div className="rx-overlay">
+      {view.squad.length > 0 && <SquadHud squad={view.squad} />}
+      {view.progress && <ProgressBar key={view.progress.key} progress={view.progress} />}
+      {view.death && <DeathCard death={view.death} />}
     </div>
   )
 }
 
-function Hotbar({ s, weapon, compact }: { s: RuinState; weapon?: string; compact?: boolean }) {
+const pct = (v?: number) => Math.max(0, Math.min(100, Number(v) || 0))
+
+/** A squad (menu J), como o HUD de squad da LATINOS: um cartão por jogador com NOME #ID, a vida e o colete. Fica à
+ *  esquerda, abaixo da ajuda do GTA (canto de cima), para não a tapar. */
+function SquadHud({ squad }: { squad: SquadMate[] }) {
   return (
-    <div className={`rh-hotbar ${compact ? 'compact' : ''}`}>
-      {SLOTS.map(i => {
-        const id = s.shortcuts[i]
-        const it = id ? itemInfo(s, id) : undefined
-        const n = id ? itemCount(s, id) : 0
+    <div className="rx-squad">
+      {squad.map(m => {
+        const away = m.health === undefined
         return (
-          <div key={i} className={`rh-slot ${id && n === 0 ? 'empty-item' : ''} ${id && weapon === id ? 'active' : ''}`}>
-            <b className="rh-slot-key">{i + 1}</b>
-            {it && <ItemIcon item={it} size="sm" />}
-            {it && n > 1 && <span className="rh-slot-count mono">{num(n)}</span>}
+          <div key={m.id} className={`rx-squad-card${away ? ' away' : ''}${!away && pct(m.health) <= 0 ? ' dead' : ''}`}>
+            <div className="rx-squad-name">{m.name}<small>#{m.id}</small></div>
+            <div className="rx-squad-bar hp" title={t('Vida')}><i style={{ width: `${away ? 0 : pct(m.health)}%` }} /></div>
+            <div className="rx-squad-bar armour" title={t('Colete')}><i style={{ width: `${away ? 0 : pct(m.armour)}%` }} /></div>
           </div>
         )
       })}
@@ -165,509 +173,301 @@ function Hotbar({ s, weapon, compact }: { s: RuinState; weapon?: string; compact
   )
 }
 
-export function RuinHud({ view }: { view: RuinView }) {
-  const { state, vitals, feed, event, combatEnds, protectEnds, deadUntil, killed, hot, weapon, panel } = view
-  const now = useNow(true, 250)
-  if (!state) return null
-  const combat = Math.max(0, Math.ceil((combatEnds - now) / 1000))
-  const protect = Math.max(0, Math.ceil((protectEnds - now) / 1000))
-  const respawn = Math.max(0, Math.ceil((deadUntil - now) / 1000))
-  const hotMin = hot ? Math.max(0, Math.ceil((hot.endsAt - now) / 60000)) : 0
-
-  return (
-    <div className={`ruin-hud ${panel ? 'under-panel' : ''} ${deadUntil > 0 ? 'is-dead' : ''}`}>
-      <div className="rh-top-left">
-        <div className="rh-brand">{t('Ruína')}</div>
-        <div className={`rh-zone ${state.zone}`}>
-          <span className="rh-zone-dot" />
-          <span>{t(ZONE_TEXT[state.zone])}</span>
-          {state.zoneLabel && <b>{t(state.zoneLabel)}</b>}
-        </div>
-        {combat > 0 && <div className="rh-pill danger">{t('Em combate')} <span className="mono">{combat}s</span></div>}
-        {protect > 0 && <div className="rh-pill ok">{t('Protegido')} <span className="mono">{protect}s</span></div>}
-        {hot && (
-          <div className="rh-hotinfo">
-            <span className="rh-hot-dot" />{t('Zona quente')}: <b>{t(hot.label)}</b>
-            <span className="muted mono">{t('muda em {0} min', hotMin)}</span>
-          </div>
-        )}
-      </div>
-
-      <div className="rh-top-center"><XpBar s={state} /></div>
-
-      <div className="rh-top-right">
-        <div className="rh-money mono">{money(state.money)}</div>
-        {state.vehicle && <div className="rh-vehicle">{t('Veículo')}: <b>{t(state.vehicle)}</b> <kbd>K</kbd></div>}
-      </div>
-
-      <div className="rh-feed">
-        {feed.map(f => <div key={f.key} className={`rh-feed-row ${f.kind}`}>{f.text}</div>)}
-      </div>
-
-      {event && <div className="rh-event" key={event.key}><small>{t('Evento')}</small>{event.text}</div>}
-
-      <div className="rh-bottom">
-        <div className="rh-vitals">
-          <div className="rh-bar armour"><i style={{ width: `${Math.min(100, vitals.armour)}%` }} /></div>
-          <div className="rh-bar hp"><i style={{ width: `${vitals.hp}%` }} /></div>
-        </div>
-        <Hotbar s={state} weapon={weapon} />
-      </div>
-
-      <div className="rh-keys">
-        <span><kbd>TAB</kbd> {t('Inventário')}</span>
-        <span><kbd>E</kbd> {t('Interagir')}</span>
-        <span><kbd>F1</kbd> {t('Curar')}</span>
-        <span><kbd>F2</kbd> {t('Colete')}</span>
-      </div>
-
-      {deadUntil > 0 && (
-        <div className="rh-dead">
-          <h2>{t('Morreste')}</h2>
-          {killed && (
-            <div className="rh-killer">
-              <small>{t('Abatido por')}</small>
-              <b>{killed.name}</b>
-              <div className="rh-killer-bars">
-                <span className="rh-bar hp"><i style={{ width: `${killed.hp}%` }} /></span>
-                <span className="rh-bar armour"><i style={{ width: `${Math.min(100, killed.armour)}%` }} /></span>
-              </div>
-              <small className="mono muted">{t('Ficou com {0}% de vida e {1} de colete', killed.hp, killed.armour)}</small>
-            </div>
-          )}
-          <p>{respawn > 0 ? t('A renascer na base mais perto em {0} s', respawn) : t('A renascer…')}</p>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ------------------------------------------------------------------ painel
-
-const NPC_TITLE: Record<NpcRole, string> = { shop: 'Loja', guns: 'Armeiro', garage: 'Garagem', stash: 'Cofre', medic: 'Médico', travel: 'Viagens' }
-const NPC_TEXT: Record<NpcRole, string> = {
-  shop: 'Munições, ligaduras, kits médicos e coletes. Também compra o que trazes da rua.',
-  guns: 'As armas abrem com o teu nível. As melhores só aparecem nas caixas do céu.',
-  garage: 'Os veículos ficam na mochila: usa-os para os tirar e K para os guardar.',
-  stash: 'O cofre nunca se perde. Arrasta itens entre a mochila e o cofre.',
-  medic: 'Trata os ferimentos todos de uma vez.',
-  travel: 'Viagem rápida para outra base.',
-}
-const KIND_FILTERS: { id: 'all' | RuinKind; label: string }[] = [
-  { id: 'all', label: 'Tudo' }, { id: 'weapon', label: 'Armas' }, { id: 'ammo', label: 'Munições' }, { id: 'heal', label: 'Saúde' },
-  { id: 'armour', label: 'Coletes' }, { id: 'vehicle', label: 'Veículos' }, { id: 'junk', label: 'Materiais' },
-]
-const USABLE: RuinKind[] = ['heal', 'armour', 'vehicle']
-
-interface DragState { item: RuinItem; from: Place | 'slot'; slot?: number; x: number; y: number; sx: number; sy: number; active: boolean }
-type Run = (event: string, data?: object) => Promise<Result>
-
-function Weight({ value, cap }: { value: number; cap: number }) {
-  const pct = Math.min(100, (value * 100) / Math.max(1, cap))
-  return (
-    <div className="rp-weight">
-      <span className={`rp-weight-bar ${pct > 90 ? 'full' : ''}`}><i style={{ width: `${pct}%` }} /></span>
-      <span className="mono">{kg(value)} / {kg(cap)}</span>
-    </div>
-  )
-}
-
-export function RuinPanel({ view, run }: { view: RuinView; run: Run }) {
-  const { panel, setPanel, shop, bases, weapon } = view
-  const [tab, setTab] = useState<Tab>(panel?.tab ?? 'inventory')
-  const [busy, setBusy] = useState(false)
-  const [selected, setSelected] = useState<{ place: Place; id: string } | null>(null)
-  const [drag, setDrag] = useState<DragState | null>(null)
-  const dragRef = useRef<DragState | null>(null)
-  const hoverRef = useRef<{ place: Place; id: string } | null>(null)
-  const [offers, setOffers] = useState<Offer[] | null>(null)
-  const [fee, setFee] = useState(0.05)
-  const [top, setTop] = useState<TopRow[] | null>(null)
-
-  const s = panel?.state
-  const container = panel?.container
-  const npc = panel?.npc
-
-  const act = async (event: string, data: object = {}) => {
-    if (busy) return undefined
-    setBusy(true)
-    const res = (await run(event, data)) as RuinResult
-    setBusy(false)
-    if (res?.state || event === 'ruin:loot') {
-      setPanel(p => (p ? {
-        ...p,
-        state: res.state ? fixState(res.state) : p.state,
-        container: event === 'ruin:loot' ? fixContainer(res.container) : p.container,
-      } : p))
-    }
-    if (res && Array.isArray(res.offers)) setOffers(res.offers)
-    return res
-  }
-  const actRef = useRef(act)
-  actRef.current = act
-
-  // Abas: a pedida pelo Lua (saque) ou o inventário.
-  useEffect(() => { setTab(panel?.tab ?? 'inventory'); setSelected(null) }, [panel?.tab, panel?.container?.id, panel?.npc])
+function ProgressBar({ progress }: { progress: Progress }) {
+  const [done, setDone] = useState(false)
   useEffect(() => {
-    if (tab === 'market' && !npc) {
-      run('ruin:market').then(r => { const res = r as RuinResult; if (Array.isArray(res.offers)) setOffers(res.offers); if (res.fee) setFee(res.fee) })
-    }
-    if (tab === 'top' && !npc) run('ruin:top').then(r => { const res = r as RuinResult; setTop(arr(res.players)) })
-  }, [tab, npc, run])
+    const id = requestAnimationFrame(() => setDone(true))
+    return () => cancelAnimationFrame(id)
+  }, [])
+  return (
+    <div className="rx-progress">
+      <div className="rx-progress-fill" style={{ width: done ? '100%' : '0%', transitionDuration: `${progress.time}ms` }} />
+      <div className="rx-progress-text">{progress.text}</div>
+    </div>
+  )
+}
 
-  // Teclas: ESC/TAB/I fecham; 1–5 com o rato em cima de um item põem-no nesse atalho.
+function DeathCard({ death }: { death: DeathCam }) {
+  return (
+    <div className="rx-death">
+      <div className="rx-death-top">
+        <div className="rx-death-logo"><ClutchMark /></div>
+        <div className="rx-death-info">
+          <div className="rx-death-killer">
+            <small>{t('Morto por:')}</small>
+            <strong>{death.name}</strong>
+          </div>
+          <div className="rx-death-hp">
+            <span className="rx-death-bar health">{Math.round(death.health)}<HeartIcon /></span>
+            <span className="rx-death-bar armor">{Math.round(death.armor)}<ShieldIcon /></span>
+          </div>
+        </div>
+      </div>
+      <div className="rx-death-bottom">
+        {death.weapon} - {death.hits} {t('Tiro(s)')} - {Math.round(death.damage)} {t('Dano')} - {Math.round(death.distance * 100) / 100}m
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ ecrãs (com o rato)
+
+export function RuinPanel({ view }: { view: RuinView }) {
+  const { screen } = view
+  // ESC fecha qualquer ecrã. TAB fecha a loja e o teleporte (no inventário e no stash é o Lua que trata do TAB,
+  // porque aí o jogo continua a receber as teclas: dá para andar com o inventário aberto, como na LATINOS).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT'
-      if (e.key === 'Escape' || (!typing && (e.key === 'Tab' || e.key === 'i' || e.key === 'I'))) {
-        e.preventDefault()
-        fetchNui('ruin:close')
-        return
-      }
-      if (!typing && /^[1-5]$/.test(e.key)) {
-        const h = hoverRef.current
-        if (h && (h.place === 'bag' || h.place === 'pocket')) actRef.current('ruin:shortcut', { slot: Number(e.key), item: h.id })
-      }
+      if (e.key === 'Escape' || (e.key === 'Tab' && (screen === 'shop' || screen === 'teleport'))) view.close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  }, [screen, view])
+
+  // Ao escrever (pesquisa, preço) o jogo deixa de receber as teclas.
+  useEffect(() => {
+    const typing = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null
+      call('ruin:typing', { typing: e.type === 'focusin' && !!el?.matches('input, textarea') })
+    }
+    document.addEventListener('focusin', typing)
+    document.addEventListener('focusout', typing)
+    return () => {
+      document.removeEventListener('focusin', typing)
+      document.removeEventListener('focusout', typing)
+    }
   }, [])
 
-  // Arrastar (com o rato, sem o drag-and-drop do browser, que falha no CEF).
-  const onDrop = (d: DragState, target: string | null) => {
-    if (d.from === 'slot') {
-      if (target?.startsWith('slot:')) {
-        const to = Number(target.slice(5))
-        if (to !== d.slot) act('ruin:shortcut', { slot: to, fromSlot: d.slot })
-      } else if (!target || !target.startsWith('slot')) act('ruin:shortcut', { slot: d.slot, item: '' })
-      return
+  if (screen === 'shop' && view.shop) return <ShopScreen view={view} shop={view.shop} />
+  if (screen === 'teleport') return <TeleportScreen view={view} />
+  return <MainScreen view={view} />
+}
+
+function SideBar({ links, children }: { links: Links; children: ReactNode }) {
+  return (
+    <div className="rx-side">
+      <img className="rx-side-logo" src="./logo.webp" alt="Clutch PVP" draggable={false} />
+      <div className="rx-side-buttons">{children}</div>
+      <div className="rx-side-bottom">
+        {links.discord && <button className="rx-side-icon" title="Discord" onClick={() => openUrl(links.discord)}><ChatIcon /></button>}
+        {links.tebex && <button className="rx-side-icon" title={t('Loja')} onClick={() => openUrl(links.tebex)}><CartIcon /></button>}
+      </div>
+    </div>
+  )
+}
+
+function SideButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return <button className={`rx-side-btn ${active ? 'active' : ''}`} onClick={onClick}><p>{children}</p></button>
+}
+
+type Zone = 'main' | 'second' | 'fast' | 'stash' | 'stashinv'
+type MoveAction = 'putProtected' | 'takeProtected' | 'putFast' | 'takeFast' | 'putStash' | 'takeStash' | 'takeBag'
+type Drag = { item: RuinItem; from: Zone; slot?: number; x0: number; y0: number; started: boolean }
+
+/** O painel tem zoom (--ui-scale): as coordenadas do rato dividem-se por ele para o item arrastado seguir o cursor. */
+function uiZoom() {
+  const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale'))
+  return z > 0 ? z : 1
+}
+
+function ItemImage({ name }: { name: string }) {
+  return <img src={itemImage(name)} onError={onImageError} alt="" draggable={false} />
+}
+
+function MainScreen({ view }: { view: RuinView }) {
+  const { inv, other, page, screen } = view
+  const links = view.state?.links ?? {}
+  // Arrastar com o rato (como o jQuery UI draggable da LATINOS). A posição do item arrastado muda direto no DOM,
+  // sem desenhar o ecrã outra vez a cada movimento do rato.
+  const [dragging, setDragging] = useState<{ item: RuinItem; from: Zone; slot?: number } | null>(null)
+  const dragRef = useRef<Drag | null>(null)
+  const ghostRef = useRef<HTMLDivElement>(null)
+  const mouse = useRef({ x: 0, y: 0 })
+  const hover = useRef<RuinItem | null>(null)
+  const [busy, setBusy] = useState(false) // como o disableInventory(500) da LATINOS
+
+  // slot: atalho de destino (putFast). fromSlot: atalho de onde o item foi arrastado (esse atalho fica vazio).
+  const move = useCallback((action: MoveAction, item: RuinItem, count = 1, slot?: number, fromSlot?: number) => {
+    setBusy(true)
+    setTimeout(() => setBusy(false), 500)
+    call('ruin:move', { action, item: item.name, count, slot: slot ?? null, fromSlot: fromSlot ?? null, id: other?.id ?? null })
+  }, [other])
+
+  // Largar um item arrastado: as regras do inventory.js da LATINOS, mais duas: a mesma arma pode estar em vários
+  // atalhos, e arrastar de um atalho para o contentor protegido guarda lá a arma.
+  const drop = useCallback((d: Drag, target: string) => {
+    const [zone, slotText] = target.split(':')
+    const slot = Number(slotText) || undefined
+    if (zone === 'main') {
+      if (d.from === 'second') move('takeProtected', d.item, 1)
+      else if (d.from === 'fast') move('takeFast', d.item, 1, undefined, d.slot)
+    } else if (zone === 'second') {
+      if (d.from === 'main') move('putProtected', d.item, 1)
+      else if (d.from === 'fast') move('putProtected', d.item, 1, undefined, d.slot)
+    } else if (zone === 'fast' && slot) {
+      if (d.from === 'main') move('putFast', d.item, 1, slot)
+      else if (d.from === 'fast' && d.slot !== slot) move('putFast', d.item, 1, slot, d.slot)
+    } else if (zone === 'stash') {
+      if (d.from === 'stashinv' && other?.kind === 'stash') move('putStash', d.item, 1)
+    } else if (zone === 'stashinv') {
+      if (d.from === 'stash') move(other?.kind === 'bag' ? 'takeBag' : 'takeStash', d.item, 1)
     }
-    if (!target) return
-    if (target.startsWith('slot:')) {
-      if (d.from === 'bag' || d.from === 'pocket') act('ruin:shortcut', { slot: Number(target.slice(5)), item: d.item.id })
-      return
-    }
-    if (d.from === 'container') {
-      if (target === 'bag' && container) act('ruin:loot', { container: container.id, item: d.item.id, count: d.item.count })
-      return
-    }
-    if (target === 'sell' && npc && d.item.sell > 0) { act('ruin:sell', { item: d.item.id, from: d.from, count: d.item.count }); return }
-    if (target !== d.from && (target === 'bag' || target === 'pocket' || target === 'stash')) act('ruin:move', { item: d.item.id, from: d.from, to: target, count: d.item.count })
-  }
-  const onDropRef = useRef(onDrop)
-  onDropRef.current = onDrop
+  }, [move, other])
 
   useEffect(() => {
-    const move = (e: MouseEvent) => {
+    const onMove = (e: MouseEvent) => {
       const d = dragRef.current
       if (!d) return
-      const active = d.active || Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) > 5
-      const next = { ...d, x: e.clientX, y: e.clientY, active }
-      dragRef.current = next
-      if (active) setDrag(next)
+      mouse.current = { x: e.clientX, y: e.clientY }
+      if (!d.started) {
+        if (Math.abs(e.clientX - d.x0) + Math.abs(e.clientY - d.y0) <= 4) return
+        d.started = true
+        setDragging({ item: d.item, from: d.from, slot: d.slot })
+      }
+      const ghost = ghostRef.current
+      if (ghost) {
+        const z = uiZoom()
+        ghost.style.left = `${e.clientX / z}px`
+        ghost.style.top = `${e.clientY / z}px`
+      }
     }
-    const up = (e: MouseEvent) => {
+    const onUp = (e: MouseEvent) => {
       const d = dragRef.current
       dragRef.current = null
-      setDrag(null)
-      if (!d || !d.active) return
+      if (!d?.started) return
+      setDragging(null)
       const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null
-      onDropRef.current(d, el?.closest('[data-drop]')?.getAttribute('data-drop') ?? null)
+      const target = el?.closest('[data-drop]')?.getAttribute('data-drop')
+      if (target) drop(d, target)
     }
-    window.addEventListener('mousemove', move)
-    window.addEventListener('mouseup', up)
-    return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
-  }, [])
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [drop])
 
-  if (!panel || !s) return null
-  const safe = s.zone === 'safe'
-  const startDrag = (e: ReactMouseEvent, item: RuinItem, from: Place | 'slot', slot?: number) => {
-    if (e.button !== 0) return
-    dragRef.current = { item, from, slot, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, active: false }
+  // Rato em cima de um item do inventário + tecla 1–7: põe-no nesse atalho.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const slot = Number(e.key)
+      if (hover.current && slot >= 1 && slot <= 7 && !(e.target instanceof HTMLInputElement)) move('putFast', hover.current, 1, slot)
+    }
+    window.addEventListener('keyup', onKey)
+    return () => window.removeEventListener('keyup', onKey)
+  }, [move])
+
+  const startDrag = (e: ReactMouseEvent, item: RuinItem, from: Zone, slot?: number) => {
+    mouse.current = { x: e.clientX, y: e.clientY }
+    dragRef.current = { item, from, slot, x0: e.clientX, y0: e.clientY, started: false }
   }
 
-  const listOf = (place: Place): RuinItem[] => place === 'container' ? (container?.items ?? []) : s[place]
-  const sel = selected ? listOf(selected.place).find(i => i.id === selected.id) : undefined
-  const slotOf = (id: string) => s.shortcuts.indexOf(id)
-
-  // Ação rápida (duplo clique): usar, tirar do saque ou trazer do cofre.
-  const quick = (item: RuinItem, place: Place) => {
-    if (place === 'container' && container) act('ruin:loot', { container: container.id, item: item.id, count: item.count })
-    else if (place === 'stash') act('ruin:move', { item: item.id, from: 'stash', to: 'bag', count: item.count })
-    else if (USABLE.includes(item.kind)) act('ruin:use', { item: item.id })
+  const onItemDown = (e: ReactMouseEvent, item: RuinItem, from: Zone) => {
+    if (busy) return
+    if (e.button === 0) return startDrag(e, item, from)
+    if (e.button !== 2) return
+    // Botão direito: 1 unidade; com Shift 5; com Ctrl tudo.
+    const count = e.ctrlKey ? item.count : e.shiftKey ? Math.min(5, item.count) : 1
+    if (from === 'second') move('takeProtected', item, count)
+    else if (from === 'main') move('putProtected', item, count)
+    else if (from === 'stash') move(other?.kind === 'bag' ? 'takeBag' : 'takeStash', item, count)
+    else if (from === 'stashinv' && other?.kind === 'stash') move('putStash', item, count)
   }
 
-  const Grid = ({ place, items, title, sub, weight, cap, min = 12, extra }: {
-    place: Place; items: RuinItem[]; title: string; sub?: string; weight?: number; cap?: number; min?: number; extra?: JSX.Element
-  }) => {
-    const empty = Math.max(0, min - items.length)
-    return (
-      <section className={`rp-grid-box drop-${place}`} data-drop={place}>
-        <header className="rp-grid-head">
-          <h3>{t(title)} {sub && <span className="rp-sub">{t(sub)}</span>}</h3>
-          {extra}
-          {weight !== undefined && cap !== undefined && <Weight value={weight} cap={cap} />}
-        </header>
-        <div className="rp-grid">
-          {items.map(item => {
-            const slot = place === 'bag' || place === 'pocket' ? slotOf(item.id) : -1
-            const isSel = selected?.place === place && selected.id === item.id
-            return (
-              <div
-                key={item.id}
-                className={`rp-tile k-${item.kind} ${isSel ? 'sel' : ''} ${drag?.active && drag.item.id === item.id && drag.from === place ? 'dragging' : ''}`}
-                onMouseDown={e => { startDrag(e, item, place); setSelected({ place, id: item.id }) }}
-                onDoubleClick={() => quick(item, place)}
-                onMouseEnter={() => { hoverRef.current = { place, id: item.id } }}
-                onMouseLeave={() => { if (hoverRef.current?.id === item.id) hoverRef.current = null }}
-              >
-                <ItemIcon item={item} />
-                {item.count > 1 && <span className="rp-tile-count mono">{num(item.count)}</span>}
-                {slot >= 0 && <span className="rp-tile-key">{slot + 1}</span>}
-                <span className="rp-tile-name">{t(item.label)}</span>
-              </div>
-            )
-          })}
-          {Array.from({ length: empty }, (_, i) => <div key={`e${i}`} className="rp-tile empty" />)}
-        </div>
-      </section>
-    )
+  const isDragged = (item: RuinItem, from: Zone, slot?: number) =>
+    dragging?.item === item && dragging.from === from && (from !== 'fast' || dragging.slot === slot)
+
+  const slot = (item: RuinItem, from: Zone, index: number, className = 'rx-slot') => (
+    <div key={`${from}-${item.name}-${index}`} className={className}>
+      <div
+        className={`rx-item ${isDragged(item, from) ? 'dragging' : ''}`}
+        onMouseDown={e => onItemDown(e, item, from)}
+        onMouseEnter={() => { if (from === 'main') hover.current = item }}
+        onMouseLeave={() => { if (hover.current === item) hover.current = null }}
+      >
+        <ItemImage name={item.name} />
+      </div>
+      <div className="rx-item-name">{item.label} {item.count}x</div>
+    </div>
+  )
+
+  const fastItem = (i: number) => {
+    const name = inv?.fast[i - 1]
+    return name ? inv?.inventory.find(it => it.name === name) ?? null : null
   }
 
-  // Painel da direita: o item escolhido e o que se pode fazer com ele.
-  const Detail = () => {
-    if (!sel || !selected) {
-      return (
-        <aside className="rp-detail">
-          <div className="rp-detail-empty">
-            <p>{t('Escolhe um item para ver o que podes fazer com ele.')}</p>
-            <ul>
-              <li>{t('Arrasta entre a mochila e o contentor protegido.')}</li>
-              <li>{t('Arrasta para os atalhos em baixo, ou passa o rato e carrega 1–5.')}</li>
-              <li>{t('Duplo clique para usar.')}</li>
-            </ul>
-          </div>
-        </aside>
-      )
-    }
-    const place = selected.place
-    const it = sel
-    const buttons: { label: string; onClick: () => void; kind?: 'primary' | 'danger' }[] = []
-    const both = (label: string, fn: (n: number) => void, kind?: 'primary' | 'danger') => {
-      buttons.push({ label: it.count > 1 ? `${label} 1` : label, onClick: () => fn(1), kind })
-      if (it.count > 1) buttons.push({ label: `${label} ${t('tudo')}`, onClick: () => fn(it.count), kind })
-    }
-    if (place === 'container' && container) both(t('Tirar'), n => act('ruin:loot', { container: container.id, item: it.id, count: n }), 'primary')
-    if ((place === 'bag' || place === 'pocket') && USABLE.includes(it.kind)) buttons.push({ label: t('Usar'), onClick: () => act('ruin:use', { item: it.id }), kind: 'primary' })
-    if (place === 'bag') both(t('→ Contentor'), n => act('ruin:move', { item: it.id, from: 'bag', to: 'pocket', count: n }))
-    if (place === 'pocket') both(t('→ Mochila'), n => act('ruin:move', { item: it.id, from: 'pocket', to: 'bag', count: n }))
-    if (npc === 'stash' && (place === 'bag' || place === 'pocket')) both(t('→ Cofre'), n => act('ruin:move', { item: it.id, from: place, to: 'stash', count: n }))
-    if (place === 'stash') {
-      both(t('→ Mochila'), n => act('ruin:move', { item: it.id, from: 'stash', to: 'bag', count: n }), 'primary')
-      both(t('→ Contentor'), n => act('ruin:move', { item: it.id, from: 'stash', to: 'pocket', count: n }))
-    }
-    if (npc && npc !== 'stash' && it.shop === npc && it.sell > 0 && place !== 'container') {
-      both(`${t('Vender')} (${money(it.sell)})`, n => act('ruin:sell', { item: it.id, from: place, count: n }), 'danger')
-    }
-    if (place === 'bag' || place === 'pocket') both(t('Largar'), n => act('ruin:drop', { item: it.id, from: place, count: n }), 'danger')
-    const slot = slotOf(it.id)
-    return (
-      <aside className="rp-detail">
-        <div className="rp-detail-icon"><ItemIcon item={it} size="lg" /></div>
-        <h3 className="rp-detail-name">{t(it.label)}</h3>
-        <div className="rp-detail-meta">
-          <span>×{num(it.count)}</span>
-          <span>{kg(it.weight * it.count)}</span>
-          {it.sell > 0 && <span>{t('vale')} {money(it.sell)}</span>}
-        </div>
-        {it.kind === 'weapon' && it.ammo ? <p className="muted small">{t('Munições na mochila e no contentor: {0}', num(itemCount(s, `ammo_${it.ammo}`)))}</p> : null}
-        {it.heal ? <p className="muted small">{t('Cura {0}% da vida.', it.heal)}</p> : null}
-        {it.armour ? <p className="muted small">{t('Dá {0} de colete.', it.armour)}</p> : null}
-        <div className="rp-detail-actions">
-          {buttons.map(b => <button key={b.label} className={`rp-btn ${b.kind ?? ''}`} disabled={busy} onClick={b.onClick}>{b.label}</button>)}
-        </div>
-        {(place === 'bag' || place === 'pocket') && (
-          <div className="rp-detail-slots">
-            <small>{t('Atalho')}</small>
-            <div>
-              {SLOTS.map(i => (
-                <button key={i} className={`rp-key ${slot === i ? 'on' : ''}`} onClick={() => act('ruin:shortcut', { slot: i + 1, item: slot === i ? '' : it.id })}>{i + 1}</button>
-              ))}
-            </div>
-          </div>
-        )}
-      </aside>
-    )
-  }
-
-  const tabs: { id: Tab; label: string; show: boolean }[] = [
-    { id: 'inventory', label: 'Inventário', show: true },
-    { id: 'loot', label: container?.kind === 'airdrop' ? 'Caixa do céu' : container?.kind === 'corpse' ? 'Corpo' : 'Saque', show: !!container },
-    { id: 'market', label: 'Mercado', show: true },
-    { id: 'top', label: 'Classificação', show: true },
-    { id: 'profile', label: 'Perfil', show: true },
-  ]
-  const current: Tab = tabs.find(x => x.id === tab && x.show) ? tab : 'inventory'
-  const containerTitle = container?.kind === 'airdrop' ? 'Caixa do céu' : container?.kind === 'corpse' ? 'Zombie' : t('Mochila de {0}', container?.label ?? '?')
-
-  let body: JSX.Element
-  if (npc === 'shop' || npc === 'guns' || npc === 'garage') {
-    const catalog = shop.filter(i => i.shop === npc)
-    const sellable = [...s.bag.map(i => ({ i, from: 'bag' as Place })), ...s.pocket.map(i => ({ i, from: 'pocket' as Place }))].filter(x => x.i.shop === npc && x.i.sell > 0)
-    body = (
-      <div className="rp-npc-shop">
-        <section className="rp-catalog">
-          <h3>{t('Comprar')} <span className="rp-sub">{t(NPC_TEXT[npc])}</span></h3>
-          <div className="rp-cards">
-            {catalog.map(item => {
-              const locked = s.level < item.level
-              return (
-                <div key={item.id} className={`rp-card ${locked ? 'locked' : ''}`}>
-                  <ItemIcon item={item} />
-                  <b>{t(item.label)}{item.pack > 1 ? ` ×${item.pack}` : ''}</b>
-                  <span className="muted small">{locked ? t('Nível {0}', item.level) : kg(item.weight)}</span>
-                  <button className="rp-btn primary" disabled={busy || locked || s.money < item.price} onClick={() => act('ruin:buy', { item: item.id })}>{money(item.price)}</button>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-        <section className="rp-sell" data-drop="sell">
-          <h3>{t('Vender')} <span className="rp-sub">{t('arrasta para aqui ou carrega no preço')}</span></h3>
-          {sellable.length === 0 && <p className="muted small">{t('Não tens nada que esta loja compre.')}</p>}
-          {sellable.map(({ i, from }) => (
-            <div key={`${from}:${i.id}`} className="rp-row">
-              <ItemIcon item={i} size="sm" />
-              <span className="rp-row-name">{t(i.label)} <small className="muted mono">×{num(i.count)}</small></span>
-              <button className="rp-btn danger" disabled={busy} onClick={() => act('ruin:sell', { item: i.id, from, count: 1 })}>{money(i.sell)}</button>
-              {i.count > 1 && <button className="rp-btn danger" disabled={busy} onClick={() => act('ruin:sell', { item: i.id, from, count: i.count })}>{t('Tudo')} {money(i.sell * i.count)}</button>}
-            </div>
-          ))}
-          {npc === 'garage' && s.vehicle && (
-            <div className="rp-vehicle-out">
-              <span>{t('Veículo cá fora')}: <b>{t(s.vehicle)}</b></span>
-              <button className="rp-btn" disabled={busy} onClick={() => act('ruin:storeVehicle')}>{t('Guardar')}</button>
-            </div>
-          )}
-        </section>
-      </div>
-    )
-  } else if (npc === 'stash') {
-    body = (
-      <div className="rp-inv">
-        <div className="rp-col">
-          <Grid place="bag" items={s.bag} title="Mochila" weight={s.bagWeight} cap={s.bagCap} min={12} />
-          <Grid place="pocket" items={s.pocket} title="Contentor protegido" weight={s.pocketWeight} cap={s.pocketCap} min={4} />
-        </div>
-        <div className="rp-col">
-          <Grid place="stash" items={s.stash} title="Cofre" sub="nunca se perde" weight={s.stashWeight} cap={s.stashCap} min={20} />
-        </div>
-        <Detail />
-      </div>
-    )
-  } else if (npc === 'medic') {
-    body = (
-      <div className="rp-center-card">
-        <h3>{t('Tratamento')}</h3>
-        <p className="muted">{t(NPC_TEXT.medic)}</p>
-        <div className="rp-vitals-big"><span className="rh-bar hp"><i style={{ width: `${view.vitals.hp}%` }} /></span><b className="mono">{view.vitals.hp}%</b></div>
-        <button className="rp-btn primary wide" disabled={busy || view.vitals.hp >= 100 || s.money < s.medicPrice} onClick={() => act('ruin:heal')}>
-          {view.vitals.hp >= 100 ? t('Não estás ferido') : `${t('Tratar')} · ${money(s.medicPrice)}`}
-        </button>
-      </div>
-    )
-  } else if (npc === 'travel') {
-    body = (
-      <div className="rp-travel">
-        <p className="muted">{t(NPC_TEXT.travel)} {t('Custa {0} e não dá para viajar em combate.', money(s.travelPrice))}</p>
-        <div className="rp-travel-list">
-          {bases.map(b => (
-            <div key={b.id} className={`rp-travel-card ${b.id === s.base ? 'here' : ''}`}>
-              <small>{b.id === s.base ? t('Estás aqui') : t('Base')}</small>
-              <b>{t(b.label)}</b>
-              <button className="rp-btn primary" disabled={busy || b.id === s.base || s.money < s.travelPrice} onClick={() => act('ruin:travel', { base: b.id })}>{t('Viajar')} · {money(s.travelPrice)}</button>
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  } else if (current === 'loot' && container) {
-    body = (
-      <div className="rp-inv">
-        <div className="rp-col">
-          <Grid place="container" items={container.items} title={containerTitle} min={8}
-            extra={container.items.length > 0 ? <button className="rp-btn primary" disabled={busy} onClick={() => act('ruin:loot', { container: container.id })}>{t('Tirar tudo')}</button> : undefined} />
-          <Grid place="bag" items={s.bag} title="Mochila" weight={s.bagWeight} cap={s.bagCap} min={16} />
-        </div>
-        <Detail />
-      </div>
-    )
-  } else if (current === 'market') {
-    body = <MarketView s={s} offers={offers} fee={fee} busy={busy} act={act} />
-  } else if (current === 'top') {
-    body = <TopView rows={top} />
-  } else if (current === 'profile') {
-    body = <ProfileView s={s} />
-  } else {
-    body = (
-      <div className="rp-inv">
-        <div className="rp-col">
-          <Grid place="bag" items={s.bag} title="Mochila" sub={safe ? undefined : 'perde-se se morreres aqui'} weight={s.bagWeight} cap={s.bagCap} min={24} />
-          <Grid place="pocket" items={s.pocket} title="Contentor protegido" sub="fica sempre contigo" weight={s.pocketWeight} cap={s.pocketCap} min={8} />
-        </div>
-        <Detail />
-      </div>
-    )
-  }
+  const setPage = (p: RuinPage) => view.setPage(p)
+  const isStash = screen === 'stash' && other
+  const z = dragging ? uiZoom() : 1
 
   return (
-    <div className="rp-wrap">
-      <div className={`rp ${npc ? `npc npc-${npc}` : ''}`}>
-        <header className="rp-head">
-          <div className="rp-brand">
-            <b>{npc ? t(NPC_TITLE[npc]) : t('Ruína')}</b>
-            <small>{t(ZONE_TEXT[s.zone])}{s.zoneLabel ? ` · ${t(s.zoneLabel)}` : ''}</small>
-          </div>
-          {!npc && (
-            <nav className="rp-tabs">
-              {tabs.filter(x => x.show).map(x => (
-                <button key={x.id} className={x.id === current ? 'active' : ''} onClick={() => setTab(x.id)}>{t(x.label)}</button>
-              ))}
-            </nav>
-          )}
-          <div className="rp-stats">
-            <span className="rp-money mono">{money(s.money)}</span>
-            <span className="rp-lv">{t('Nv')} {s.level}</span>
-            <button className="rp-close" onClick={() => fetchNui('ruin:close')}><kbd>ESC</kbd></button>
-          </div>
-        </header>
+    <div className="rx" onContextMenu={e => e.preventDefault()}>
+      <SideBar links={links}>
+        <SideButton active={!isStash && page === 'inventory'} onClick={() => setPage('inventory')}>{t('Inventário')}</SideButton>
+        <SideButton active={!isStash && page === 'mercado'} onClick={() => setPage('mercado')}>{t('Mercado')}</SideButton>
+        <SideButton active={!isStash && page === 'crew'} onClick={() => setPage('crew')}>{t('Crew')}</SideButton>
+        <SideButton active={!isStash && page === 'perfil'} onClick={() => setPage('perfil')}>{t('Perfil')}</SideButton>
+      </SideBar>
 
-        <div className={`rp-body ${busy ? 'busy' : ''}`}>{body}</div>
-
-        <footer className="rp-foot">
-          <div className="rp-hotbar">
-            {SLOTS.map(i => {
-              const id = s.shortcuts[i]
-              const it = id ? itemInfo(s, id) : undefined
-              const n = id ? itemCount(s, id) : 0
+      {isStash ? (
+        <div className="rx-stash">
+          <div className="rx-stash-col left">
+            <div className="rx-title">{t('Inventário')}</div>
+            <div className="rx-weight line">{inv ? `${kg(inv.weight)} kg / ${kg(inv.maxWeight)} kg` : ''}</div>
+            <div className="rx-stash-grid" data-drop="stashinv">
+              {inv?.inventory.map((it, i) => slot(it, 'stashinv', i, 'rx-slot-stash'))}
+            </div>
+          </div>
+          <div className="rx-stash-col right">
+            <div className="rx-title">{other.kind === 'bag' ? `${t('Bag - ID:')} ${other.id}` : t('Stash')}</div>
+            <div className="rx-weight line" />
+            <div className="rx-stash-grid" data-drop="stash">
+              {other.items.map((it, i) => slot(it, 'stash', i, 'rx-slot-stash'))}
+            </div>
+          </div>
+        </div>
+      ) : page === 'inventory' ? (
+        <div className="rx-full">
+          <div className="rx-inv1">
+            <div className="rx-title">{t('Inventário')}</div>
+            <div className="rx-weight">{inv ? `${kg(inv.weight)} kg / ${kg(inv.maxWeight)} kg` : '0 kg / 40 kg'}</div>
+            <div className="rx-grid" data-drop="main">{inv?.inventory.map((it, i) => slot(it, 'main', i))}</div>
+          </div>
+          <div className="rx-inv2">
+            <div className="rx-title">{t('Contentor protegido')}</div>
+            <div className="rx-weight">{inv ? `${kg(inv.protWeight)} kg / ${kg(inv.protMax)} kg` : '0 kg / 25 kg'}</div>
+            <div className="rx-grid" data-drop="second">{inv?.protected.map((it, i) => slot(it, 'second', i))}</div>
+          </div>
+          <div className="rx-fast">
+            {[1, 2, 3, 4, 5, 6, 7].map(i => {
+              const it = fastItem(i)
               return (
-                <div key={i} className={`rp-slot ${id && weapon === id ? 'active' : ''} ${id && n === 0 ? 'missing' : ''}`} data-drop={`slot:${i + 1}`}
-                  onMouseDown={e => { if (it) startDrag(e, it, 'slot', i + 1) }}>
-                  <b>{i + 1}</b>
-                  {it ? <ItemIcon item={it} size="sm" /> : <span className="rp-slot-empty">{t('vazio')}</span>}
-                  {it && n > 1 && <span className="rp-slot-count mono">{num(n)}</span>}
+                <div key={i} className="rx-slot" data-drop={`fast:${i}`}>
+                  {it && (
+                    <div className={`rx-item ${isDragged(it, 'fast', i) ? 'dragging' : ''}`}
+                      onMouseDown={e => { if (e.button === 0 && !busy) startDrag(e, it, 'fast', i) }}>
+                      <ItemImage name={it.name} />
+                    </div>
+                  )}
+                  <div className="rx-item-name">{t('Slot')} {i}</div>
                 </div>
               )
             })}
           </div>
-          <span className="muted small rp-foot-hint">{t('Arrasta um item para um atalho (ou passa o rato e carrega 1–5). Arrasta um atalho para fora para o limpar.')}</span>
-          <button className="rp-btn danger" onClick={() => act('ruin:leave')}>{t('Voltar ao lobby')}</button>
-        </footer>
-      </div>
-      {drag?.active && (
-        <div className="rp-ghost" style={{ left: drag.x, top: drag.y }}>
-          <ItemIcon item={drag.item} />
-          {drag.item.count > 1 && <span className="mono">{num(drag.item.count)}</span>}
+        </div>
+      ) : page === 'mercado' ? (
+        <MarketPage view={view} />
+      ) : page === 'crew' ? (
+        <CrewPage crew={view.crew} />
+      ) : (
+        <ProfilePage profile={view.profile} />
+      )}
+
+      {view.loading && <Loading />}
+      {dragging && (
+        <div ref={ghostRef} className="rx-ghost" style={{ left: mouse.current.x / z, top: mouse.current.y / z }}>
+          <ItemImage name={dragging.item.name} />
         </div>
       )}
     </div>
@@ -676,137 +476,360 @@ export function RuinPanel({ view, run }: { view: RuinView; run: Run }) {
 
 // ------------------------------------------------------------------ mercado
 
-function MarketView({ s, offers, fee, busy, act }: { s: RuinState; offers: Offer[] | null; fee: number; busy: boolean; act: (e: string, d?: object) => Promise<RuinResult | undefined> }) {
-  const [filter, setFilter] = useState<'all' | RuinKind>('all')
-  const [query, setQuery] = useState('')
-  const [sellId, setSellId] = useState('')
-  const [qty, setQty] = useState('1')
-  const [price, setPrice] = useState('')
-  const [buyQty, setBuyQty] = useState<Record<number, string>>({})
+function MarketPage({ view }: { view: RuinView }) {
+  const [mine, setMine] = useState(false)
+  const [search, setSearch] = useState('')
+  const [sell, setSell] = useState<RuinItem | null>(null)
+  const [qty, setQty] = useState(1)
+  const [price, setPrice] = useState(1)
+  const { market, offers, myOffers, inv } = view
 
-  const q = query.trim().toLowerCase()
-  const list = (offers ?? []).filter(o => !o.mine && (filter === 'all' || o.kind === filter) && (!q || t(o.label).toLowerCase().includes(q)))
-  const mine = (offers ?? []).filter(o => o.mine)
-  const sellItem = s.stash.find(i => i.id === sellId)
-  const n = Math.max(1, Math.min(sellItem?.count ?? 1, Math.floor(Number(qty) || 1)))
-  const p = Math.max(0, Math.floor(Number(price) || 0))
+  // Lista nova do servidor (UpdateMercadoItems): esconde a criação da oferta, como na LATINOS.
+  useEffect(() => { setSell(null) }, [market])
+
+  const rows = useMemo(() => [...market].sort((a, b) => b.offers - a.offers), [market])
+  const q = search.trim().toLowerCase()
+  const pickSell = (it: RuinItem) => { setSell(it); setQty(1); setPrice(1) }
+  const clampQty = (n: number) => Math.max(1, Math.min(sell?.count ?? 1, Math.floor(n) || 1))
 
   return (
-    <div className="rp-market">
-      <section className="rp-market-list">
-        <div className="rp-market-tools">
-          <div className="rp-chips">
-            {KIND_FILTERS.map(f => <button key={f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)}>{t(f.label)}</button>)}
+    <div className="rx-panel">
+      {!mine ? (
+        <>
+          <div className="rx-options">
+            <input className="rx-search" placeholder={t('Pesquisar...')} value={search} onChange={e => setSearch(e.target.value)} />
+            <div className="rx-my-offers-btn" onClick={() => setMine(true)}>{t('Minhas ofertas')}</div>
           </div>
-          <input className="rp-input" placeholder={t('Procurar…')} value={query} onChange={e => setQuery(e.target.value)} />
-        </div>
-        <div className="rp-table">
-          <div className="rp-tr head"><span /><span>{t('Item')}</span><span>{t('Qtd.')}</span><span>{t('Preço/un.')}</span><span>{t('Vendedor')}</span><span /></div>
-          {offers === null && <p className="muted small rp-pad">{t('A carregar…')}</p>}
-          {offers !== null && list.length === 0 && <p className="muted small rp-pad">{t('Ainda não há ofertas aqui.')}</p>}
-          {list.map(o => {
-            const want = Math.max(1, Math.min(o.qty, Math.floor(Number(buyQty[o.id] ?? '1') || 1)))
-            return (
-              <div key={o.id} className="rp-tr">
-                <ItemIcon item={{ id: o.item, kind: o.kind, icon: o.icon, vclass: o.vclass }} size="sm" />
-                <b>{t(o.label)}</b>
-                <span className="mono">{num(o.qty)}</span>
-                <span className="mono">{money(o.price)}</span>
-                <span className="muted">{o.seller}</span>
-                <span className="rp-buy">
-                  {o.qty > 1 && <input className="rp-input tiny" value={buyQty[o.id] ?? '1'} onChange={e => setBuyQty(b => ({ ...b, [o.id]: e.target.value.replace(/\D/g, '') }))} />}
-                  <button className="rp-btn primary" disabled={busy || s.money < o.price * want} onClick={() => act('ruin:market:buy', { id: o.id, count: want })}>{t('Comprar')} {money(o.price * want)}</button>
-                </span>
+          <div className="rx-itemlist">
+            <table className="rx-table rx-head"><thead><tr><th>{t('Nome')}</th><th>{t('Tipo')}</th><th>{t('Ofertas')}</th></tr></thead></table>
+            <div className="rx-scroll">
+              <table className="rx-table">
+                <tbody>
+                  {rows.filter(r => !q || r.label.toLowerCase().includes(q)).map(r => (
+                    <tr key={r.item} className={`rx-row ${offers?.item === r.item ? 'selected' : ''}`} onClick={() => call('ruin:market:select', { item: r.item })}>
+                      <td>{r.label}</td><td>{t(r.type)}</td><td>{r.offers}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="rx-selected-img">
+            {offers && <img src={itemImage(offers.item)} onError={onImageError} alt="" draggable={false} />}
+          </div>
+          <div className="rx-ofertas">
+            {offers && (
+              <table className="rx-table rx-head"><thead><tr><th>{t('Ações')}</th><th>{t('Vendedor')}</th><th>{t('Preço')}</th></tr></thead></table>
+            )}
+            <div className="rx-scroll">
+              <table className="rx-table">
+                <tbody>
+                  {offers?.items.map(o => (
+                    <tr key={o.offerId}>
+                      <td>
+                        <div className="rx-btn" title={t('Duplo clique para comprar')} onDoubleClick={() => { view.setOffers(null); call('ruin:market:buy', { offerId: o.offerId, item: o.item }) }}>
+                          {t('Comprar')}
+                        </div>
+                      </td>
+                      <td>{o.sellerName}</td>
+                      <td>{points(o.price)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="rx-back rx-btn" onClick={() => { setMine(false); setSell(null) }}>{t('Voltar')}</div>
+          <div className="rx-myitems">
+            <div className="rx-title">{t('Inventário')}</div>
+            <div className="rx-mgrid">
+              {inv?.inventory.map(it => (
+                <div key={it.name} className={`rx-mslot ${sell?.name === it.name ? 'selected' : ''}`} onClick={() => pickSell(it)}>
+                  <div className="rx-item"><ItemImage name={it.name} /></div>
+                  <div className="rx-item-name">{it.label} {it.count}x</div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="rx-myoffers">
+            <div className="rx-title">{t('Minhas ofertas')}</div>
+            <div className="rx-myoffers-table">
+              <table className="rx-table rx-head five"><thead><tr><th>{t('Nome')}</th><th>{t('Tipo')}</th><th>{t('Preço')}</th><th>{t('Vendido')}</th><th>{t('Ações')}</th></tr></thead></table>
+              <div className="rx-scroll">
+                <table className="rx-table five">
+                  <tbody>
+                    {myOffers.map(o => (
+                      <tr key={o.offerId}>
+                        <td>{o.label}</td><td>{t(o.type)}</td><td>{points(o.price)}</td><td>{o.sold ? t('Sim') : t('Não')}</td>
+                        <td>
+                          {o.sold
+                            ? <div className="rx-btn" onClick={() => call('ruin:market:claim', { offerId: o.offerId })}>{t('Resgatar')}</div>
+                            : <div className="rx-btn" onClick={() => call('ruin:market:delete', { offerId: o.offerId })}>{t('Apagar')}</div>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            )
-          })}
+            </div>
+          </div>
+          <div className={`rx-create ${sell ? 'visible' : ''}`}>
+            <div className="rx-create-img" style={sell ? { backgroundImage: `url(${itemImage(sell.name)})` } : undefined} />
+            <div className="rx-create-details">
+              <div className="rx-create-name">{sell?.label ?? ''}</div>
+              <div className="rx-create-options">
+                <label className="rx-input">
+                  <span>{t('Quantidade')}</span>
+                  <input type="number" min={1} max={sell?.count ?? 1} value={qty} onChange={e => setQty(clampQty(Number(e.target.value)))} />
+                </label>
+                <label className="rx-input">
+                  <span>{t('Preço')}</span>
+                  <input type="number" min={1} value={price} onChange={e => setPrice(Math.max(1, Math.floor(Number(e.target.value)) || 1))} />
+                </label>
+                <div className="rx-input">
+                  <span>{t('Ações')}</span>
+                  <button className="rx-publish" disabled={!sell} onClick={() => sell && call('ruin:market:publish', { item: sell.name, count: qty, price })}>{t('Publicar')}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ crew
+
+function CrewPage({ crew }: { crew: Crew | null }) {
+  const [inviting, setInviting] = useState(false)
+  const [actionsFor, setActionsFor] = useState<number | null>(null)
+  useEffect(() => {
+    const off = () => setActionsFor(null)
+    window.addEventListener('click', off)
+    return () => window.removeEventListener('click', off)
+  }, [])
+
+  const players = useMemo(() => [...(crew?.players ?? [])].sort((a, b) =>
+    (a.rank === 'Dono' ? 0 : 1) - (b.rank === 'Dono' ? 0 : 1) || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)), [crew])
+
+  return (
+    <div className="rx-panel">
+      <div className="rx-crew-header">
+        <div className="rx-crew-left">
+          <div className="rx-crew-btn accent" onClick={e => { e.stopPropagation(); setInviting(v => !v) }}>{t('Convidar')}</div>
+          {inviting && (
+            <div className="rx-dropdown left" onClick={e => e.stopPropagation()}>
+              {crew?.candidates.length
+                ? crew.candidates.map(c => (
+                  <a key={c.id} onClick={() => { setInviting(false); call('ruin:crew:invite', { target: c.id }) }}><UserPlusIcon /> {c.name}</a>
+                ))
+                : <span className="rx-dropdown-empty">{t('Ninguém na Ruína para convidar.')}</span>}
+            </div>
+          )}
         </div>
-      </section>
-      <aside className="rp-market-side">
-        <h3>{t('Vender do cofre')}</h3>
-        <p className="muted small">{t('O mercado usa o cofre: o que vendes sai de lá e o que compras vai para lá. Taxa de {0}%.', Math.round(fee * 100))}</p>
-        <div className="rp-mini-grid">
-          {s.stash.length === 0 && <p className="muted small">{t('O cofre está vazio.')}</p>}
-          {s.stash.map(i => (
-            <button key={i.id} className={`rp-mini ${sellId === i.id ? 'on' : ''}`} onClick={() => { setSellId(i.id); setQty(String(i.count)) }} title={t(i.label)}>
-              <ItemIcon item={i} size="sm" />
-              <span className="mono">{num(i.count)}</span>
+        {!!crew?.invites.length && (
+          <div className="rx-crew-invites">
+            {crew.invites.slice(0, 2).map(inv => (
+              <div key={inv.partyId} className="rx-crew-invite">
+                <span>{t('Convite para a crew de {0}', inv.from)}</span>
+                <div className="rx-btn" onClick={() => call('ruin:crew:respond', { partyId: inv.partyId, accept: true })}>{t('Aceitar')}</div>
+                <div className="rx-btn" onClick={() => call('ruin:crew:respond', { partyId: inv.partyId, accept: false })}>{t('Recusar')}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="rx-crew-right">
+          <div className="rx-crew-btn danger" onClick={() => call('ruin:crew:leave')}>{t('Sair')}</div>
+        </div>
+      </div>
+
+      <div className="rx-crew-info">
+        <div className="rx-crew-name">{crew?.name ?? ''}</div>
+        <div className="rx-crew-members">{crew ? `${crew.members}/${crew.max}` : ''}<UsersIcon /></div>
+      </div>
+
+      <div className="rx-crew-list">
+        <table className="rx-table rx-head four"><thead><tr><th>{t('Rank')}</th><th>{t('Nome')}</th><th>{t('Status')}</th><th>{t('Ações')}</th></tr></thead></table>
+        <div className="rx-scroll">
+          <table className="rx-table four">
+            <tbody>
+              {players.map(p => (
+                <tr key={p.id}>
+                  <td>{t(p.rank)}</td>
+                  <td>{p.name}</td>
+                  <td className={p.online ? 'rx-on' : 'rx-off'}>{p.online ? t('Online') : t('Lobby')}</td>
+                  <td className="rx-actions-cell">
+                    {crew?.leader && !p.me ? (
+                      <>
+                        <div className="rx-btn" onClick={e => { e.stopPropagation(); setActionsFor(actionsFor === p.id ? null : p.id) }}>{t('Ações')}</div>
+                        {actionsFor === p.id && (
+                          <div className="rx-dropdown inline" onClick={e => e.stopPropagation()}>
+                            <a onClick={() => { setActionsFor(null); call('ruin:crew:kick', { target: p.id }) }}><UserIcon /> {t('Expulsar')}</a>
+                            <a onClick={() => { setActionsFor(null); call('ruin:crew:owner', { target: p.id }) }}><SwapIcon /> {t('Passar a dono')}</a>
+                          </div>
+                        )}
+                      </>
+                    ) : <span className="rx-muted">-</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ perfil
+
+function ProfilePage({ profile }: { profile: Profile | null }) {
+  const boxes: [string, string][] = [
+    ['Points', profile ? points(profile.points) : '0'],
+    ['Kills', profile ? points(profile.kills) : '0'],
+    ['Deaths', profile ? points(profile.deaths) : '0'],
+    ['KD', profile ? profile.kd : '0'],
+  ]
+  return (
+    <div className="rx-full">
+      <div className="rx-perfil">
+        {boxes.map(([title, value]) => (
+          <div key={title} className="rx-perfil-box">
+            <div className="rx-perfil-title">{t(title)}</div>
+            <div className="rx-perfil-count">{value}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Loading() {
+  const [dots, setDots] = useState(1)
+  useEffect(() => {
+    const id = setInterval(() => setDots(d => (d % 3) + 1), 500)
+    return () => clearInterval(id)
+  }, [])
+  return <div className="rx-loading">{t('A carregar')}{'.'.repeat(dots)}</div>
+}
+
+// ------------------------------------------------------------------ lojas (NPC das armas e dos carros)
+
+function ShopCard({ item, sell }: { item: ShopItem; sell: boolean }) {
+  const max = sell ? Math.max(1, item.count ?? 1) : 10
+  const [qty, setQty] = useState(sell ? max : 1)
+  const set = (n: number) => setQty(Math.max(1, Math.min(max, Math.floor(n) || 1)))
+  return (
+    <div className="rx-card">
+      <img className="rx-card-img" src={itemImage(item.name)} onError={onImageError} alt="" draggable={false} />
+      <div className="rx-card-name">{item.label}</div>
+      <div className="rx-card-price">{points(item.price)} Points</div>
+      <div className="rx-card-controls">
+        <button className="rx-card-ctl" onClick={() => set(qty - 1)}>-</button>
+        <input type="number" min={1} max={max} value={qty} onChange={e => set(Number(e.target.value))} />
+        <button className="rx-card-ctl" onClick={() => set(qty + 1)}>+</button>
+      </div>
+      <button className="rx-card-buy" onClick={() => call(sell ? 'ruin:shop:sell' : 'ruin:shop:buy', { item: item.name, count: qty })}>
+        {sell ? t('Vender') : t('Comprar')}
+      </button>
+    </div>
+  )
+}
+
+function ShopScreen({ view, shop }: { view: RuinView; shop: Shop }) {
+  const [tab, setTab] = useState<'comprar' | 'vender'>('comprar')
+  const open = (p: 'comprar' | 'vender') => {
+    setTab(p)
+    if (p === 'vender') call('ruin:shop:sellList', { type: shop.type })
+  }
+  const list = tab === 'comprar' ? shop.items : shop.sell ?? []
+  return (
+    <div className="rx" onContextMenu={e => e.preventDefault()}>
+      <SideBar links={view.state?.links ?? {}}>
+        <SideButton active={tab === 'comprar'} onClick={() => open('comprar')}>{t('Comprar')}</SideButton>
+        <SideButton active={tab === 'vender'} onClick={() => open('vender')}>{t('Vender')}</SideButton>
+      </SideBar>
+      <div className="rx-shop">
+        <div className="rx-shop-scroll">
+          {list.map(it => <ShopCard key={`${tab}-${it.name}-${it.count ?? 0}`} item={it} sell={tab === 'vender'} />)}
+          {tab === 'vender' && shop.sell && !shop.sell.length && <div className="rx-empty">{t('Não tens nada desta loja para vender.')}</div>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ teleporte (NPC das viagens)
+
+// Limites do mapa do GTA (coordenadas do mundo) para pôr os pontos no sítio certo. O mapa fica deitado, com o norte
+// para a esquerda, como o do teleporte da LATINOS (Paleto à esquerda, a cidade à direita).
+const MAP = { minX: -3800, maxX: 4400, minY: -4200, maxY: 8200 }
+
+function TeleportScreen({ view }: { view: RuinView }) {
+  const [hover, setHover] = useState<string | null>(null)
+  const pos = (p: Place) => ({
+    left: `${((MAP.maxY - p.y) / (MAP.maxY - MAP.minY)) * 100}%`,
+    top: `${((MAP.maxX - p.x) / (MAP.maxX - MAP.minX)) * 100}%`,
+  })
+  return (
+    <div className="rx rx-tp" onContextMenu={e => e.preventDefault()}>
+      <div className="rx-tp-side">
+        <img className="rx-tp-logo" src="./logo.webp" alt="Clutch PVP" draggable={false} />
+        <h2>{t('Teleporte')}</h2>
+        <p>{t('Escolhe para onde queres ir.')}</p>
+        <div className="rx-tp-list">
+          {view.places.map(p => (
+            <button key={p.id} className={`rx-tp-item ${hover === p.id ? 'hover' : ''}`}
+              onMouseEnter={() => setHover(p.id)} onMouseLeave={() => setHover(null)}
+              onClick={() => call('ruin:teleport:go', { id: p.id })}>
+              <PinIcon /> {p.label}
             </button>
           ))}
         </div>
-        {sellItem && (
-          <div className="rp-sell-form">
-            <b>{t(sellItem.label)}</b>
-            <label>{t('Quantidade')}<input className="rp-input" value={qty} onChange={e => setQty(e.target.value.replace(/\D/g, ''))} /></label>
-            <label>{t('Preço por unidade ($)')}<input className="rp-input" value={price} onChange={e => setPrice(e.target.value.replace(/\D/g, ''))} /></label>
-            <small className="muted">{t('Recebes {0}', money(Math.max(0, n * p - Math.floor(n * p * fee))))}</small>
-            <button className="rp-btn primary wide" disabled={busy || p < 1} onClick={async () => { const r = await act('ruin:market:sell', { item: sellItem.id, count: n, price: p }); if (r?.ok) { setSellId(''); setPrice('') } }}>{t('Publicar oferta')}</button>
-          </div>
-        )}
-        <h3 className="rp-mine-title">{t('As minhas ofertas')}</h3>
-        {mine.length === 0 && <p className="muted small">{t('Não tens ofertas.')}</p>}
-        {mine.map(o => (
-          <div key={o.id} className="rp-row">
-            <ItemIcon item={{ id: o.item, kind: o.kind, icon: o.icon, vclass: o.vclass }} size="sm" />
-            <span className="rp-row-name">{t(o.label)} <small className="muted mono">×{num(o.qty)} · {money(o.price)}</small></span>
-            <button className="rp-btn" disabled={busy} onClick={() => act('ruin:market:cancel', { id: o.id })}>{t('Retirar')}</button>
-          </div>
-        ))}
-      </aside>
-    </div>
-  )
-}
-
-// ------------------------------------------------------------------ classificação e perfil
-
-function TopView({ rows }: { rows: TopRow[] | null }) {
-  return (
-    <div className="rp-top">
-      <div className="rp-table">
-        <div className="rp-tr top head"><span>#</span><span>{t('Sobrevivente')}</span><span>{t('Nível')}</span><span>{t('Jogadores')}</span><span>{t('Zombies')}</span><span>{t('Mortes')}</span><span>{t('Zona quente')}</span></div>
-        {rows === null && <p className="muted small rp-pad">{t('A carregar…')}</p>}
-        {rows?.map(r => (
-          <div key={r.rank} className={`rp-tr top ${r.me ? 'me' : ''} ${r.rank <= 3 ? `podium p${r.rank}` : ''}`}>
-            <span className="mono rp-rank">{r.rank}</span>
-            <b>{r.name}</b>
-            <span className="mono">{r.level}</span>
-            <span className="mono">{num(r.kills)}</span>
-            <span className="mono">{num(r.zkills)}</span>
-            <span className="mono">{num(r.deaths)}</span>
-            <span className="mono">{num(r.hotKills)}</span>
-          </div>
-        ))}
+        <button className="rx-tp-close" onClick={view.close}>{t('Fechar')} <kbd>ESC</kbd></button>
       </div>
-    </div>
-  )
-}
-
-function ProfileView({ s }: { s: RuinState }) {
-  const kd = s.deaths > 0 ? (s.kills / s.deaths).toFixed(2) : String(s.kills)
-  const stats: [string, string][] = [
-    ['Nível', String(s.level)], ['Dinheiro', money(s.money)], ['Jogadores abatidos', num(s.kills)], ['Zombies', num(s.zkills)],
-    ['Mortes', num(s.deaths)], ['K/D', kd], ['Abates na zona quente', num(s.hotKills)], ['Mochila', kg(s.bagCap)],
-  ]
-  return (
-    <div className="rp-profile">
-      <div className="rp-profile-head"><XpBar s={s} /></div>
-      <div className="rp-stat-grid">
-        {stats.map(([k, v]) => <div key={k} className="rp-stat"><small>{t(k)}</small><b className="mono">{v}</b></div>)}
-      </div>
-      <div className="rp-howto">
-        <h3>{t('Como se joga')}</h3>
-        <ul>
-          <li>{t('Bases: sem dano, sem zombies e com NPCs (loja, armeiro, garagem, cofre, médico, viagens).')}</li>
-          <li>{t('Fora das bases há PvP. Quem morre deixa a mochila no chão; o contentor protegido e o cofre ficam.')}</li>
-          <li>{t('A zona quente muda de hora a hora: dinheiro e saque a dobrar e caixas do céu.')}</li>
-          <li>{t('Zombies mortos: carrega E ao pé do corpo para o vasculhar.')}</li>
-          <li>{t('Sair do jogo em combate conta como morrer.')}</li>
-        </ul>
-        <div className="rp-keys">
-          <span><kbd>TAB</kbd> {t('Inventário')}</span><span><kbd>1–5</kbd> {t('Atalhos')}</span><span><kbd>E</kbd> {t('Interagir / vasculhar')}</span>
-          <span><kbd>F1</kbd> {t('Curar')}</span><span><kbd>F2</kbd> {t('Colete')}</span><span><kbd>K</kbd> {t('Guardar veículo')}</span>
+      <div className="rx-tp-mapwrap">
+        <div className="rx-tp-map">
+          <div className="rx-tp-grid" />
+          <div className="rx-tp-north">← N</div>
+          {view.places.map(p => (
+            <button key={p.id} className={`rx-tp-pin ${hover === p.id ? 'hover' : ''}`} style={pos(p)}
+              onMouseEnter={() => setHover(p.id)} onMouseLeave={() => setHover(null)}
+              onClick={() => call('ruin:teleport:go', { id: p.id })}>
+              <span className="rx-tp-dot" />
+              <span className="rx-tp-label">{p.label}</span>
+            </button>
+          ))}
         </div>
       </div>
     </div>
   )
 }
+
+// ------------------------------------------------------------------ ícones
+
+/** Emblema do Clutch (o "C" com a mira do logo.svg). */
+function ClutchMark() {
+  return (
+    <svg viewBox="0 0 64 64" width={40} height={40}>
+      <path d="M48.85 17.86 A22 22 0 1 0 48.85 46.14" fill="none" stroke="#ece8e1" strokeWidth={7} />
+      <path d="M62 32 H44" stroke="#ff4f5e" strokeWidth={4} />
+      <path d="M32 25 L39 32 L32 39 L25 32 Z" fill="#ff4f5e" />
+    </svg>
+  )
+}
+
+const svg = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+function HeartIcon() { return <svg {...svg} fill="currentColor" stroke="none"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.5 1.1 4.4 2.5.9-1.4 2.3-2.5 4.4-2.5 3.7 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z" /></svg> }
+function ShieldIcon() { return <svg {...svg} fill="currentColor" stroke="none"><path d="M12 2 4 5v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V5l-8-3z" /></svg> }
+function ChatIcon() { return <svg {...svg} width={26} height={26}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M9 11h.01M12 11h.01M15 11h.01" /></svg> }
+function CartIcon() { return <svg {...svg} width={24} height={24}><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6" /><circle cx="9" cy="20" r="1.4" /><circle cx="17" cy="20" r="1.4" /></svg> }
+function UsersIcon() { return <svg {...svg} width={30} height={30}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.7.8 2.8 2.5 3.1 5.2" /></svg> }
+function UserIcon() { return <svg {...svg}><circle cx="12" cy="8" r="4" /><path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5" /></svg> }
+function UserPlusIcon() { return <svg {...svg}><circle cx="10" cy="8" r="4" /><path d="M2.5 21c.8-4.2 3.8-6.5 7.5-6.5 1.4 0 2.7.3 3.8.9M19 14v6M16 17h6" /></svg> }
+function SwapIcon() { return <svg {...svg}><path d="M4 8h14l-3-3M20 16H6l3 3" /></svg> }
+function PinIcon() { return <svg {...svg}><path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg> }

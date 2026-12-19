@@ -34,6 +34,9 @@ import { SettingsPage } from './pages/SettingsPage'
 import { InventoryPage } from './pages/InventoryPage'
 import { AdminPage, AdminSpectate, type AdminSpectateHud, type SpectateView } from './pages/AdminPage'
 
+/** npm run dev com ?ruina no endereço: em vez do lobby de exemplo, abre os ecrãs da Ruína com dados de exemplo. */
+const RUIN_PREVIEW = import.meta.env.DEV && isBrowser && new URLSearchParams(window.location.search).has('ruina')
+
 /** Armas e consumíveis que o jogador observado publica (statebag pvpHud). */
 interface SpectateLoadout { primary?: string; pistol?: string; items?: Record<string, number> }
 
@@ -201,7 +204,8 @@ export default function App() {
 
   useEffect(() => {
     fetchNui('ui:ready')
-    if (isBrowser) loadMock()
+    if (RUIN_PREVIEW) import('./components/RuinPreview').then(m => m.startRuinPreview())
+    else if (isBrowser) loadMock()
     // No lobby o jogo também recebe o teclado (Alt+Enter); a escrever num campo, deixa de receber.
     const typing = (e: FocusEvent) => {
       const el = e.target as HTMLElement | null
@@ -279,7 +283,7 @@ export default function App() {
     return (
       <>
         {ruin.state && !game && !adminView && <RuinHud view={ruin} />}
-        {ruin.state && ruin.panel && <RuinPanel view={ruin} run={run} />}
+        {ruin.state && ruin.screen && <RuinPanel view={ruin} />}
         {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
           : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} closing={closing} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
         {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}

@@ -119,14 +119,47 @@ end
 
 local OK = { ok = true }
 local function fail(message) return { ok = false, error = message } end
+local actions = {} -- [ação] = handler, para Party.Do
+
+--- Corre uma ação de grupo com as regras de sempre (player carregado, grupo atual).
+local function run(action, src, data)
+    local player = PVP.Players[src]
+    if not player then return fail(T.NotLoaded) end
+    local party = Party.Get(src) or newParty(src)
+    return actions[action](src, type(data) == 'table' and data or {}, player, party)
+end
 
 local function register(action, handler)
-    lib.callback.register('pvp:party:' .. action, function(src, data)
-        local player = PVP.Players[src]
-        if not player then return fail(T.NotLoaded) end
-        local party = Party.Get(src) or newParty(src)
-        return handler(src, type(data) == 'table' and data or {}, player, party)
-    end)
+    actions[action] = handler
+    lib.callback.register('pvp:party:' .. action, function(src, data) return run(action, src, data) end)
+end
+
+--- Ação de grupo pedida por outro módulo do servidor (a Ruína usa os grupos como squads), com as mesmas regras da NUI.
+function Party.Do(action, src, data)
+    if not actions[action] then return fail(T.ServerError) end
+    return run(action, src, data)
+end
+
+--- Convites por responder que src recebeu: { { partyId, from = nome do líder } }, do mais antigo para o mais recente.
+function Party.PendingInvites(src)
+    local out, now = {}, os.time()
+    for partyId, expiresAt in pairs(invites[src] or {}) do
+        local party = parties[partyId]
+        local leader = party and PVP.Players[party.leader]
+        if expiresAt >= now and leader then out[#out + 1] = { partyId = partyId, from = leader.name } end
+    end
+    table.sort(out, function(a, b) return a.partyId < b.partyId end)
+    return out
+end
+
+-- Na Ruína (mundo aberto) os grupos são as squads: lá convida-se, entra-se e sai-se a meio do jogo.
+local function inRuin(src) return Ruin ~= nil and Ruin.Has ~= nil and Ruin.Has(src) end
+--- src pode mexer no grupo: está livre no lobby ou está na Ruína.
+local function free(src) return PVP.Players[src].status == PVP.Status.Available or inRuin(src) end
+--- a e b estão no mesmo sítio: os dois na Ruína, ou os dois livres no lobby.
+local function together(a, b)
+    if inRuin(a) or inRuin(b) then return inRuin(a) and inRuin(b) end
+    return PVP.Players[a].status == PVP.Status.Available and PVP.Players[b].status == PVP.Status.Available
 end
 
 --- Converte data.target (source) ou data.pid (ID permanente escrito pelo jogador) num jogador carregado, ou nil.
@@ -145,9 +178,9 @@ register('invite', function(src, data, player, party)
     if target == src then return fail(T.CannotInviteSelf) end
     if party.leader ~= src then return fail(T.NotLeader) end
     if #party.members >= Config.Party.MaxSize then return fail(T.PartyFull) end
-    if player.status ~= PVP.Status.Available then return fail(T.Busy) end
+    if not free(src) then return fail(T.Busy) end
     if playerParty[target] == party.id then return fail(T.AlreadyInParty) end
-    if PVP.Players[target].status ~= PVP.Status.Available then return fail(T.TargetBusy) end
+    if not together(src, target) then return fail(T.TargetBusy) end
     if Friends.IsBlocked(player.identifier, PVP.Players[target].identifier) then return fail(T.PlayerBlocked) end
 
     invites[target] = invites[target] or {}
@@ -178,9 +211,7 @@ register('respond', function(src, data, player, current)
 
     if party == current then return fail(T.AlreadyInParty) end
     if #party.members >= Config.Party.MaxSize then return fail(T.PartyFull) end
-    if player.status ~= PVP.Status.Available or PVP.Players[party.leader].status ~= PVP.Status.Available then
-        return fail(T.Busy)
-    end
+    if not PVP.Players[party.leader] or not together(src, party.leader) then return fail(T.Busy) end
 
     local old = detach(src)
     if old then
@@ -198,7 +229,7 @@ end)
 
 register('kick', function(src, data, player, party)
     if party.leader ~= src then return fail(T.NotLeader) end
-    if player.status ~= PVP.Status.Available then return fail(T.Busy) end
+    if not free(src) then return fail(T.Busy) end
 
     local target = targetFrom(data)
     if not target or target == src or playerParty[target] ~= party.id then return fail(T.NotInYourParty) end
@@ -214,7 +245,7 @@ end)
 
 register('leave', function(src, _, player, party)
     if #party.members <= 1 then return fail(T.NotInParty) end
-    if player.status ~= PVP.Status.Available then return fail(T.Busy) end
+    if not free(src) then return fail(T.Busy) end
 
     detach(src)
     notifyParty(party, T.MemberLeft:format(player.name))

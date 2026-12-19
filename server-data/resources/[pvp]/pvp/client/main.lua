@@ -86,6 +86,7 @@ RegisterNetEvent('pvp:client:ready', function(open)
 end)
 
 RegisterNetEvent('pvp:notify', function(kind, text)
+    if Ruin.active then return Ruin.Feed(text, kind) end -- na Ruína os avisos são os do GTA (feed)
     text = PVP.T(text)
     PVP.SendUI('notify', { type = kind, text = text }) -- notificação própria (NUI), no lobby e em jogo
 end)

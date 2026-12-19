@@ -69,7 +69,7 @@ export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run
               <span className="ruin-entry-text">
                 <small>{t('Modo novo')} · {t('só staff')}</small>
                 <span className="mode-label">{t('Ruína')}</span>
-                <span className="ruin-entry-desc">{t('Mundo aberto com zombies e PvP. Sem fila: entras já numa base.')}</span>
+                <span className="ruin-entry-desc">{t('Mundo aberto com PvP, safe zones e uma Farm Zone com zombies. Sem fila: entras logo numa safe zone.')}</span>
               </span>
               <span className="ruin-entry-go">{t('Entrar')}</span>
             </button>

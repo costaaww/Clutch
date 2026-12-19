@@ -827,14 +827,16 @@ Muitos módulos têm blocos `assert` que correm no arranque: ranks, matchmaker, 
 
 ## 23. Modo Ruína (só staff: `shared/ruin.lua`, `server/ruin.lua`, `client/ruin.lua`, `web/src/components/Ruin.tsx`)
 
-- Mundo aberto com zombies no bucket 7777. Entra-se pelo Jogar (botão só para staff com `Config.Ruin.StaffOnly`), sem fila. As mecânicas vêm de um modo de sobrevivência de outro servidor, mas o nome, os textos, o código e as imagens são do Clutch: não copiar nada de outros servidores.
-- **Bases** (zonas seguras, sem dano e sem zombies) com NPCs: loja, armeiro, garagem, cofre, médico, viagens e saída para o lobby. A posição por defeito é um ângulo e uma distância a partir do centro. A staff muda-a com `/ruina npc <papel> [reset]`, que grava em `data/ruin_npcs.json`.
-- **Inventário:** mochila (perde-se ao morrer fora de uma base e fica no chão como contentor `bag`), contentor protegido (3 kg, nunca se perde) e cofre (só nas bases; o mercado vende daqui e entrega aqui). A mochila leva mais peso com o nível (`BagLevels`).
-- **Teclas** (só com o painel fechado): TAB ou I inventário, 1–5 atalhos, F1 melhor cura, F2 melhor colete, K guardar veículo, E falar com um NPC, vasculhar um corpo ou abrir uma mochila no chão.
-- **Zombies:** tipos normal, corredor e bruto (`Zombies.Types`). Quando um morre, o servidor cria um contentor escondido ligado ao corpo pelos state bags `ruinLoot` e `ruinSearched`. Vasculha-se com E (`pvp:ruin:search`, que valida a distância).
-- **Zona quente:** só uma ativa, muda de hora a hora (`HotRotate`), com dinheiro e XP a dobrar e caixas do céu.
-- **Combate:** dano entre jogadores fora das bases liga o "em combate" (20 s). Sair do jogo em combate conta como morte e larga a mochila.
-- **Mercado** entre jogadores: tabela `pvp_ruin_market`, taxa de 5 %. O que se vende com o vendedor fora do modo fica em `pvp_ruin.market_pending` e entra no próximo `load`.
-- **Classificação:** top 30 por XP (cache de 30 s). Usa a coluna `pvp_ruin.name`, sem JOIN com `pvp_players`, por causa das collations diferentes na VPS.
-- **Tabelas:** `pvp_ruin` (as colunas novas são criadas com verificação em `information_schema`) e `pvp_ruin_market`.
-- **Staff:** `/ruina dinheiro|xp <valor>`, `/ruina caixa`, `/ruina zona`, `/ruina npc <papel> [reset]`.
+- Porte do modo extinction da LATINOS (o servidor antigo do Antonio; o código é dele) com a identidade do Clutch: os mesmos ecrãs, abas, fluxos, preços, NPCs e teclas, com as cores, as letras e o logótipo do Clutch. Não copiar as peças de terceiros que a LATINOS usava (seletor de spawn, LSC, HUD GPL, anti-cheat).
+- Entra-se pelo Jogar (botão só para staff com `Config.Ruin.StaffOnly`), sem fila, na safe zone MAIN. Mundo aberto no bucket 7777; a Farm Zone é o bucket 7778.
+- **Avisos:** sempre os nativos do GTA (feed, ajuda no canto com `~INPUT_PICKUP~`, textos 3D), nunca na NUI. O servidor manda `pvp:ruin:notify`; enquanto `Ruin.active`, o `pvp:notify` do Clutch e os convites de grupo também vão para o feed.
+- **Safe zones** (MAIN, PALETO, IKEA, RANCHO, 100 m): sem dano entre jogadores (`NetworkSetFriendlyFireOption(false)` e `weaponDamageEvent` cancelado no servidor) e 5 s invencível ao sair. NPCs ARMAS, CARROS, TELEPORTAR, FARM ZONE e LOBBY. A posição por defeito é um ângulo e uma distância a partir do centro; a staff muda-a com `/ruina npc <papel> [reset]`, que grava em `data/ruin_npcs.json`.
+- **Inventário (TAB):** 40 kg; contentor protegido de 25 kg (nunca se perde, não se mexe em combate); stash nas caixas das safe zones; atalhos 1–7 com armas e veículos (a mesma arma pode estar em vários; arrastar de um atalho para o protegido esvazia o atalho). Quem morre fora de uma safe zone deixa o inventário numa mala no chão (3 min) que qualquer um abre com E. Sair do jogo em combate conta como morte.
+- **Teclas:** TAB inventário, 1–7 atalhos, K guardar o veículo, F1 vida, F2 colete, E NPC/stash/mala/vasculhar, J menu da squad, Q marcador da squad.
+- **Farm Zone:** os zombies são criados só no client (até 29) e o jogador fica invencível. Vasculha-se com E (`pvp:ruin:loot`; o servidor aceita 15 por minuto) e dá Points ou um item.
+- **Mercado:** uma oferta = 1 unidade, com preço máximo por item. A venda fica `sold` até o vendedor resgatar os Points. As linhas mudam de `state` (`open`, `sold`, `claimed`, `cancelled`) e nunca se apagam.
+- **Squads:** são os grupos do lobby (`Party.Do` e `Party.PendingInvites` em `server/party.lua`), até 4 na Ruína. Lá convida-se, entra-se e sai-se a meio do jogo; quem volta ao lobby sai da squad se ficarem outros a jogar. Na mesma squad não há dano; há nomes e vida por cima, blips, HUD à esquerda e marcador no Q.
+- **Anti-batota:** as explosões (menos as invisíveis) e os projéteis de quem está na Ruína passam, por causa do RPG, do lança-mísseis e dos veículos com mísseis.
+- **Tabelas:** `pvp_ruin` (money = Points, bag = inventário, pocket = protegido, stash, shortcuts = atalhos, `version` 3; as linhas das versões antigas ficam em `v2_backup` e recomeçam com 5000 Points) e `pvp_ruin_market` (colunas `state` e `buyer`). As colunas novas são criadas com verificação em `information_schema`.
+- **Staff:** `/ruina givepoints <id> <points>`, `/ruina giveitem <id> <item> <quantidade>`, `/ruina npc <papel> [reset]`.
+- **Pré-visualização dos ecrãs:** `npm run dev` em `web/` e abrir `http://localhost:5173/?ruina` (`RuinPreview.tsx`, só em modo dev; não entra no build).

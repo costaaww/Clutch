@@ -1,909 +1,1366 @@
--- Modo Ruína (client): entrar pelo Jogar, zonas no mapa, NPCs das bases, zombies à volta do jogador, corpos para
--- vasculhar (E), saque no chão, inventário (TAB ou I), atalhos 1–5, F1/F2 curar/colete, K guardar o veículo, grupo no
--- mapa, morte e renascimento numa base. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
+-- Modo Ruína (client): porte do modo extinction da LATINOS (o servidor antigo do Antonio) com a identidade do Clutch.
+-- Safe zones com NPCs (armas, carros, teleporte, Farm Zone e lobby), stashes, inventário (TAB), atalhos 1–7, K para
+-- guardar o veículo, F1/F2 vida e colete, malas no chão (E), Farm Zone com zombies para vasculhar (E), câmara da morte
+-- e squads (J, marcador no Q, nomes e barras de vida por cima, blips e HUD).
+-- Os avisos são sempre os nativos do GTA (feed, ajuda no canto e textos 3D); a NUI (web/src/components/Ruin.tsx) só
+-- desenha os ecrãs. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
 local R = Config.Ruin
+local Z = R.Zombies
 Ruin.active = false
 
-local state, shop
-local zone, protectUntil = 'safe', 0
-local hotZone
+local inv              -- último inventário enviado pelo servidor (RuinInv da NUI)
+local screen           -- ecrã aberto na NUI: 'main' | 'stash' | 'shop' | 'teleport' | nil
+local page = 'inventory'
+local keepInput = false -- inventário e stash: o jogo continua a receber as teclas (anda-se com eles abertos)
+local stashAt          -- stash aberto (fecha a mais de 4 m)
+local bagOpen          -- mala aberta (fecha a mais de 3 m)
+local inSafe, leaving, leaveToken = false, false, 0
+local inFarm = false
 local dead = false
-local panelOpen = false
-local blips, hotBlips = {}, {}
-local containers, props, dropBlips = {}, {}, {}
-local zombies = {}   -- [entity] = { target = ped|nil, deadAt = ms|nil }
-local reported = {}  -- zombies cuja morte já foi enviada ao servidor
-local ammoSent = {}
-local npcOverrides = {}
-local npcs = {}      -- [base:role] = { ped, blip, x, y, z, h, role, label, base }
-local nearNpc, nearCorpse
-local crew = {}      -- [serverId] = { name, blip, ped }
-local busy = false   -- a usar um item / a vasculhar
+local lastShot = -100000
+local healing, busy, looting = false, false, false
+local deathCam
+local hits, damageBy = 0, {} -- tiros levados desde a última morte e dano de cada atacante (câmara da morte)
+local npcOverrides = {}  -- [zona] = { [papel] = { x, y, z, h } } posições mudadas pela staff (/ruina npc)
+local zoneNpcs = {}      -- [zona] = { { role, label, ped, x, y, z } }
+local farmNpc
+local stashProps, zoneBlips = {}, {}
+local bags = {}          -- [id] = { id, x, y, z, entity }
+local zombies = {}       -- { entity, object }
+local squad = {}         -- membros da squad na Ruína (vazio = sozinho)
+local tags, squadBlips, markers = {}, {}, {}
+local hudSig
+local near = { labels = {} }
 
-local _, ZGROUP = AddRelationshipGroup('RUIN_ZOMBIE')
-local PLAYER_GROUP = GetHashKey('PLAYER')
-local ZOMBIE_WALK = 'move_m@drunk@verydrunk'
 local UNARMED = GetHashKey('WEAPON_UNARMED')
+local ZOMBIE_GROUP = GetHashKey('zombie')
+local PLAYER_GROUP = GetHashKey('PLAYER')
+AddRelationshipGroup('zombie')
 
-local WEAPON_ITEM = {} -- [hash] = item
-for _, it in ipairs(R.Items) do if it.weapon then WEAPON_ITEM[GetHashKey(it.weapon)] = it end end
+-- Teclas que não chegam ao jogo com o inventário ou o stash abertos (as mesmas da LATINOS).
+local INVENTORY_CONTROLS = { 1, 2, 3, 4, 5, 6, 18, 24, 25, 26, 29, 36, 38, 46, 47, 51, 58, 69, 73, 79, 80, 85, 92, 106,
+    122, 135, 140, 141, 142, 143, 144, 156, 176, 177, 199, 200, 202, 223, 229, 237, 245, 257, 263, 264, 303, 322, 329, 346 }
+-- As teclas 1–9 e a roda das armas do GTA (TAB): quem escolhe a arma são os atalhos 1–7 da Ruína.
+local WEAPON_CONTROLS = { 37, 157, 158, 159, 160, 161, 162, 163, 164, 165 }
+local SCROLL_CONTROLS = { 14, 15, 16, 17 }
 
-local KEYS = { tab = 37, e = 38, k = 311, f1 = 288, f2 = 289, slots = { 157, 158, 160, 164, 165 } }
-
-local function notify(kind, text) PVP.SendUI('notify', { type = kind, text = PVP.T(text) }) end
-
-local function helpText(text)
-    BeginTextCommandDisplayHelp('STRING')
-    AddTextComponentSubstringPlayerName(text)
-    EndTextCommandDisplayHelp(0, false, false, -1)
+local WEAPON_LABEL = {}
+for _, it in ipairs(Ruin.ItemList) do
+    if it.type == 'weapon' then WEAPON_LABEL[GetHashKey(it.name) & 0xFFFFFFFF] = it.label end
 end
 
-local function drawText3D(x, y, z, text, scale)
-    SetDrawOrigin(x, y, z, 0)
-    SetTextScale(0.0, scale or 0.32)
+-- ------------------------------------------------------------------ avisos nativos do GTA
+
+local KIND_COLOUR = { success = '~g~', error = '~r~' }
+
+--- Aviso no feed do GTA (por cima do minimapa). kind: 'success' (verde), 'error' (vermelho) ou outro (branco).
+function Ruin.Feed(text, kind)
+    if type(text) ~= 'string' or text == '' then return end
+    BeginTextCommandThefeedPost('STRING')
+    AddTextComponentSubstringPlayerName((KIND_COLOUR[kind] or '') .. PVP.T(text))
+    EndTextCommandThefeedPostTicker(false, true)
+end
+local feed = Ruin.Feed
+
+--- Convite para a squad (client/party.lua): na Ruína é um aviso do GTA e aceita-se no menu da squad (J) ou na Crew.
+function Ruin.Invited(invite)
+    local from = type(invite) == 'table' and type(invite.from) == 'table' and invite.from.name
+    if type(from) ~= 'string' then return feed('Recebeste um convite para uma squad.') end
+    feed(PVP.T('%s convidou-te para a squad. Aceita no menu da squad (J).'):format(from))
+end
+
+-- Traduções guardadas (a ajuda e os textos 3D desenham-se em todos os frames).
+local tcache, tlang = {}, nil
+local function tr(text)
+    local lang = PVP.settings and PVP.settings.language
+    if lang ~= tlang then tcache, tlang = {}, lang end
+    local v = tcache[text]
+    if not v then v = PVP.T(text); tcache[text] = v end
+    return v
+end
+
+--- Ajuda no canto (como o ESX.ShowHelpNotification da LATINOS): mostra ~INPUT_PICKUP~ com a tecla do jogador.
+local function help(text)
+    AddTextEntry('ruinHelp', tr(text))
+    DisplayHelpTextThisFrame('ruinHelp', false)
+end
+
+--- Texto 3D com o tamanho a acompanhar a distância (NPCs e stashes).
+local function text3d(x, y, z, text, size)
+    local dist = #(vector3(x, y, z) - GetFinalRenderedCamCoord())
+    local scale = (size / math.max(dist, 0.1)) * 2 * (1 / GetGameplayCamFov()) * 100
+    SetTextScale(0.0, 0.55 * scale)
     SetTextFont(4)
     SetTextProportional(true)
-    SetTextColour(255, 255, 255, 230)
+    SetTextColour(255, 255, 255, 215)
     SetTextOutline()
     SetTextCentre(true)
+    SetDrawOrigin(x, y, z, 0)
     BeginTextCommandDisplayText('STRING')
     AddTextComponentSubstringPlayerName(text)
     EndTextCommandDisplayText(0.0, 0.0)
     ClearDrawOrigin()
 end
 
-local function zoneAt(x, y) return Ruin.ZoneAt(x, y, hotZone and hotZone.id) end
-
---- Quantos há de um item na mochila e no contentor protegido.
-local function owned(id)
-    local bag, pocket = 0, 0
-    for _, it in ipairs(state and state.bag or {}) do if it.id == id then bag = it.count end end
-    for _, it in ipairs(state and state.pocket or {}) do if it.id == id then pocket = it.count end end
-    return bag, pocket
+--- Texto pequeno por cima de um zombie morto (vai desaparecendo com a distância).
+local function lootText(x, y, z, alpha, text)
+    local onScreen, sx, sy = World3dToScreen2d(x, y, z)
+    if not onScreen then return end
+    SetTextScale(0.25, 0.25)
+    SetTextFont(0)
+    SetTextProportional(true)
+    SetTextColour(255, 255, 255, math.max(0, math.min(255, alpha)))
+    SetTextCentre(true)
+    BeginTextCommandDisplayText('STRING')
+    AddTextComponentSubstringPlayerName(text)
+    EndTextCommandDisplayText(sx, sy)
 end
 
--- ------------------------------------------------------------------ mapa
+-- ------------------------------------------------------------------ utilitários
 
-local function radiusBlip(list, x, y, r, color, sprite, label, alpha)
-    local area = AddBlipForRadius(x, y, 0.0, r)
-    SetBlipColour(area, color)
-    SetBlipAlpha(area, alpha or 90)
-    local icon = AddBlipForCoord(x, y, 0.0)
-    SetBlipSprite(icon, sprite)
-    SetBlipColour(icon, color)
-    SetBlipScale(icon, 0.85)
-    SetBlipAsShortRange(icon, false)
-    BeginTextCommandSetBlipName('STRING')
-    AddTextComponentSubstringPlayerName(label)
-    EndTextCommandSetBlipName(icon)
-    list[#list + 1], list[#list + 2] = area, icon
-end
-
-local function createBlips()
-    for _, b in ipairs(R.Bases) do radiusBlip(blips, b.x, b.y, b.r, 2, 40, PVP.T(b.label)) end
-end
-
-local function drawHot()
-    for _, b in ipairs(hotBlips) do if DoesBlipExist(b) then RemoveBlip(b) end end
-    hotBlips = {}
-    if hotZone then radiusBlip(hotBlips, hotZone.x, hotZone.y, hotZone.r, 1, 310, PVP.T('Zona quente') .. ': ' .. PVP.T(hotZone.label), 110) end
-end
-
-local function clearBlips()
-    for _, b in ipairs(blips) do if DoesBlipExist(b) then RemoveBlip(b) end end
-    blips = {}
-    for _, b in ipairs(hotBlips) do if DoesBlipExist(b) then RemoveBlip(b) end end
-    hotBlips = {}
-    for _, b in pairs(dropBlips) do if DoesBlipExist(b) then RemoveBlip(b) end end
-    dropBlips = {}
-end
-
--- ------------------------------------------------------------------ jogador
-
-local function placePlayer(pos)
-    DoScreenFadeOut(250)
-    while not IsScreenFadedOut() do Wait(0) end
-    local ped = PlayerPedId()
-    if IsEntityDead(ped) or IsPedFatallyInjured(ped) then
-        NetworkResurrectLocalPlayer(pos.x, pos.y, pos.z, pos.h or 0.0, 0, false)
-        TriggerEvent('esx:onPlayerSpawn')
-        ped = PlayerPedId()
+local function loadModel(model)
+    local hash = type(model) == 'number' and model or GetHashKey(model)
+    if not IsModelInCdimage(hash) then return nil end
+    RequestModel(hash)
+    local timeout = GetGameTimer() + 5000
+    while not HasModelLoaded(hash) do
+        if GetGameTimer() > timeout then return nil end
+        Wait(0)
     end
+    return hash
+end
+
+local function loadDict(dict)
+    RequestAnimDict(dict)
+    local timeout = GetGameTimer() + 3000
+    while not HasAnimDictLoaded(dict) and GetGameTimer() < timeout do Wait(0) end
+    return HasAnimDictLoaded(dict)
+end
+
+local function loadClipset(set)
+    RequestAnimSet(set)
+    local timeout = GetGameTimer() + 3000
+    while not HasAnimSetLoaded(set) and GetGameTimer() < timeout do Wait(0) end
+    return HasAnimSetLoaded(set)
+end
+
+--- Pede ao servidor; o erro ou a mensagem da resposta aparecem no feed do GTA. Devolve a resposta só se correu bem.
+local function call(name, data)
+    local res = lib.callback.await(name, false, data)
+    if type(res) ~= 'table' then
+        feed(Config.Text.ServerError, 'error')
+        return nil
+    end
+    if not res.ok then
+        if res.error then feed(res.error, 'error') end
+        return nil
+    end
+    if res.message then feed(res.message, res.kind or 'success') end
+    return res
+end
+
+local function isDead(ped) return IsEntityDead(ped) or IsPedFatallyInjured(ped) end
+local function inCombat() return GetGameTimer() - lastShot < R.CombatSeconds * 1000 end
+
+local function resurrect(pos)
+    NetworkResurrectLocalPlayer(pos.x, pos.y, pos.z, (pos.h or 0.0) + 0.0, 0, false)
+    TriggerEvent('esx:onPlayerSpawn') -- o ESX volta a marcar o jogador como vivo
+    return PlayerPedId()
+end
+
+--- Leva o jogador a pos (com ecrã preto enquanto o mapa carrega). revive: renasce lá.
+local function moveTo(pos, revive)
+    DoScreenFadeOut(250)
+    local t = GetGameTimer() + 1500
+    while not IsScreenFadedOut() and GetGameTimer() < t do Wait(0) end
+    local ped = PlayerPedId()
+    if revive or isDead(ped) then ped = resurrect(pos) end
     if IsPedInAnyVehicle(ped, true) then ClearPedTasksImmediately(ped) end
     FreezeEntityPosition(ped, true)
-    SetEntityCoordsNoOffset(ped, pos.x, pos.y, pos.z + 1.0, false, false, false)
+    SetEntityCoordsNoOffset(ped, pos.x, pos.y, pos.z, false, false, false)
     RequestCollisionAtCoord(pos.x, pos.y, pos.z)
     local timeout = GetGameTimer() + 4000
     while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < timeout do Wait(0) end
-    local found, gz = GetGroundZFor_3dCoord(pos.x, pos.y, pos.z + 2.0, false)
-    SetEntityCoordsNoOffset(ped, pos.x, pos.y, (found and gz or pos.z) + 1.0, false, false, false)
     SetEntityHeading(ped, (pos.h or 0.0) + 0.0)
     FreezeEntityPosition(ped, false)
-    SetEntityVisible(ped, true, false)
-    SetEntityHealth(ped, GetEntityMaxHealth(ped))
-    ClearPedBloodDamage(ped)
-    SetPedDropsWeaponsWhenDead(ped, false)
-    SetPedRelationshipGroupHash(ped, PLAYER_GROUP)
-    dead = false
     DoScreenFadeIn(400)
+    return ped
 end
 
-local function setZone(z, protect)
-    zone = z
-    protectUntil = protect and protect > 0 and GetGameTimer() + protect * 1000 or 0
-    SetEntityInvincible(PlayerPedId(), zone == 'safe' or protectUntil > 0)
+--- Como a LATINOS ao entrar e ao renascer: vida e colete cheios, sem ragdoll e sem dano de colisões.
+local function setupPed(ped)
+    SetEntityVisible(ped, true, false)
+    SetEntityHealth(ped, 200)
+    SetPedArmour(ped, 100)
+    SetPedRagdollOnCollision(ped, true)
+    SetPedCanRagdoll(ped, false)
+    SetEntityProofs(ped, false, false, false, true, false, false, false, false)
+    SetPedDropsWeaponsWhenDead(ped, false)
+    SetPedSuffersCriticalHits(ped, true)
+    SetPedRelationshipGroupHash(ped, PLAYER_GROUP)
+    ClearPedBloodDamage(ped)
 end
 
--- ------------------------------------------------------------------ zombies
+-- ------------------------------------------------------------------ ecrãs da NUI
 
-local function zombieType(ped)
-    local t = Entity(ped).state.ruinZ
-    return t and (Ruin.ZombieTypes[t] or Ruin.ZombieTypes.normal) or nil
+local function setInv(payload)
+    if type(payload) ~= 'table' then return end
+    inv = payload
+    PVP.SendUI('ruin:inv', payload)
 end
 
-local function isZombie(ped) return DoesEntityExist(ped) and Entity(ped).state.ruinZ ~= nil end
-
-local function nearbyZombies(pos, radius)
-    local n = 0
-    for _, ped in ipairs(GetGamePool('CPed')) do
-        if not IsPedAPlayer(ped) and isZombie(ped) and not IsPedDeadOrDying(ped, true) and #(GetEntityCoords(ped) - pos) < radius then n = n + 1 end
-    end
-    return n
-end
-
-local function pickType()
-    local total = 0
-    for _, t in ipairs(R.Zombies.Types) do total = total + t.weight end
-    local r = math.random() * total
-    for _, t in ipairs(R.Zombies.Types) do
-        r = r - t.weight
-        if r <= 0 then return t end
-    end
-    return R.Zombies.Types[1]
-end
-
-local function spawnZombie(origin)
-    local Z = R.Zombies
-    local a = math.random() * math.pi * 2
-    local d = Z.SpawnMin + math.random() * (Z.SpawnMax - Z.SpawnMin)
-    local x, y = origin.x + math.cos(a) * d, origin.y + math.sin(a) * d
-    if zoneAt(x, y) == 'safe' then return end
-    local found, gz = GetGroundZFor_3dCoord(x, y, origin.z + 60.0, false)
-    if not found or math.abs(gz - origin.z) > 40.0 then return end
-    local ok, safe = GetSafeCoordForPed(x, y, gz + 1.0, false, 16)
-    if ok and type(safe) == 'vector3' then x, y, gz = safe.x, safe.y, safe.z end
-    local kind = pickType()
-    local models = kind.models or Z.Models
-    local hash = GetHashKey(models[math.random(#models)])
-    if not pcall(lib.requestModel, hash, 3000) then return end
-    local ped = CreatePed(4, hash, x, y, gz, math.random() * 360.0, true, true)
-    SetModelAsNoLongerNeeded(hash)
-    if not ped or ped == 0 then return end
-
-    SetEntityAsMissionEntity(ped, true, true)
-    local timeout = GetGameTimer() + 1500
-    while not NetworkGetEntityIsNetworked(ped) and GetGameTimer() < timeout do Wait(0) end
-    if not NetworkGetEntityIsNetworked(ped) then DeletePed(ped) return end
-    Entity(ped).state:set('ruinZ', kind.id, true)
-    SetEntityMaxHealth(ped, kind.health)
-    SetEntityHealth(ped, kind.health)
-    SetPedArmour(ped, 0)
-    SetPedRelationshipGroupHash(ped, ZGROUP)
-    SetPedCombatAttributes(ped, 46, true) -- luta sempre
-    SetPedCombatAttributes(ped, 5, true)
-    SetPedFleeAttributes(ped, 0, false)
-    SetPedCombatAbility(ped, 0)
-    SetPedCombatRange(ped, 0)
-    SetPedSeeingRange(ped, Z.Aggro)
-    SetPedHearingRange(ped, Z.Aggro)
-    SetPedAlertness(ped, 3)
-    SetPedKeepTask(ped, true)
-    DisablePedPainAudio(ped, true)
-    StopPedSpeaking(ped, true)
-    SetPedConfigFlag(ped, 281, true) -- não fica a rastejar ferido
-    if kind.id == 'brute' then SetPedSuffersCriticalHits(ped, false) end
-    RemoveAllPedWeapons(ped, true)
-    if kind.slow and HasAnimSetLoaded(ZOMBIE_WALK) then SetPedMovementClipset(ped, ZOMBIE_WALK, 1.0) end
-    ApplyPedDamagePack(ped, 'BigHitByVehicle', 0.0, 9.0)
-    TaskWanderStandard(ped, 10.0, 10)
-    zombies[ped] = {}
-end
-
-local function deletePed(ped)
-    if not DoesEntityExist(ped) then return end
-    SetEntityAsMissionEntity(ped, true, true)
-    DeletePed(ped)
-end
-
-local function playerTargets()
-    local list = {}
-    for _, pl in ipairs(GetActivePlayers()) do
-        local ped = GetPlayerPed(pl)
-        if ped ~= 0 and not IsEntityDead(ped) then
-            local p = GetEntityCoords(ped)
-            if zoneAt(p.x, p.y) ~= 'safe' then list[#list + 1] = { ped = ped, pos = p } end
-        end
-    end
-    return list
-end
-
--- Gera zombies à volta (só fora das bases) e controla os que são deste client.
-local function zombieLoop()
-    RequestAnimSet(ZOMBIE_WALK)
-    local nextSpawn = 0
-    while Ruin.active do
-        Wait(500)
-        local me = PlayerPedId()
-        local pos = GetEntityCoords(me)
-        local now = GetGameTimer()
-
-        if not dead and zone ~= 'safe' and now >= nextSpawn then
-            nextSpawn = now + 1000
-            local want = zone == 'hot' and R.Zombies.NearHot or R.Zombies.Near
-            local have = nearbyZombies(pos, R.Zombies.SpawnMax + 15.0)
-            for _ = 1, math.min(2, want - have) do spawnZombie(pos) end
-        end
-
-        local targets = playerTargets()
-        for _, ped in ipairs(GetGamePool('CPed')) do
-            if not IsPedAPlayer(ped) and isZombie(ped) and NetworkGetEntityOwner(ped) == PlayerId() then
-                local z = zombies[ped] or {}
-                zombies[ped] = z
-                local zp = GetEntityCoords(ped)
-                if IsPedDeadOrDying(ped, true) then
-                    z.deadAt = z.deadAt or now
-                    -- O corpo fica para ser vasculhado; depois de vasculhado sai mais cedo.
-                    local keep = Entity(ped).state.ruinSearched and 6000 or R.Zombies.CorpseSeconds * 1000
-                    if now - z.deadAt > keep or #(zp - pos) > R.Zombies.Despawn then deletePed(ped); zombies[ped] = nil end
-                elseif zoneAt(zp.x, zp.y) == 'safe' or #(zp - pos) > R.Zombies.Despawn then
-                    deletePed(ped); zombies[ped] = nil
-                else
-                    local kind = zombieType(ped)
-                    if kind and kind.slow and HasAnimSetLoaded(ZOMBIE_WALK) and not z.walk then SetPedMovementClipset(ped, ZOMBIE_WALK, 1.0); z.walk = true end
-                    local best, bestD
-                    for _, t in ipairs(targets) do
-                        local d = #(t.pos - zp)
-                        if d < R.Zombies.Aggro and (not bestD or d < bestD) then best, bestD = t.ped, d end
-                    end
-                    if best ~= z.target then
-                        z.target = best
-                        ClearPedTasks(ped)
-                        if best then TaskCombatPed(ped, best, 0, 16) else TaskWanderStandard(ped, 10.0, 10) end
-                    end
-                end
-            end
-        end
-        for ped in pairs(zombies) do if not DoesEntityExist(ped) then zombies[ped] = nil end end
-    end
-    -- Ao sair: apaga os zombies que são meus.
-    for _, ped in ipairs(GetGamePool('CPed')) do
-        if not IsPedAPlayer(ped) and isZombie(ped) and NetworkGetEntityOwner(ped) == PlayerId() then deletePed(ped) end
-    end
-    zombies = {}
-end
-
--- Morte de um zombie às minhas mãos: o servidor confirma (dono, vida, distância) e paga.
-AddEventHandler('gameEventTriggered', function(name, args)
-    if not Ruin.active or name ~= 'CEventNetworkEntityDamage' then return end
-    local victim, attacker = args[1], args[2]
-    if attacker ~= PlayerPedId() or reported[victim] or not isZombie(victim) then return end
-    CreateThread(function()
-        Wait(400) -- a vida chega primeiro ao servidor
-        if reported[victim] or not DoesEntityExist(victim) or not IsPedDeadOrDying(victim, true) then return end
-        reported[victim] = true
-        TriggerServerEvent('pvp:ruin:zkill', NetworkGetNetworkIdFromEntity(victim))
-    end)
-end)
-
---- Corpo de zombie por vasculhar mais perto (até 2 m).
-local function findCorpse(pos)
-    local best, bestD
-    for _, ped in ipairs(GetGamePool('CPed')) do
-        if not IsPedAPlayer(ped) and IsPedDeadOrDying(ped, true) then
-            local bag = Entity(ped).state
-            if bag.ruinLoot and not bag.ruinSearched then
-                local d = #(GetEntityCoords(ped) - pos)
-                if d < 2.0 and (not bestD or d < bestD) then best, bestD = ped, d end
-            end
-        end
-    end
-    return best
-end
-
--- ------------------------------------------------------------------ NPCs das bases
-
-local function despawnNpcs(baseId)
-    for key, n in pairs(npcs) do
-        if not baseId or n.base == baseId then
-            if n.ped and DoesEntityExist(n.ped) then DeletePed(n.ped) end
-            if n.blip and DoesBlipExist(n.blip) then RemoveBlip(n.blip) end
-            npcs[key] = nil
-        end
-    end
-end
-
-local function npcSpot(base, def)
-    local o = npcOverrides[base.id] and npcOverrides[base.id][def.role]
-    if type(o) == 'table' and tonumber(o.x) then return o.x + 0.0, o.y + 0.0, o.z + 0.0, (tonumber(o.h) or 0.0) + 0.0 end
-    local a = math.rad(def.angle)
-    local x, y = base.x + math.cos(a) * def.dist, base.y + math.sin(a) * def.dist
-    -- Chão livre ali perto (fora de interiores e de água); sem isso, o chão por baixo do ponto.
-    local ok, safe = GetSafeCoordForPed(x, y, base.z + 1.0, true, 12)
-    if ok and type(safe) == 'vector3' and #(vector2(safe.x, safe.y) - vector2(x, y)) < 12.0 then x, y = safe.x, safe.y end
-    local found, gz = GetGroundZFor_3dCoord(x, y, base.z + 15.0, false)
-    if not found then return nil end
-    return x, y, gz, GetHeadingFromVector_2d(base.x - x, base.y - y)
-end
-
-local function spawnNpc(base, def)
-    local key = base.id .. ':' .. def.role
-    if npcs[key] then return end
-    local x, y, z, h = npcSpot(base, def)
-    if not x then return end
-    local entry = { base = base.id, role = def.role, label = def.label, x = x, y = y, z = z, h = h }
-    local hash = GetHashKey(def.model)
-    if pcall(lib.requestModel, hash, 4000) then
-        local ped = CreatePed(4, hash, x, y, z, h, false, false)
-        SetModelAsNoLongerNeeded(hash)
-        if ped and ped ~= 0 then
-            SetEntityHeading(ped, h)
-            FreezeEntityPosition(ped, true)
-            SetEntityInvincible(ped, true)
-            SetBlockingOfNonTemporaryEvents(ped, true)
-            SetPedCanRagdoll(ped, false)
-            SetPedDiesWhenInjured(ped, false)
-            SetPedFleeAttributes(ped, 0, false)
-            SetPedCanBeTargetted(ped, false)
-            TaskStartScenarioInPlace(ped, def.role == 'medic' and 'CODE_HUMAN_MEDIC_TIME_OF_DEATH' or 'WORLD_HUMAN_STAND_IMPATIENT', 0, true)
-            entry.ped = ped
-        end
-    end
-    local blip = AddBlipForCoord(x, y, z)
-    SetBlipSprite(blip, def.blip)
-    SetBlipColour(blip, def.color)
-    SetBlipScale(blip, 0.7)
-    SetBlipAsShortRange(blip, true)
-    BeginTextCommandSetBlipName('STRING')
-    AddTextComponentSubstringPlayerName(PVP.T(def.label))
-    EndTextCommandSetBlipName(blip)
-    entry.blip = blip
-    npcs[key] = entry
-end
-
-local function npcLoop()
-    while Ruin.active do
-        local pos = GetEntityCoords(PlayerPedId())
-        for _, b in ipairs(R.Bases) do
-            local d = #(vector2(pos.x, pos.y) - vector2(b.x, b.y))
-            if d < 160.0 then
-                for _, def in ipairs(R.Npcs) do spawnNpc(b, def) end
-            elseif d > 220.0 then
-                despawnNpcs(b.id)
-            end
-        end
-        Wait(1000)
-    end
-end
-
--- ------------------------------------------------------------------ grupo
-
-local function clearCrew()
-    for _, c in pairs(crew) do if c.blip and DoesBlipExist(c.blip) then RemoveBlip(c.blip) end end
-    crew = {}
-end
-
-RegisterNetEvent('pvp:ruin:crew', function(list)
-    if not Ruin.active or type(list) ~= 'table' then return end
-    clearCrew()
-    for _, m in ipairs(list) do
-        local id = math.tointeger(tonumber(m.id))
-        if id then crew[id] = { name = tostring(m.name or '') } end
-    end
-end)
-
-local function updateCrewBlips()
-    for id, c in pairs(crew) do
-        local pl = GetPlayerFromServerId(id)
-        local ped = pl ~= -1 and GetPlayerPed(pl) or 0
-        if ped ~= 0 and DoesEntityExist(ped) then
-            if not c.blip or not DoesBlipExist(c.blip) or c.ped ~= ped then
-                if c.blip and DoesBlipExist(c.blip) then RemoveBlip(c.blip) end
-                local b = AddBlipForEntity(ped)
-                SetBlipSprite(b, 1)
-                SetBlipColour(b, 3)
-                SetBlipScale(b, 0.85)
-                ShowFriendIndicatorOnBlip(b, true)
-                BeginTextCommandSetBlipName('STRING')
-                AddTextComponentSubstringPlayerName(c.name)
-                EndTextCommandSetBlipName(b)
-                c.blip, c.ped = b, ped
-            end
-        else
-            if c.blip and DoesBlipExist(c.blip) then RemoveBlip(c.blip) end
-            c.blip, c.ped = nil, nil
-        end
-    end
-end
-
--- ------------------------------------------------------------------ saque no chão
-
-local MODELS = { airdrop = 'prop_box_ammo03a', bag = 'prop_cs_heist_bag_02' }
-
-local function removeProp(id)
-    if props[id] and DoesEntityExist(props[id]) then DeleteObject(props[id]) end
-    props[id] = nil
-    if dropBlips[id] and DoesBlipExist(dropBlips[id]) then RemoveBlip(dropBlips[id]) end
-    dropBlips[id] = nil
-end
-
-RegisterNetEvent('pvp:ruin:containers', function(list)
-    if not Ruin.active or type(list) ~= 'table' then return end
-    local keep = {}
-    for _, c in ipairs(list) do
-        keep[c.id] = true
-        local old = containers[c.id]
-        c.z = c.z or (old and old.z)
-        containers[c.id] = c
-        if c.kind == 'airdrop' and not dropBlips[c.id] then
-            local b = AddBlipForCoord(c.x, c.y, 0.0)
-            SetBlipSprite(b, 478)
-            SetBlipColour(b, 46)
-            SetBlipScale(b, 1.0)
-            BeginTextCommandSetBlipName('STRING')
-            AddTextComponentSubstringPlayerName(PVP.T('Caixa do céu'))
-            EndTextCommandSetBlipName(b)
-            dropBlips[c.id] = b
-        end
-    end
-    for id in pairs(containers) do
-        if not keep[id] then containers[id] = nil; removeProp(id) end
-    end
-end)
-
-local function nearestContainer(pos, maxDist)
-    local best, bestD
-    for id, c in pairs(containers) do
-        local dx, dy = pos.x - c.x, pos.y - c.y
-        local d = math.sqrt(dx * dx + dy * dy)
-        if d <= maxDist and (not bestD or d < bestD) then best, bestD = id, d end
-    end
-    return best, bestD
-end
-
-local function containerLoop()
-    while Ruin.active do
-        Wait(1000)
-        local pos = GetEntityCoords(PlayerPedId())
-        for id, c in pairs(containers) do
-            local dx, dy = pos.x - c.x, pos.y - c.y
-            local d = math.sqrt(dx * dx + dy * dy)
-            if d < 150.0 and not c.z then
-                local found, gz = GetGroundZFor_3dCoord(c.x, c.y, pos.z + 150.0, false)
-                if found then c.z = gz end
-            end
-            if d < 120.0 and c.z and not props[id] then
-                local hash = GetHashKey(MODELS[c.kind] or MODELS.airdrop)
-                if pcall(lib.requestModel, hash, 3000) then
-                    local obj = CreateObjectNoOffset(hash, c.x, c.y, c.z, false, false, false)
-                    PlaceObjectOnGroundProperly(obj)
-                    FreezeEntityPosition(obj, true)
-                    SetEntityCollision(obj, false, false)
-                    props[id] = obj
-                    SetModelAsNoLongerNeeded(hash)
-                end
-            elseif d > 160.0 and props[id] then
-                DeleteObject(props[id]); props[id] = nil
-            end
-        end
-    end
-end
-
--- ------------------------------------------------------------------ inventário e painéis (NUI)
-
-local function showPanel(data)
-    panelOpen = true
-    PVP.SendUI('ruin:panel', data)
+local function openScreen(name, keep)
+    screen, keepInput = name, keep
     SetNuiFocus(true, true)
-    SetNuiFocusKeepInput(false)
+    SetNuiFocusKeepInput(keep)
 end
 
---- opts: { container = id } (saque no chão) | { npc = papel } | { tab = 'market'|'top'|... }
-local function openPanel(opts)
-    opts = opts or {}
-    local res = lib.callback.await('pvp:ruin:get', false, { container = opts.container })
-    if not res or not res.ok or not Ruin.active or dead then return end
-    state = res.state
-    showPanel({ container = res.container, state = res.state, shop = res.shop, npc = opts.npc, tab = res.container and 'loot' or opts.tab })
-end
-
-local function closePanel()
-    panelOpen = false
+local function closeScreen()
+    if not screen then return end
+    local wasStash = screen == 'stash'
+    screen, stashAt, bagOpen, keepInput = nil, nil, nil, false
     SetNuiFocus(false, false)
-    PVP.SendUI('ruin:panel', false)
+    SetNuiFocusKeepInput(false)
+    PVP.SendUI('ruin:close')
+    if wasStash then lib.callback('pvp:ruin:closed', false, function() end) end
 end
 
 local function toggleInventory()
-    if not Ruin.active or dead or IsPauseMenuActive() then return end
-    if panelOpen then closePanel() return end
-    CreateThread(function() openPanel({ container = (nearestContainer(GetEntityCoords(PlayerPedId()), 3.0)) }) end)
+    if not Ruin.active then return end
+    if screen == 'main' or screen == 'stash' then return closeScreen() end
+    if screen or dead or isDead(PlayerPedId()) or IsPauseMenuActive() then return end
+    page = 'inventory'
+    if inv then PVP.SendUI('ruin:inv', inv) end
+    PVP.SendUI('ruin:open', { page = page })
+    openScreen('main', true)
+    CreateThread(function()
+        local res = lib.callback.await('pvp:ruin:inv', false)
+        if Ruin.active and type(res) == 'table' and res.ok then setInv(res.inv) end
+    end)
 end
+RegisterCommand('ruina_inventario', toggleInventory, false)
+RegisterKeyMapping('ruina_inventario', 'Ruína: abrir/fechar o inventário', 'keyboard', 'TAB')
 
-RegisterCommand('ruinamochila', toggleInventory, false)
-RegisterKeyMapping('ruinamochila', 'Ruína: inventário', 'keyboard', 'I')
-
-RegisterNUICallback('ruin:close', function(_, cb) cb({}); closePanel() end)
-
-for _, name in ipairs({ 'get', 'move', 'buy', 'sell', 'loot', 'storeVehicle', 'drop', 'shortcut', 'market', 'market:sell', 'market:buy', 'market:cancel', 'top' }) do
-    PVP.Forward('ruin:' .. name, 'pvp:ruin:' .. name)
-end
-
-local function enterVehicle(netId)
-    local timeout = GetGameTimer() + 3000
-    local veh = 0
-    while GetGameTimer() < timeout do
-        veh = NetworkGetEntityFromNetworkId(netId)
-        if veh ~= 0 and DoesEntityExist(veh) then break end
-        Wait(50)
+--- Dados de uma aba do inventário (o mercado, a crew e o perfil vêm do servidor sempre que se abre a aba).
+local function loadPage(p)
+    if p == 'mercado' then
+        local res = lib.callback.await('pvp:ruin:market', false)
+        if screen == 'main' and type(res) == 'table' and res.ok then
+            PVP.SendUI('ruin:market', { items = res.items })
+            PVP.SendUI('ruin:myOffers', { items = res.mine })
+        end
+    elseif p == 'crew' then
+        local res = lib.callback.await('pvp:ruin:crew', false)
+        if screen == 'main' and type(res) == 'table' and res.ok then PVP.SendUI('ruin:crew', res.crew) end
+    elseif p == 'perfil' then
+        PVP.SendUI('ruin:loading', true)
+        local res = lib.callback.await('pvp:ruin:profile', false)
+        PVP.SendUI('ruin:loading', false)
+        if screen == 'main' and type(res) == 'table' and res.ok then PVP.SendUI('ruin:profile', res.profile) end
     end
-    if veh ~= 0 and DoesEntityExist(veh) then
-        SetVehicleOnGroundProperly(veh)
-        TaskWarpPedIntoVehicle(PlayerPedId(), veh, -1)
-    end
 end
 
-local function heal(amount)
-    local ped = PlayerPedId()
-    if amount == 'full' then SetEntityHealth(ped, GetEntityMaxHealth(ped)) return end
-    SetEntityHealth(ped, math.min(GetEntityMaxHealth(ped), GetEntityHealth(ped) + amount))
+local function openStash(coords)
+    if screen or dead then return end
+    local res = call('pvp:ruin:stash:open')
+    if not res or not Ruin.active or dead or screen then return end
+    setInv(res.inv)
+    stashAt = coords
+    PVP.SendUI('ruin:stash', res.other)
+    openScreen('stash', true)
 end
 
---- Usa um consumível (barra de progresso) ou tira um veículo. Corre numa thread própria.
-local function useItem(it)
-    if busy or dead or not it then return end
-    if it.kind == 'vehicle' then
-        busy = true
-        local res = PVP.Localize(lib.callback.await('pvp:ruin:use', false, { item = it.id }))
-        busy = false
-        if not res.ok then return notify('error', res.error) end
-        if panelOpen then closePanel() end
-        if res.vehicle then enterVehicle(res.vehicle) end
-        return
-    end
-    if it.kind ~= 'heal' and it.kind ~= 'armour' then return end
-    if panelOpen then closePanel() end
-    busy = true
-    local inVehicle = IsPedInAnyVehicle(PlayerPedId(), false)
-    local done = lib.progressBar({
-        duration = it.duration or 2500,
-        label = PVP.T(it.label),
-        canCancel = true,
-        useWhileDead = false,
-        disable = { combat = true },
-        anim = not inVehicle and (it.kind == 'armour' and { dict = 'clothingtie', clip = 'try_tie_negative_a' } or { dict = 'missheistdockssetup1clipboard@idle_a', clip = 'idle_a' }) or nil,
-    })
-    if done and not dead then
-        local res = PVP.Localize(lib.callback.await('pvp:ruin:use', false, { item = it.id }))
-        if res.ok and res.heal then heal(res.heal)
-        elseif not res.ok then notify('error', res.error or 'Erro') end
-    end
-    busy = false
+local function openBag(bag)
+    if screen or dead then return end
+    local res = call('pvp:ruin:bag:open', { id = bag.id })
+    if not res or not Ruin.active or dead or screen then return end
+    setInv(res.inv)
+    bagOpen = bag.id
+    PVP.SendUI('ruin:stash', res.other)
+    openScreen('stash', true)
 end
 
-RegisterNUICallback('ruin:use', function(data, cb)
-    local it = Ruin.Items[type(data) == 'table' and data.item]
-    if not it or busy or dead then return cb({ ok = false }) end
-    cb({ ok = true })
-    CreateThread(function() useItem(it) end)
+local function openShop(shopType)
+    if screen then return end
+    local res = call('pvp:ruin:shop', { type = shopType })
+    if not res or not Ruin.active or screen then return end
+    PVP.SendUI('ruin:shop', { type = res.type, items = res.items })
+    openScreen('shop', false)
+end
+
+local function openTeleport()
+    if screen then return end
+    local list = {}
+    for _, z in ipairs(R.SafeZones) do list[#list + 1] = { id = z.id, label = z.label, x = z.x, y = z.y } end
+    PVP.SendUI('ruin:teleport', { locations = list })
+    openScreen('teleport', false)
+end
+
+RegisterNUICallback('ruin:close', function(_, cb)
+    cb({})
+    closeScreen()
 end)
 
-RegisterNUICallback('ruin:heal', function(_, cb)
-    local res = PVP.Localize(lib.callback.await('pvp:ruin:heal', false))
-    if res.ok and res.healFull then heal('full') end
-    cb(res)
+-- A escrever (pesquisa, preço) o jogo deixa de receber as teclas.
+RegisterNUICallback('ruin:typing', function(data, cb)
+    cb({})
+    if screen and keepInput then SetNuiFocusKeepInput(not (type(data) == 'table' and data.typing == true)) end
 end)
 
-RegisterNUICallback('ruin:travel', function(data, cb)
-    local res = PVP.Localize(lib.callback.await('pvp:ruin:travel', false, data))
-    cb(res)
-    if res.ok and res.spawn then
-        closePanel()
-        CreateThread(function() placePlayer(res.spawn) end)
+RegisterNUICallback('ruin:page', function(data, cb)
+    cb({})
+    page = type(data) == 'table' and data.page or 'inventory'
+    if screen == 'main' then loadPage(page) end
+end)
+
+-- Arrastar itens (inventário, contentor protegido, atalhos, stash e malas). O servidor manda o inventário novo.
+RegisterNUICallback('ruin:move', function(data, cb)
+    cb({})
+    if type(data) ~= 'table' or not Ruin.active then return end
+    if data.action == 'putProtected' and inCombat() then return feed('Estas em combat mode.', 'error') end
+    call('pvp:ruin:move', data)
+end)
+
+-- Lojas dos NPCs ARMAS e CARROS.
+RegisterNUICallback('ruin:shop:sellList', function(data, cb)
+    cb({})
+    local res = call('pvp:ruin:shop:sellList', data)
+    if res and screen == 'shop' then PVP.SendUI('ruin:shopSell', { items = res.items }) end
+end)
+RegisterNUICallback('ruin:shop:buy', function(data, cb)
+    cb({})
+    call('pvp:ruin:shop:buy', data)
+end)
+RegisterNUICallback('ruin:shop:sell', function(data, cb)
+    cb({})
+    local res = call('pvp:ruin:shop:sell', data)
+    if res and screen == 'shop' then PVP.SendUI('ruin:shopSell', { items = res.items }) end
+end)
+
+-- Teleporte (NPC TELEPORTAR): só entre safe zones.
+RegisterNUICallback('ruin:teleport:go', function(data, cb)
+    cb({})
+    local res = call('pvp:ruin:teleport', data)
+    if not res or not Ruin.active then return end
+    closeScreen()
+    moveTo(res.pos)
+end)
+
+-- Mercado (aba MERCADO): como na LATINOS, só se compra e anuncia dentro de uma safe zone.
+local function needSafe()
+    if inSafe and not inFarm then return true end
+    feed('Não estás em uma safe zone', 'error')
+    return false
+end
+RegisterNUICallback('ruin:market:select', function(data, cb)
+    cb({})
+    local res = call('pvp:ruin:market:offers', data)
+    if res and screen == 'main' then PVP.SendUI('ruin:offers', { item = res.item, items = res.items }) end
+end)
+for _, action in ipairs({ 'buy', 'publish', 'claim', 'delete' }) do
+    RegisterNUICallback('ruin:market:' .. action, function(data, cb)
+        cb({})
+        if needSafe() then call('pvp:ruin:market:' .. action, data) end
+    end)
+end
+RegisterNetEvent('pvp:ruin:market:changed', function()
+    if Ruin.active and screen == 'main' and page == 'mercado' then loadPage('mercado') end
+end)
+
+-- Crew (a squad): convidar, aceitar, sair, expulsar e passar a dono. Os grupos são os do lobby.
+local function refreshCrew()
+    if screen == 'main' and page == 'crew' then loadPage('crew') end
+end
+RegisterNUICallback('ruin:crew:invite', function(data, cb)
+    cb({})
+    call('pvp:ruin:crew:invite', data)
+    refreshCrew()
+end)
+for _, action in ipairs({ 'respond', 'leave', 'kick', 'owner' }) do
+    RegisterNUICallback('ruin:crew:' .. action, function(data, cb)
+        cb({})
+        call('pvp:ruin:crew:' .. action, data)
+        refreshCrew()
+    end)
+end
+RegisterNetEvent('pvp:party:update', function()
+    if Ruin.active then refreshCrew() end
+end)
+
+-- ------------------------------------------------------------------ mapa, NPCs, stashes e malas
+
+local function createZoneBlips()
+    for _, z in ipairs(R.SafeZones) do
+        local blip = AddBlipForRadius(z.x, z.y, 0.0, R.SafeRadius)
+        SetBlipSprite(blip, 9)
+        SetBlipAlpha(blip, 99)
+        SetBlipColour(blip, 2)
+        zoneBlips[#zoneBlips + 1] = blip
     end
-end)
+end
 
-RegisterNUICallback('ruin:leave', function(_, cb)
-    if panelOpen then closePanel() end
-    cb(Ruin.Leave())
-end)
+local function removeZoneBlips()
+    for _, b in ipairs(zoneBlips) do if DoesBlipExist(b) then RemoveBlip(b) end end
+    zoneBlips = {}
+end
 
---- Melhor consumível de um tipo na mochila ou no contentor protegido (F1 = vida, F2 = colete).
-local function bestOf(kind)
-    local best
-    for _, list in ipairs({ state and state.bag or {}, state and state.pocket or {} }) do
-        for _, e in ipairs(list) do
-            local it = Ruin.Items[e.id]
-            if it and it.kind == kind and (not best or (it.heal or it.armour or 0) > (best.heal or best.armour or 0)) then best = it end
+--- Onde fica um NPC: a posição escolhida pela staff ou, por defeito, um ângulo e uma distância a partir do centro.
+local function npcSpot(zoneId, center, def)
+    local o = npcOverrides[zoneId] and npcOverrides[zoneId][def.role]
+    if type(o) == 'table' and tonumber(o.x) and tonumber(o.y) and tonumber(o.z) then
+        return tonumber(o.x), tonumber(o.y), tonumber(o.z), tonumber(o.h) or 0.0
+    end
+    local a = math.rad(def.angle)
+    local x, y = center.x + math.cos(a) * def.dist, center.y + math.sin(a) * def.dist
+    local z = center.z - 1.0
+    local found, gz = GetGroundZFor_3dCoord(x, y, center.z + 3.0, false)
+    if found and math.abs(gz - z) < 5.0 then z = gz end
+    return x, y, z, GetHeadingFromVector_2d(center.x - x, center.y - y) -- virado para o centro
+end
+
+local function createNpc(zoneId, center, def)
+    local x, y, z, h = npcSpot(zoneId, center, def)
+    local hash = loadModel(def.model)
+    if not hash or not Ruin.active then return nil end
+    local ped = CreatePed(4, hash, x, y, z, h + 0.0, false, true)
+    SetModelAsNoLongerNeeded(hash)
+    if ped == 0 then return nil end
+    SetEntityHeading(ped, h + 0.0)
+    SetBlockingOfNonTemporaryEvents(ped, true)
+    SetPedDiesWhenInjured(ped, false)
+    SetPedCanPlayAmbientAnims(ped, true)
+    SetPedCanRagdollFromPlayerImpact(ped, false)
+    SetPedCanRagdoll(ped, false)
+    SetPedFleeAttributes(ped, 0, false)
+    SetEntityInvincible(ped, true)
+    FreezeEntityPosition(ped, true)
+    return { role = def.role, label = tr(def.label), ped = ped, x = x, y = y, z = z }
+end
+
+local function deleteNpc(n)
+    if n and n.ped and DoesEntityExist(n.ped) then DeleteEntity(n.ped) end
+end
+
+local function spawnZoneNpcs(zone)
+    local list = {}
+    zoneNpcs[zone.id] = list
+    for _, def in ipairs(R.Npcs) do
+        local n = createNpc(zone.id, zone, def)
+        if zoneNpcs[zone.id] ~= list then deleteNpc(n) return end -- apagados entretanto
+        list[#list + 1] = n
+    end
+end
+
+local function removeZoneNpcs(zoneId)
+    for id, list in pairs(zoneNpcs) do
+        if not zoneId or id == zoneId then
+            for _, n in ipairs(list) do deleteNpc(n) end
+            zoneNpcs[id] = nil
         end
     end
-    return best
 end
 
--- Atalhos 1–5: arma na mão (ou guardá-la), recarregar com a munição, curar, colete, veículo.
-local function useShortcut(i)
-    if not state or dead or busy then return end
-    local id = state.shortcuts and state.shortcuts[i]
-    local it = id and id ~= '' and Ruin.Items[id]
-    if not it then return end
-    local bag, pocket = owned(id)
-    local ped = PlayerPedId()
-    if it.kind == 'weapon' then
-        if bag <= 0 then return notify('error', 'Essa arma não está na mochila.') end
-        local hash = GetHashKey(it.weapon)
-        if not HasPedGotWeapon(ped, hash, false) then return end
-        local _, current = GetCurrentPedWeapon(ped, true)
-        SetCurrentPedWeapon(ped, current == hash and UNARMED or hash, true)
-    elseif it.kind == 'ammo' then
-        if bag <= 0 then return notify('error', 'Não tens essa munição na mochila.') end
-        local _, current = GetCurrentPedWeapon(ped, true)
-        local w = WEAPON_ITEM[current]
-        if not w or w.ammo ~= it.ammo then return notify('error', 'Essa munição não serve na arma que tens na mão.') end
-        MakePedReload(ped)
-    elseif bag + pocket > 0 then
-        useItem(it)
-    else
-        notify('error', 'Já não tens esse item.')
+--- NPCs só à volta das safe zones perto do jogador (ao longe o chão ainda não carregou).
+local function npcTick(pos)
+    if inFarm then return end
+    for _, zone in ipairs(R.SafeZones) do
+        local dx, dy = pos.x - zone.x, pos.y - zone.y
+        local d2 = dx * dx + dy * dy
+        if d2 < 150.0 * 150.0 then
+            if not zoneNpcs[zone.id] then spawnZoneNpcs(zone) end
+        elseif d2 > 250.0 * 250.0 and zoneNpcs[zone.id] then
+            removeZoneNpcs(zone.id)
+        end
     end
 end
 
--- ------------------------------------------------------------------ vasculhar e falar com NPCs
-
-local function searchCorpse(ped)
-    if busy or dead or not DoesEntityExist(ped) then return end
-    local me = PlayerPedId()
-    if IsPedInAnyVehicle(me, false) then return notify('error', 'Sai do veículo para vasculhar.') end
-    busy = true
-    local netId = NetworkGetNetworkIdFromEntity(ped)
-    TaskTurnPedToFaceEntity(me, ped, 600)
-    local done = lib.progressBar({
-        duration = R.Zombies.SearchMs,
-        label = PVP.T('A vasculhar…'),
-        canCancel = true,
-        useWhileDead = false,
-        disable = { move = true, car = true, combat = true },
-        anim = { dict = 'amb@medic@standing@kneel@base', clip = 'base' },
-    })
-    busy = false
-    if not done or dead then return end
-    local res = PVP.Localize(lib.callback.await('pvp:ruin:search', false, { netId = netId }))
-    if not res.ok then return notify('error', res.error) end
-    if res.empty then return notify('info', res.message or 'Não encontraste nada.') end
-    if res.container then
-        state = res.state or state
-        showPanel({ container = res.container, state = state, shop = shop, tab = 'loot' })
+local function createStashes()
+    local hash = loadModel('prop_box_ammo03a_set2')
+    if not hash then return end
+    for _, s in ipairs(R.Stashes) do
+        local obj = CreateObject(hash, s.x, s.y, s.z - 1.0, false, false, false)
+        if obj ~= 0 then
+            SetEntityAsMissionEntity(obj, true, true)
+            PlaceObjectOnGroundProperly(obj)
+            FreezeEntityPosition(obj, true)
+            SetEntityCollision(obj, true, true)
+            stashProps[#stashProps + 1] = obj
+        end
     end
+    SetModelAsNoLongerNeeded(hash)
 end
 
-local function talkTo(npc)
-    if npc.role == 'exit' then
-        CreateThread(Ruin.Leave)
+local function removeStashes()
+    for _, obj in ipairs(stashProps) do if DoesEntityExist(obj) then DeleteEntity(obj) end end
+    stashProps = {}
+end
+
+local function addBag(b)
+    if type(b) ~= 'table' or not tonumber(b.id) or bags[b.id] then return end
+    local entry = { id = b.id, x = b.x, y = b.y, z = b.z }
+    bags[b.id] = entry
+    CreateThread(function()
+        local hash = loadModel('prop_big_bag_01')
+        if not hash then return end
+        if bags[b.id] ~= entry or not Ruin.active then return SetModelAsNoLongerNeeded(hash) end
+        local obj = CreateObject(hash, b.x, b.y, b.z - 0.98, false, false, false)
+        SetModelAsNoLongerNeeded(hash)
+        if obj == 0 then return end
+        SetEntityAsMissionEntity(obj, true, true)
+        PlaceObjectOnGroundProperly(obj)
+        FreezeEntityPosition(obj, true)
+        SetEntityCollision(obj, false, false)
+        entry.entity = obj
+        local c = GetEntityCoords(obj)
+        entry.x, entry.y, entry.z = c.x, c.y, c.z
+    end)
+end
+
+local function removeBag(id)
+    local b = bags[id]
+    if not b then return end
+    bags[id] = nil
+    if b.entity and DoesEntityExist(b.entity) then DeleteEntity(b.entity) end
+    if bagOpen == id then closeScreen() end
+end
+
+local function removeBags()
+    for id in pairs(bags) do removeBag(id) end
+    bags = {}
+end
+
+RegisterNetEvent('pvp:ruin:bags', function(list)
+    if not Ruin.active or type(list) ~= 'table' then return end
+    removeBags()
+    if inFarm then return end
+    for _, b in ipairs(list) do addBag(b) end
+end)
+RegisterNetEvent('pvp:ruin:bag:add', function(b)
+    if Ruin.active and not inFarm then addBag(b) end
+end)
+RegisterNetEvent('pvp:ruin:bag:remove', function(id)
+    if Ruin.active then removeBag(id) end
+end)
+
+-- ------------------------------------------------------------------ safe zones
+
+local function zoneTick(ped, pos)
+    if inFarm then
+        SetEntityInvincible(ped, true)
         return
     end
-    CreateThread(function() openPanel({ npc = npc.role }) end)
+    local zone = Ruin.SafeZoneAt(pos.x, pos.y)
+    if zone then
+        if not inSafe or leaving then
+            local entering = not inSafe
+            inSafe, leaving = true, false
+            leaveToken = leaveToken + 1 -- voltou a entrar antes dos 5 s: cancela a saída
+            NetworkSetFriendlyFireOption(false)
+            ResetEntityAlpha(ped)
+            if entering then feed('Entraste numa safe zone', 'success') end
+        end
+    elseif inSafe and not leaving then
+        -- Ao sair: 5 s invencível e meio transparente, como na LATINOS.
+        leaving = true
+        leaveToken = leaveToken + 1
+        local token = leaveToken
+        feed(('Estás %d segundos invencivel'):format(R.ExitInvincible), 'error')
+        SetEntityAlpha(ped, 75, false)
+        SetTimeout(R.ExitInvincible * 1000, function()
+            if token ~= leaveToken or not Ruin.active then return end
+            inSafe, leaving = false, false
+            local p = PlayerPedId()
+            NetworkSetFriendlyFireOption(true)
+            ResetEntityAlpha(p)
+            SetEntityInvincible(p, false)
+            feed('Já estás visivel e sem invencibilidade', 'success')
+        end)
+    end
+    -- Reaplicado a cada volta: o ped muda ao renascer.
+    SetEntityInvincible(ped, inSafe)
+    if leaving then SetEntityAlpha(ped, 75, false) end
 end
 
--- ------------------------------------------------------------------ eventos do servidor
+-- ------------------------------------------------------------------ Farm Zone e zombies
 
-RegisterNetEvent('pvp:ruin:state', function(s)
-    if not Ruin.active then return end
-    state = s
-    if s and s.hot then hotZone = hotZone or s.hot end
-    PVP.SendUI('ruin:state', s)
-end)
+local function removeZombie(zb)
+    if zb.object and DoesEntityExist(zb.object) then DeleteEntity(zb.object) end
+    if zb.entity and DoesEntityExist(zb.entity) then DeleteEntity(zb.entity) end
+    for i = #zombies, 1, -1 do
+        if zombies[i] == zb then table.remove(zombies, i) end
+    end
+end
 
-RegisterNetEvent('pvp:ruin:zone', function(z)
-    if not Ruin.active or type(z) ~= 'table' then return end
-    setZone(z.zone, z.protect)
-    PVP.SendUI('ruin:zone', z)
-end)
+local function removeAllZombies()
+    for i = #zombies, 1, -1 do removeZombie(zombies[i]) end
+    zombies = {}
+end
 
-RegisterNetEvent('pvp:ruin:hot', function(h)
-    if not Ruin.active or type(h) ~= 'table' then return end
-    hotZone = h
-    drawHot()
-    PVP.SendUI('ruin:hot', h)
-end)
+local function pickClass()
+    local total = 0
+    for _, c in ipairs(Z.Classes) do total = total + c.rate end
+    local roll, acc = math.random() * total, 0
+    for _, c in ipairs(Z.Classes) do
+        acc = acc + c.rate
+        if roll <= acc then return c end
+    end
+    return Z.Classes[1]
+end
+
+--- Um zombie à frente do jogador (40 m, com 3–5 m ao lado), como na LATINOS. Só existe neste client.
+local function spawnZombie()
+    local ped = PlayerPedId()
+    local c = pickClass()
+    local base = GetEntityCoords(ped) + GetEntityForwardVector(ped) * Z.Ahead
+    local found, gz = GetGroundZFor_3dCoord(base.x, base.y, base.z + 10.0, false)
+    if not found or gz <= 2.0 then return end
+    local hash = loadModel(c.models[math.random(#c.models)])
+    if not hash then return end
+    loadClipset(c.clipset)
+    if not inFarm or not Ruin.active then return SetModelAsNoLongerNeeded(hash) end
+    local zombie = CreatePed(4, hash, base.x + math.random(Z.MinDst, Z.MaxDst), base.y + math.random(Z.MinDst, Z.MaxDst), gz, 0.0, false, false)
+    SetModelAsNoLongerNeeded(hash)
+    if zombie == 0 then return end
+    SetEntityAsMissionEntity(zombie, true, true)
+    SetPedRandomProps(zombie)
+    SetPedRandomComponentVariation(zombie, true)
+    SetPedMovementClipset(zombie, c.clipset, 1.0)
+    ApplyPedDamagePack(zombie, Z.Blood[math.random(#Z.Blood)], 0.0, 1.0)
+
+    SetPedRelationshipGroupHash(zombie, ZOMBIE_GROUP)
+    SetCanAttackFriendly(zombie, false, false)
+    SetBlockingOfNonTemporaryEvents(zombie, true)
+    SetPedPathCanUseClimbovers(zombie, true)
+    SetPedPathCanUseLadders(zombie, false)
+    SetPedFleeAttributes(zombie, 0, false)
+    SetPedSeeingRange(zombie, 10000.0)
+    SetPedHearingRange(zombie, 10000.0)
+    SetPedAccuracy(zombie, 25)
+    SetPedEnableWeaponBlocking(zombie, false)
+    SetPedDiesInWater(zombie, false)
+    SetPedCanPlayGestureAnims(zombie, false)
+    SetPedCanPlayAmbientAnims(zombie, false)
+    SetPedDiesWhenInjured(zombie, false)
+    SetPedConfigFlag(zombie, 100, true)
+    SetPedConfigFlag(zombie, 400, true)
+    DisablePedPainAudio(zombie, true)
+    StopPedSpeaking(zombie, true)
+    SetPedIsDrunk(zombie, true)
+    SetPedSuffersCriticalHits(zombie, c.headshot)
+    SetPedKeepTask(zombie, true)
+    SetPedCombatAbility(zombie, 0)
+    SetPedAlertness(zombie, 3)
+    SetPedCanEvasiveDive(zombie, false)
+    SetPedCombatAttributes(zombie, 0, false)
+    SetPedCombatAttributes(zombie, 1, false)
+    SetPedCombatAttributes(zombie, 2, false)
+    SetPedCombatAttributes(zombie, 16, true)
+    SetPedCombatAttributes(zombie, 46, true)
+    SetPedCombatMovement(zombie, 3)
+    SetPedDropsWeaponsWhenDead(zombie, false)
+    SetEntityProofs(zombie, false, false, false, true, false, false, false, false)
+    RemoveAllPedWeapons(zombie, true)
+    SetEntityMaxHealth(zombie, c.health)
+    SetEntityHealth(zombie, c.health)
+    TaskGoToEntity(zombie, ped, -1, 0.0, c.fast and 2.0 or 1.5, 1073741824, 0)
+
+    local entry = { entity = zombie }
+    local o = c.object
+    if o then
+        local objHash = loadModel(o.model)
+        if objHash and DoesEntityExist(zombie) then
+            local obj = CreateObjectNoOffset(objHash, 0.0, 0.0, 0.0, false, true, false)
+            SetModelAsNoLongerNeeded(objHash)
+            if obj ~= 0 then
+                SetEntityInvincible(obj, true)
+                AttachEntityToEntity(obj, zombie, GetPedBoneIndex(zombie, o.bone), o.offset[1], o.offset[2], o.offset[3],
+                    o.rotation[1], o.rotation[2], o.rotation[3], false, false, false, false, 2, true)
+                entry.object = obj
+            end
+        end
+    end
+    zombies[#zombies + 1] = entry
+end
+
+local function zombieSpawnLoop()
+    while Ruin.active and inFarm do
+        Wait(Z.SpawnWait)
+        if not Ruin.active or not inFarm then break end
+        local ped = PlayerPedId()
+        if IsEntityInWater(ped) or IsPedInAnyBoat(ped) or IsPedInAnyHeli(ped) or IsPedInAnyPlane(ped) then
+            removeAllZombies()
+        elseif not dead and not isDead(ped) and GetVehiclePedIsIn(ped, false) == 0 and #zombies <= Z.Max then
+            spawnZombie()
+        end
+    end
+end
+
+--- Zombie ao pé de um carro: estraga-o (ou deita abaixo quem vai de mota/bicicleta).
+local function vehicleAttack(ped, zombie)
+    local veh = GetVehiclePedIsIn(ped, false)
+    local model = GetEntityModel(veh)
+    if IsThisModelABicycle(model) or IsThisModelAQuadbike(model) or IsThisModelABike(model) then
+        SetPedToRagdoll(ped, 0, 0, 0, true, true, false)
+        return
+    end
+    local off = GetOffsetFromEntityGivenWorldCoords(veh, GetEntityCoords(zombie))
+    SetVehicleDamage(veh, off.x, off.y, 0.2, 200.0, 100.0, true)
+    if GetVehicleEngineHealth(veh) > 0.0 then SetVehicleEngineHealth(veh, GetVehicleEngineHealth(veh) - 15.0) end
+    if GetVehicleBodyHealth(veh) > 0.0 then SetVehicleBodyHealth(veh, GetVehicleBodyHealth(veh) - 15.0) end
+end
+
+local function zombieAttackLoop()
+    while Ruin.active and inFarm do
+        Wait(Z.AttackEvery)
+        local ped = PlayerPedId()
+        local pos = GetEntityCoords(ped)
+        local inVehicle = IsPedInAnyVehicle(ped, false)
+        local range = inVehicle and Z.AttackDistVehicle or Z.AttackDist
+        for i = #zombies, 1, -1 do
+            local zb = zombies[i]
+            if not zb or not DoesEntityExist(zb.entity) then
+                if zb then removeZombie(zb) end
+            else
+                local d = #(pos - GetEntityCoords(zb.entity))
+                if d < range and not IsEntityDead(zb.entity) and not IsPedRagdoll(zb.entity) and not IsPedGettingUp(zb.entity) then
+                    if loadDict('rcmbarry') then TaskPlayAnim(zb.entity, 'rcmbarry', 'bar_1_teleport_aln', 1.0, 1.0, 500, 9, 1.0, false, false, false) end
+                    if inVehicle then vehicleAttack(ped, zb.entity) else ApplyDamageToPed(ped, Z.Damage, false) end
+                    TaskGoToEntity(zb.entity, ped, -1, 0.0, 1.5, 1073741824, 0)
+                end
+                if d >= Z.Despawn then removeZombie(zb) end
+            end
+        end
+    end
+end
+
+--- Zombies mortos a menos de 7 m: E para vasculhar (o servidor dá Points ou um item e avisa no feed).
+local function lootTick(ped, pos)
+    for i = #zombies, 1, -1 do
+        local zb = zombies[i]
+        if zb and DoesEntityExist(zb.entity) and IsEntityDead(zb.entity) then
+            local zp = GetEntityCoords(zb.entity)
+            local d = #(pos - zp)
+            if d <= Z.LootDist then
+                lootText(zp.x, zp.y, zp.z + 0.35, 215 - math.floor(d) * 20, tr('Pressiona [~b~E~w~] para lootear'))
+                if not looting and IsControlJustPressed(0, 38) then
+                    if IsPedInAnyVehicle(ped, false) then
+                        feed('Estás em um carro')
+                    elseif isDead(ped) then
+                        feed('Estás morto')
+                    else
+                        looting = true
+                        CreateThread(function()
+                            local res = lib.callback.await('pvp:ruin:loot', false)
+                            if type(res) == 'table' and res.ok then removeZombie(zb) end
+                            Wait(100)
+                            looting = false
+                        end)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function spawnFarmNpc()
+    local n = createNpc('farm', R.Farm, R.FarmNpc)
+    if not inFarm then return deleteNpc(n) end
+    farmNpc = n
+end
+
+local function removeFarmNpc()
+    deleteNpc(farmNpc)
+    farmNpc = nil
+end
+
+local function enterFarm()
+    local res = call('pvp:ruin:farm', { enter = true })
+    if not res or not Ruin.active then return end
+    closeScreen()
+    inFarm, inSafe, leaving = true, true, false
+    leaveToken = leaveToken + 1
+    NetworkSetFriendlyFireOption(false)
+    removeZoneBlips()
+    removeZoneNpcs()
+    removeBags()
+    local ped = moveTo(res.pos)
+    ResetEntityAlpha(ped)
+    SetEntityInvincible(ped, true)
+    feed('Entraste na Farm Zone', 'success')
+    spawnFarmNpc()
+    CreateThread(zombieSpawnLoop)
+    CreateThread(zombieAttackLoop)
+end
+
+local function leaveFarm()
+    local res = call('pvp:ruin:farm', { enter = false })
+    if not res or not Ruin.active then return end
+    closeScreen()
+    inFarm = false
+    removeFarmNpc()
+    removeAllZombies()
+    moveTo(res.pos)
+    createZoneBlips()
+    -- Fica na MAIN, ainda numa safe zone (sem aviso, como na LATINOS). As malas voltam pelo servidor.
+end
+
+-- ------------------------------------------------------------------ NPCs: o que cada um faz
+
+local function npcAction(role)
+    if busy then return end
+    busy = true
+    CreateThread(function()
+        if role == 'armas' then openShop('weapons')
+        elseif role == 'carros' then openShop('vehicles')
+        elseif role == 'teleportar' then openTeleport()
+        elseif role == 'enterzone' then enterFarm()
+        elseif role == 'leavezone' then leaveFarm()
+        elseif role == 'lobby' then Ruin.Leave() end
+        busy = false
+    end)
+end
 
 RegisterNetEvent('pvp:ruin:npcs', function(t)
     if not Ruin.active or type(t) ~= 'table' then return end
     npcOverrides = t
-    despawnNpcs() -- voltam a aparecer no sítio novo no ciclo seguinte
-end)
-
-RegisterNetEvent('pvp:ruin:combat', function(seconds)
-    if Ruin.active then PVP.SendUI('ruin:combat', seconds) end
-end)
-
-RegisterNetEvent('pvp:ruin:feed', function(f)
-    if Ruin.active and type(f) == 'table' then
-        f.text = PVP.T(f.text)
-        PVP.SendUI('ruin:feed', f)
+    removeZoneNpcs()
+    if inFarm then
+        removeFarmNpc()
+        CreateThread(spawnFarmNpc)
     end
 end)
 
-RegisterNetEvent('pvp:ruin:event', function(e)
-    if not Ruin.active or type(e) ~= 'table' then return end
-    PlaySoundFrontend(-1, 'TIMER_STOP', 'HUD_MINI_GAME_SOUNDSET', true)
-    PVP.SendUI('ruin:event', { text = PVP.T(e.text) })
-end)
-
-RegisterNetEvent('pvp:ruin:killed', function(info)
-    if Ruin.active then PVP.SendUI('ruin:killed', info or false) end
-end)
-
--- Munições (o servidor diz quantas balas há de cada tipo, por arma).
-RegisterNetEvent('pvp:ruin:ammo', function(perWeapon)
-    if not Ruin.active or type(perWeapon) ~= 'table' then return end
-    CreateThread(function()
-        local ped = PlayerPedId()
-        for name, n in pairs(perWeapon) do
-            local hash = GetHashKey(name)
-            local timeout = GetGameTimer() + 2000
-            while not HasPedGotWeapon(ped, hash, false) and GetGameTimer() < timeout do Wait(50) end
-            SetPedAmmo(ped, hash, math.tointeger(n) or 0)
-            ammoSent[name] = math.tointeger(n) or 0
+--- O que está perto (calculado 4x por segundo; desenha-se em todos os frames).
+local function nearTick(pos)
+    local labels, npcRole, npcDist, stash, stashDist, bag, bagDist = {}, nil, 2.2, nil, 3.0, nil, 2.0
+    local function scan(n)
+        if not n then return end
+        local d = #(pos - vector3(n.x, n.y, n.z + 1.0))
+        if d <= 15.0 then
+            labels[#labels + 1] = { x = n.x, y = n.y, z = n.z + 2.2, text = n.label }
+            if d <= npcDist then npcRole, npcDist = n.role, d end
         end
-    end)
+    end
+    if inFarm then
+        scan(farmNpc)
+    else
+        for _, list in pairs(zoneNpcs) do
+            for _, n in ipairs(list) do scan(n) end
+        end
+        for _, s in ipairs(R.Stashes) do
+            local v = vector3(s.x, s.y, s.z)
+            local d = #(pos - v)
+            if d <= 15.0 then
+                labels[#labels + 1] = { x = s.x, y = s.y, z = s.z + 1.2, text = 'STASH' }
+                if d <= stashDist then stash, stashDist = v, d end
+            end
+        end
+        for _, b in pairs(bags) do
+            local dx, dy = pos.x - b.x, pos.y - b.y
+            local d = math.sqrt(dx * dx + dy * dy)
+            if d < bagDist then bag, bagDist = b, d end
+        end
+    end
+    near = { labels = labels, npc = npcRole, stash = stash, bag = bag }
+end
+
+-- ------------------------------------------------------------------ atalhos 1–7, veículos, K, F1 e F2
+
+local function spawnVehicle(model, token)
+    local netId = 0
+    local hash = loadModel(model)
+    local ped = PlayerPedId()
+    if hash and Ruin.active and not dead then
+        local vel = GetEntityVelocity(ped) * 2.5
+        ClearPedTasksImmediately(ped)
+        local pos = GetEntityCoords(ped)
+        local veh = CreateVehicle(hash, pos.x, pos.y, pos.z, GetEntityHeading(ped), true, true)
+        if veh ~= 0 then
+            SetVehicleNumberPlateText(veh, R.Plate)
+            SetVehicleHasBeenOwnedByPlayer(veh, true)
+            TaskWarpPedIntoVehicle(ped, veh, -1)
+            SetVehicleEngineOn(veh, true, true, false)
+            SetVehicleForwardSpeed(veh, 20.0)
+            SetEntityVelocity(veh, vel.x, vel.y, vel.z)
+            SetVehicleOnGroundProperly(veh)
+            local timeout = GetGameTimer() + 3000
+            while not NetworkGetEntityIsNetworked(veh) and GetGameTimer() < timeout do Wait(0) end
+            if NetworkGetEntityIsNetworked(veh) then
+                netId = NetworkGetNetworkIdFromEntity(veh)
+                SetNetworkIdCanMigrate(netId, true)
+            else
+                DeleteEntity(veh)
+            end
+        end
+    end
+    if hash then SetModelAsNoLongerNeeded(hash) end
+    TriggerServerEvent('pvp:ruin:vehicleSpawned', token, netId) -- 0 = não apareceu (o veículo volta ao inventário)
+end
+
+local function useSlot(i)
+    if not Ruin.active or dead or screen or IsPauseMenuActive() then return end
+    local name = inv and type(inv.fast) == 'table' and inv.fast[i]
+    if type(name) ~= 'string' or name == '' then return end
+    local res = lib.callback.await('pvp:ruin:slot', false, { slot = i })
+    if type(res) ~= 'table' then return end
+    if not res.ok then
+        if res.error then feed(res.error, 'error') end
+        return
+    end
+    if res.vehicle and res.token then spawnVehicle(res.vehicle, res.token) end
+end
+for i = 1, R.FastSlots do
+    RegisterCommand('ruina_slot_' .. i, function() CreateThread(function() useSlot(i) end) end, false)
+    RegisterKeyMapping('ruina_slot_' .. i, ('Ruína: usar o atalho %d'):format(i), 'keyboard', tostring(i))
+end
+
+-- A arma saiu dos atalhos (arrastada para fora): fica desarmado, como no TakeFromFast da LATINOS.
+RegisterNetEvent('pvp:ruin:unequip', function(name)
+    if not Ruin.active or type(name) ~= 'string' then return end
+    local ped = PlayerPedId()
+    if (GetSelectedPedWeapon(ped) & 0xFFFFFFFF) == (GetHashKey(name) & 0xFFFFFFFF) then SetCurrentPedWeapon(ped, UNARMED, true) end
 end)
 
-RegisterNetEvent('pvp:ruin:respawn', function(pos)
+RegisterCommand('ruina_guardar', function()
+    if not Ruin.active or dead then return end
+    local ped = PlayerPedId()
+    local veh = GetVehiclePedIsIn(ped, false)
+    if veh == 0 or GetPedInVehicleSeat(veh, -1) ~= ped then return end
+    if GetEntitySpeed(veh) * 3.6 >= R.StoreMaxSpeed then return feed('Estás a andar demasiado rápido!') end
+    CreateThread(function() call('pvp:ruin:storeVehicle') end)
+end, false)
+RegisterKeyMapping('ruina_guardar', 'Ruína: guardar o veículo', 'keyboard', 'K')
+
+--- F1 (vida) e F2 (colete): de joelhos 1,2 s e fica cheio. Grátis, como na LATINOS.
+local function heal(armour)
+    if not Ruin.active or dead or healing then return end
+    local ped = PlayerPedId()
+    if isDead(ped) then return end
+    healing = true
+    if not IsPedInAnyVehicle(ped, false) and loadDict('amb@medic@standing@kneel@base') then
+        TaskPlayAnim(ped, 'amb@medic@standing@kneel@base', 'base', 2.5, -2.0, -1, 1, 0.5, false, false, false)
+    end
+    PVP.SendUI('ruin:progress', { text = tr(armour and 'Colete...' or 'Vida...'), time = 1200 })
+    Wait(1200)
+    healing = false
+    ped = PlayerPedId()
+    if not Ruin.active or dead or isDead(ped) then return end
+    if GetVehiclePedIsIn(ped, false) == 0 then ClearPedTasksImmediately(ped) end
+    if armour then AddArmourToPed(ped, 100) else SetEntityHealth(ped, 200) end
+end
+RegisterCommand('ruina_vida', function() CreateThread(function() heal(false) end) end, false)
+RegisterKeyMapping('ruina_vida', 'Ruína: curar (vida)', 'keyboard', 'F1')
+RegisterCommand('ruina_colete', function() CreateThread(function() heal(true) end) end, false)
+RegisterKeyMapping('ruina_colete', 'Ruína: curar (colete)', 'keyboard', 'F2')
+
+-- ------------------------------------------------------------------ squads (J, marcador Q, nomes, blips e HUD)
+
+local function inviteDialog()
+    local input = lib.inputDialog(tr('Convidar Jogador'), {
+        { type = 'number', label = tr('ID do Jogador'), description = tr('Introduz o ID do jogador que queres convidar'), icon = 'user', required = true, min = 1 },
+    })
+    if not input then return end
+    local pid = math.tointeger(tonumber(input[1]))
+    if not pid or pid < 1 then return feed('ID de jogador inválido', 'error') end
+    call('pvp:ruin:crew:invite', { pid = pid })
+end
+
+--- Menu da squad (J), como o da LATINOS: convites, sair, convidar pelo ID e membros (o líder expulsa daqui).
+local function squadMenu()
+    local res = lib.callback.await('pvp:ruin:crew', false)
+    local crew = type(res) == 'table' and res.ok and res.crew
+    if not crew or not Ruin.active or screen then return end
+    local options = {}
+    if #crew.invites > 0 then
+        local inviteOptions = {}
+        for _, i in ipairs(crew.invites) do
+            inviteOptions[#inviteOptions + 1] = {
+                title = tr('Squad de %s'):format(i.from), description = tr('Aceitar convite'), icon = 'envelope-open',
+                onSelect = function() CreateThread(function() call('pvp:ruin:crew:respond', { partyId = i.partyId, accept = true }) end) end,
+            }
+        end
+        lib.registerContext({ id = 'ruin_squad_invites', title = tr('Convites de Squad'), menu = 'ruin_squad', options = inviteOptions })
+        options[#options + 1] = { title = tr('Convites'), description = tr('Convites para squads'), icon = 'envelope', menu = 'ruin_squad_invites' }
+    end
+    if crew.members > 1 then
+        options[#options + 1] = {
+            title = tr('Sair da Squad'), description = tr('Sai da squad atual'), icon = 'door-open',
+            onSelect = function() CreateThread(function() call('pvp:ruin:crew:leave') end) end,
+        }
+    end
+    if crew.leader then
+        options[#options + 1] = {
+            title = tr('Convidar Jogador'), description = tr('Convida um jogador para a squad'), icon = 'user-plus',
+            onSelect = function() CreateThread(inviteDialog) end,
+        }
+    end
+    local memberOptions = {}
+    for _, p in ipairs(crew.players) do
+        local o = { title = ('%s#%s'):format(p.name, p.pid or p.id), icon = 'user' }
+        if p.rank == 'Dono' then
+            o.icon, o.title = 'crown', o.title .. ' ' .. tr('(Líder)')
+        end
+        if crew.leader and not p.me then
+            o.description = tr('Clique aqui para expulsar jogador da crew')
+            o.onSelect = function() CreateThread(function() call('pvp:ruin:crew:kick', { target = p.id }) end) end
+        end
+        memberOptions[#memberOptions + 1] = o
+    end
+    if #memberOptions == 0 then
+        memberOptions[1] = { title = tr('Nenhum membro encontrado'), description = tr('A squad não tem membros'), disabled = true }
+    end
+    lib.registerContext({ id = 'ruin_squad_members', title = tr('Membros da Squad'), menu = 'ruin_squad', options = memberOptions })
+    options[#options + 1] = { title = tr('Membros da Squad'), description = tr('Ver e gerir membros da squad'), icon = 'users', menu = 'ruin_squad_members' }
+    lib.registerContext({ id = 'ruin_squad', title = tr('Menu de Squad'), options = options })
+    lib.showContext('ruin_squad')
+end
+RegisterCommand('ruina_squad', function()
+    if Ruin.active and not dead and not screen then CreateThread(squadMenu) end
+end, false)
+RegisterKeyMapping('ruina_squad', 'Ruína: menu da squad', 'keyboard', 'J')
+
+local function markerText(coords, text)
+    SetTextScale(0.0, 0.55 * 0.5625)
+    SetTextFont(4)
+    SetTextColour(255, 255, 255, 255)
+    SetTextDropShadow()
+    SetTextCentre(true)
+    SetTextProportional(true)
+    SetDrawOrigin(coords.x, coords.y, coords.z, 0)
+    BeginTextCommandDisplayText('STRING')
+    AddTextComponentSubstringPlayerName(text)
+    EndTextCommandDisplayText(0.0, 0.0)
+    ClearDrawOrigin()
+end
+
+--- Marcador da squad (5 s): ponto no mapa, coluna vermelha até 100 m e o nome com a distância mais longe.
+local function showMarker(coords, entity, from, name)
+    local old = markers[from]
+    if old then
+        if DoesBlipExist(old.blip) then RemoveBlip(old.blip) end
+        markers[from] = nil
+    end
+    if #(GetEntityCoords(PlayerPedId()) - coords) < 5.0 then return end
+    local kind = entity and entity ~= 0 and DoesEntityExist(entity) and GetEntityType(entity) or 0
+    local m = { coords = coords, entity = entity, follow = kind == 1 or kind == 2 }
+    m.blip = AddBlipForCoord(coords.x, coords.y, coords.z)
+    SetBlipSprite(m.blip, 148)
+    SetBlipScale(m.blip, 0.25)
+    SetBlipColour(m.blip, 1)
+    PlaySoundFrontend(-1, '10_SEC_WARNING', 'HUD_MINI_GAME_SOUNDSET', true)
+    markers[from] = m
+    local label = (name and name ~= '') and (name .. '\n') or ''
+    local untilAt = GetGameTimer() + 5000
+    while Ruin.active and markers[from] == m and GetGameTimer() < untilAt do
+        Wait(0)
+        if m.follow then
+            if not DoesEntityExist(m.entity) then break end
+            m.coords = GetEntityCoords(m.entity)
+            SetBlipCoords(m.blip, m.coords.x, m.coords.y, m.coords.z)
+        end
+        local dist = #(GetEntityCoords(PlayerPedId()) - m.coords)
+        if dist < 5.0 then break end
+        local onScreen = World3dToScreen2d(m.coords.x, m.coords.y, m.coords.z)
+        if onScreen and dist < 100.0 then
+            local found, gz = GetGroundZFor_3dCoord(m.coords.x, m.coords.y, m.coords.z, true)
+            local alpha = math.floor(50 + 100 * math.min(dist / 100.0, 1.0))
+            DrawMarker(1, m.coords.x, m.coords.y, found and gz or m.coords.z, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                0.25, 0.25, 500.0, 255, 0, 0, alpha, false, false, 2, false, nil, nil, false)
+        else
+            markerText(m.coords, ('%s%dm'):format(label, math.floor(dist)))
+        end
+    end
+    if markers[from] == m then
+        if DoesBlipExist(m.blip) then RemoveBlip(m.blip) end
+        markers[from] = nil
+    end
+end
+
+local function clearMarkers()
+    for from, m in pairs(markers) do
+        if DoesBlipExist(m.blip) then RemoveBlip(m.blip) end
+        markers[from] = nil
+    end
+end
+
+--- Para onde a câmara aponta (até 1 km).
+local function aimPoint()
+    local rot, cam = GetGameplayCamRot(2), GetGameplayCamCoord()
+    local rx, rz = math.rad(rot.x), math.rad(rot.z)
+    local dir = vector3(-math.sin(rz) * math.abs(math.cos(rx)), math.cos(rz) * math.abs(math.cos(rx)), math.sin(rx))
+    local to = cam + dir * 1000.0
+    local ray = StartShapeTestRay(cam.x, cam.y, cam.z, to.x, to.y, to.z, -1, PlayerPedId(), 1)
+    local _, hit, coords, _, entity = GetShapeTestResult(ray)
+    return (hit == true or hit == 1), coords, entity
+end
+
+RegisterCommand('ruina_marcar', function()
+    if not Ruin.active or dead or screen then return end
+    local hit, coords, entity = aimPoint()
+    if not hit or not coords or (coords.x == 0.0 and coords.y == 0.0 and coords.z == 0.0) then return end
+    if #squad > 1 then
+        local netId = 0
+        if entity and entity ~= 0 and DoesEntityExist(entity) and NetworkGetEntityIsNetworked(entity) then netId = NetworkGetNetworkIdFromEntity(entity) end
+        TriggerServerEvent('pvp:ruin:marker', coords.x, coords.y, coords.z, netId) -- vai para toda a squad (e volta para mim)
+    else
+        CreateThread(function() showMarker(coords, entity, GetPlayerServerId(PlayerId()), '') end)
+    end
+end, false)
+RegisterKeyMapping('ruina_marcar', 'Ruína: marcar um sítio para a squad', 'keyboard', 'Q')
+
+RegisterNetEvent('pvp:ruin:marker', function(x, y, z, netId, from, name)
+    if not Ruin.active or not tonumber(x) or not tonumber(y) or not tonumber(z) then return end
+    netId = math.tointeger(tonumber(netId)) or 0
+    local entity = netId ~= 0 and NetworkDoesNetworkIdExist(netId) and NetworkGetEntityFromNetworkId(netId) or 0
+    showMarker(vector3(x + 0.0, y + 0.0, z + 0.0), entity, from, type(name) == 'string' and name or '')
+end)
+
+local function clearSquad()
+    for sid, t in pairs(tags) do
+        RemoveMpGamerTag(t.tag)
+        tags[sid] = nil
+    end
+    for sid, b in pairs(squadBlips) do
+        if DoesBlipExist(b.blip) then RemoveBlip(b.blip) end
+        squadBlips[sid] = nil
+    end
+    hudSig = nil
+end
+
+RegisterNetEvent('pvp:ruin:squad', function(list)
     if not Ruin.active then return end
-    placePlayer(pos)
-    setZone('safe', 0)
-    PVP.SendUI('ruin:dead', false)
+    squad = type(list) == 'table' and list or {}
+end)
+
+--- Nomes e barras de vida por cima dos colegas (até 200 m), blips no mapa e o HUD da squad (canto de cima).
+local function squadTick(pos)
+    local hud, seen = {}, {}
+    local me = GetPlayerServerId(PlayerId())
+    for _, m in ipairs(#squad > 1 and squad or {}) do
+        local entry = { id = m.pid or m.id, name = m.name }
+        local player = GetPlayerFromServerId(m.id)
+        local ped = player ~= -1 and GetPlayerPed(player) or 0
+        if ped ~= 0 and DoesEntityExist(ped) then
+            local hp = GetEntityHealth(ped)
+            entry.health = hp > 100 and math.min(100, hp - 100) or 0
+            entry.armour = math.min(100, GetPedArmour(ped))
+            if m.id ~= me then
+                seen[m.id] = true
+                local t = tags[m.id]
+                if not t or t.ped ~= ped or not IsMpGamerTagActive(t.tag) then
+                    if t then RemoveMpGamerTag(t.tag) end
+                    t = { tag = CreateFakeMpGamerTag(ped, m.name, false, false, '', 0), ped = ped }
+                    SetMpGamerTagHealthBarColour(t.tag, 129)
+                    SetMpGamerTagAlpha(t.tag, 2, 255)
+                    tags[m.id] = t
+                end
+                local close = #(pos - GetEntityCoords(ped)) <= 200.0 and IsEntityVisible(ped)
+                SetMpGamerTagVisibility(t.tag, 0, close)
+                SetMpGamerTagVisibility(t.tag, 2, close)
+                local b = squadBlips[m.id]
+                if not b or b.ped ~= ped or not DoesBlipExist(b.blip) then
+                    if b and DoesBlipExist(b.blip) then RemoveBlip(b.blip) end
+                    local blip = AddBlipForEntity(ped)
+                    SetBlipColour(blip, 3)
+                    SetBlipScale(blip, 0.7)
+                    SetBlipCategory(blip, 7)
+                    SetBlipShowCone(blip, true)
+                    BeginTextCommandSetBlipName('STRING')
+                    AddTextComponentSubstringPlayerName(m.name)
+                    EndTextCommandSetBlipName(blip)
+                    squadBlips[m.id] = { blip = blip, ped = ped }
+                end
+            end
+        end
+        hud[#hud + 1] = entry
+    end
+    for sid, t in pairs(tags) do
+        if not seen[sid] then RemoveMpGamerTag(t.tag); tags[sid] = nil end
+    end
+    for sid, b in pairs(squadBlips) do
+        if not seen[sid] then
+            if DoesBlipExist(b.blip) then RemoveBlip(b.blip) end
+            squadBlips[sid] = nil
+        end
+    end
+    local sig = json.encode(hud)
+    if sig ~= hudSig then
+        hudSig = sig
+        PVP.SendUI('ruin:squad', #hud > 0 and { players = hud } or false)
+    end
+end
+
+-- ------------------------------------------------------------------ mortes
+
+local function stopDeathCam()
+    if not deathCam then return end
+    PVP.SendUI('ruin:deathcam', false)
+    DestroyCam(deathCam, false)
+    RenderScriptCams(false, false, 0, true, true)
+    deathCam = nil
+end
+
+local function weaponLabel(hash)
+    hash = math.tointeger(tonumber(hash)) or 0
+    return WEAPON_LABEL[hash & 0xFFFFFFFF] or tr('Desconhecida')
+end
+
+--- Câmara da morte (4 s), como o zdeathcam da LATINOS: quem matou, a vida e o colete dele, a arma, os tiros, o dano
+--- e a distância.
+local function showDeathCam(attacker, weaponHash)
+    local player = NetworkGetPlayerIndexFromPed(attacker)
+    local st = Player(GetPlayerServerId(player)).state.ruin
+    local maxHp, hp = GetEntityMaxHealth(attacker), GetEntityHealth(attacker)
+    PVP.SendUI('ruin:deathcam', {
+        name = type(st) == 'table' and st.name or GetPlayerName(player) or '?',
+        health = maxHp > 100 and math.max(0, math.min(100, (hp - 100) * 100 / (maxHp - 100))) or 0,
+        armor = GetPedArmour(attacker),
+        weapon = weaponLabel(weaponHash ~= 0 and weaponHash or GetSelectedPedWeapon(attacker)),
+        hits = hits,
+        damage = damageBy[attacker] or 0,
+        distance = #(GetEntityCoords(PlayerPedId()) - GetEntityCoords(attacker)),
+    })
+    hits, damageBy = 0, {}
+    stopDeathCam()
+    local cam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
+    deathCam = cam
+    AttachCamToEntity(cam, attacker, 0.0, 5.0, 0.8, true)
+    SetCamFov(cam, 50.0)
+    PointCamAtEntity(cam, attacker, 0.0, 0.0, 0.0, true)
+    RenderScriptCams(true, true, 350, true, true)
+    local untilAt = GetGameTimer() + 4000
+    while deathCam == cam and GetGameTimer() < untilAt and DoesEntityExist(attacker) do Wait(0) end
+    if deathCam == cam then stopDeathCam() end
+end
+
+local function onDeath(attacker, weaponHash)
+    if dead then return end
+    dead, healing = true, false
+    closeScreen()
+    if attacker and attacker ~= PlayerPedId() and DoesEntityExist(attacker) and IsEntityAPed(attacker) and IsPedAPlayer(attacker) then
+        CreateThread(function() showDeathCam(attacker, weaponHash) end)
+    end
+end
+
+--- Dano de um tiro: args[3] traz os bits de um float (como lia o zdeathcam da LATINOS).
+local function damageOf(raw)
+    local n = math.tointeger(tonumber(raw))
+    if not n then return 0 end
+    local ok, v = pcall(function() return string.unpack('f', string.pack('i4', n)) end)
+    if not ok or v ~= v or v < 0 or v > 10000 then return 0 end
+    return v
+end
+
+AddEventHandler('gameEventTriggered', function(name, args)
+    if not Ruin.active or name ~= 'CEventNetworkEntityDamage' or type(args) ~= 'table' then return end
+    local victim, attacker = args[1], args[2]
+    local me = PlayerPedId()
+    if victim ~= me then return end
+    if attacker and attacker ~= me and attacker ~= 0 and DoesEntityExist(attacker) and IsEntityAPed(attacker) then
+        hits = hits + 1
+        damageBy[attacker] = (damageBy[attacker] or 0) + damageOf(args[3])
+    end
+    if args[6] == 1 or isDead(me) then onDeath(attacker, math.tointeger(tonumber(args[7])) or 0) end
+end)
+
+RegisterNetEvent('pvp:ruin:respawn', function(spawn)
+    if not Ruin.active or type(spawn) ~= 'table' then return end
+    stopDeathCam()
+    local ped = moveTo(spawn, true)
+    setupPed(ped)
+    RemoveAllPedWeapons(ped, true)
+    dead, healing, hits, damageBy, lastShot = false, false, 0, {}, -100000
+end)
+
+-- Matou um jogador: vida e colete cheios e o som de kill das definições (como na LATINOS).
+RegisterNetEvent('pvp:ruin:killReward', function()
+    if not Ruin.active or dead then return end
+    local ped = PlayerPedId()
+    SetEntityHealth(ped, 200)
+    SetPedArmour(ped, 100)
+    if PVP.Setting and PVP.PlayKillSound and PVP.Setting('killSound') then PVP.PlayKillSound(PVP.Setting('killSoundId')) end
+end)
+
+-- ------------------------------------------------------------------ eventos do servidor
+
+RegisterNetEvent('pvp:ruin:inv', function(payload)
+    if Ruin.active then setInv(payload) end
+end)
+RegisterNetEvent('pvp:ruin:other', function(payload)
+    if Ruin.active and screen == 'stash' and type(payload) == 'table' then PVP.SendUI('ruin:other', payload) end
+end)
+RegisterNetEvent('pvp:ruin:notify', function(text, kind)
+    if Ruin.active then feed(text, kind) end
 end)
 
 -- ------------------------------------------------------------------ ciclos
 
 local function frameLoop()
     while Ruin.active do
+        local ped = PlayerPedId()
+        for _, c in ipairs(WEAPON_CONTROLS) do DisableControlAction(0, c, true) end
+        if not IsPedInAnyVehicle(ped, false) then
+            for _, c in ipairs(SCROLL_CONTROLS) do DisableControlAction(0, c, true) end
+        end
+        HideHudComponentThisFrame(19)
+        HideHudComponentThisFrame(20)
+        if screen and keepInput then
+            for _, c in ipairs(INVENTORY_CONTROLS) do DisableControlAction(0, c, true) end
+        end
+        if IsPedShooting(ped) and not inSafe then lastShot = GetGameTimer() end
+        if not screen and not dead then
+            for _, l in ipairs(near.labels) do text3d(l.x, l.y, l.z, l.text, 2.25) end
+            if near.npc then
+                help('Pressione ~INPUT_PICKUP~ para interagir')
+                if IsControlJustReleased(0, 38) then npcAction(near.npc) end
+            elseif near.stash then
+                help('Pressione ~INPUT_PICKUP~ para interagir')
+                if IsControlJustPressed(0, 38) and not busy then
+                    local at = near.stash
+                    busy = true
+                    CreateThread(function() openStash(at); busy = false end)
+                end
+            elseif near.bag then
+                help('Pressione ~INPUT_PICKUP~ para procurar')
+                if IsControlJustPressed(0, 51) and not busy and not IsPedInAnyVehicle(ped, false) and IsEntityVisible(ped) then
+                    local bag = near.bag
+                    busy = true
+                    CreateThread(function() openBag(bag); busy = false end)
+                end
+            end
+            if inFarm and #zombies > 0 then lootTick(ped, GetEntityCoords(ped)) end
+        end
         Wait(0)
-        local ped, player = PlayerPedId(), PlayerId()
-        local now = GetGameTimer()
-        -- Teclas da Ruína: TAB (sem a roda de armas), 1–5 (sem os atalhos de armas do GTA), F1, F2, K.
-        DisableControlAction(0, KEYS.tab, true)
-        for _, c in ipairs(KEYS.slots) do DisableControlAction(0, c, true) end
-        DisableControlAction(0, KEYS.k, true)
-        DisableControlAction(0, KEYS.f1, true)
-        DisableControlAction(0, KEYS.f2, true)
-        if zone == 'safe' then
-            DisablePlayerFiring(player, true)
-            DisableControlAction(0, 140, true) -- golpes
-            DisableControlAction(0, 141, true)
-            DisableControlAction(0, 142, true)
-        end
-        if protectUntil > 0 and now > protectUntil then
-            protectUntil = 0
-            SetEntityInvincible(ped, zone == 'safe')
-        end
-        if protectUntil > 0 and IsPedShooting(ped) then -- disparar acaba com a proteção
-            protectUntil = 0
-            SetEntityInvincible(ped, false)
-        end
-
-        if not panelOpen and not dead and not IsPauseMenuActive() then
-            if IsDisabledControlJustPressed(0, KEYS.tab) then toggleInventory() end
-            for i, c in ipairs(KEYS.slots) do
-                if IsDisabledControlJustPressed(0, c) then CreateThread(function() useShortcut(i) end) end
-            end
-            if IsDisabledControlJustPressed(0, KEYS.f1) then local it = bestOf('heal'); if it then CreateThread(function() useItem(it) end) else notify('error', 'Não tens ligaduras nem kits médicos.') end end
-            if IsDisabledControlJustPressed(0, KEYS.f2) then local it = bestOf('armour'); if it then CreateThread(function() useItem(it) end) else notify('error', 'Não tens coletes.') end end
-            if IsDisabledControlJustPressed(0, KEYS.k) and state and state.vehicle then
-                CreateThread(function()
-                    local res = PVP.Localize(lib.callback.await('pvp:ruin:storeVehicle', false))
-                    notify(res.ok and 'success' or 'error', res.ok and res.message or res.error)
-                end)
-            end
-
-            local pos = GetEntityCoords(ped)
-            local prompt = false
-            -- NPCs: nome por cima e E para falar.
-            for _, n in pairs(npcs) do
-                local d = #(pos - vector3(n.x, n.y, n.z))
-                if d < 14.0 then drawText3D(n.x, n.y, n.z + 2.15, PVP.T(n.label), 0.34) end
-            end
-            if nearNpc and not busy then
-                helpText(('~INPUT_CONTEXT~ %s'):format(PVP.T(nearNpc.role == 'exit' and 'Voltar ao lobby' or ('Falar: ' .. nearNpc.label))))
-                prompt = true
-                if IsControlJustPressed(0, KEYS.e) then talkTo(nearNpc) end
-            end
-            -- Corpos de zombies.
-            if not prompt and nearCorpse and not busy then
-                helpText(('~INPUT_CONTEXT~ %s'):format(PVP.T('Vasculhar')))
-                prompt = true
-                if IsControlJustPressed(0, KEYS.e) then local c = nearCorpse; CreateThread(function() searchCorpse(c) end) end
-            end
-            -- Mochilas no chão e caixas do céu.
-            local id, d = nearestContainer(pos, 25.0)
-            if id then
-                local c = containers[id]
-                if c.z then
-                    local color = c.kind == 'airdrop' and { 245, 185, 66 } or { 255, 79, 94 }
-                    DrawMarker(2, c.x, c.y, c.z + 1.2, 0.0, 0.0, 0.0, 0.0, 180.0, 0.0, 0.35, 0.35, 0.35, color[1], color[2], color[3], 200, true, true, 2, false, nil, nil, false)
-                end
-                if d <= 2.5 and not prompt then
-                    helpText(c.kind == 'airdrop' and PVP.T('~INPUT_CONTEXT~ Abrir a caixa do céu') or ('~INPUT_CONTEXT~ %s %s'):format(PVP.T('Revistar a mochila de'), c.label or '?'))
-                    if IsControlJustPressed(0, KEYS.e) then CreateThread(function() openPanel({ container = id }) end) end
-                end
-            end
-            -- Nomes dos colegas do grupo.
-            for _, c in pairs(crew) do
-                if c.ped and DoesEntityExist(c.ped) then
-                    local p = GetEntityCoords(c.ped)
-                    if #(p - pos) < 80.0 then drawText3D(p.x, p.y, p.z + 1.1, c.name, 0.3) end
-                end
-            end
-        end
-        if panelOpen then DisableControlAction(0, 1, true); DisableControlAction(0, 2, true) end
     end
 end
 
-local function statusLoop()
-    local last = {}
-    local nextAmmo = 0
+local function slowLoop()
     while Ruin.active do
-        Wait(250)
         local ped = PlayerPedId()
-        local now = GetGameTimer()
         local pos = GetEntityCoords(ped)
-        DisplayRadar(true)
-        if not dead and (IsEntityDead(ped) or IsPedFatallyInjured(ped)) then
-            dead = true
-            if panelOpen then closePanel() end
-            PVP.SendUI('ruin:dead', { seconds = R.RespawnSeconds })
+        if not dead and isDead(ped) then onDeath(nil, 0) end
+        if not dead then
+            zoneTick(ped, pos)
+            -- Munições sem fim nas armas de fogo e stamina cheia, como na LATINOS.
+            if IsPedArmed(ped, 4) then
+                local weapon = GetSelectedPedWeapon(ped)
+                if GetAmmoInPedWeapon(ped, weapon) < 250 then SetPedAmmo(ped, weapon, 250) end
+            end
+            RestorePlayerStamina(PlayerId(), 1.0)
         end
-        local maxHealth = GetEntityMaxHealth(ped)
-        local hp = math.max(0, math.min(100, math.floor((GetEntityHealth(ped) - 100) * 100 / math.max(1, maxHealth - 100) + 0.5)))
-        local armour = GetPedArmour(ped)
-        if hp ~= last.hp or armour ~= last.armour then
-            last.hp, last.armour = hp, armour
-            PVP.SendUI('ruin:vitals', { hp = hp, armour = armour })
-        end
-        -- Arma na mão (o HUD realça o atalho).
-        local _, current = GetCurrentPedWeapon(ped, true)
-        local wItem = WEAPON_ITEM[current]
-        local wId = wItem and wItem.id or ''
-        if wId ~= last.weapon then
-            last.weapon = wId
-            PVP.SendUI('ruin:weapon', wId)
-        end
-        -- NPC e corpo mais perto (o E do frameLoop usa isto).
-        nearNpc = nil
-        if zone == 'safe' then
-            local bestD
-            for _, n in pairs(npcs) do
-                local d = #(pos - vector3(n.x, n.y, n.z + 1.0))
-                if d < 2.4 and (not bestD or d < bestD) then nearNpc, bestD = n, d end
+        npcTick(pos)
+        nearTick(pos)
+        -- O stash fecha a mais de 4 m e a mala a mais de 3 m (ou quando alguém a esvazia).
+        if screen == 'stash' then
+            if stashAt and #(pos - stashAt) > 4.0 then
+                closeScreen()
+            elseif bagOpen then
+                local b = bags[bagOpen]
+                if not b or math.sqrt((pos.x - b.x) ^ 2 + (pos.y - b.y) ^ 2) > 3.0 then closeScreen() end
             end
         end
-        nearCorpse = (not dead and zone ~= 'safe') and findCorpse(pos) or nil
-        updateCrewBlips()
-        -- Balas que restam em cada arma (o servidor só aceita que desçam).
-        if now >= nextAmmo and not dead and state then
-            nextAmmo = now + 2000
-            local report, changed = {}, false
-            for _, it in ipairs(state.bag or {}) do
-                local def = Ruin.Items[it.id]
-                if def and def.kind == 'weapon' and def.ammo then
-                    local hash = GetHashKey(def.weapon)
-                    if HasPedGotWeapon(ped, hash, false) then
-                        local n = GetAmmoInPedWeapon(ped, hash)
-                        report[def.weapon] = n
-                        if ammoSent[def.weapon] ~= n then changed = true; ammoSent[def.weapon] = n end
-                    end
-                end
-            end
-            if changed then TriggerServerEvent('pvp:ruin:ammoReport', report) end
-        end
+        squadTick(pos)
+        Wait(250)
     end
 end
 
@@ -912,71 +1369,97 @@ end
 local function start(res)
     PVP.CloseLobby()
     Ruin.active = true
-    state, shop = res.state, res.shop
-    hotZone = res.hot
+    screen, page, keepInput, stashAt, bagOpen = nil, 'inventory', false, nil, nil
+    inSafe, leaving, inFarm, dead, healing, busy, looting = false, false, false, false, false, false, false
+    leaveToken = leaveToken + 1
+    hits, damageBy, squad, bags, zombies, markers, near, hudSig = 0, {}, {}, {}, {}, {}, { labels = {} }, nil
+    lastShot = -100000
     npcOverrides = type(res.npcs) == 'table' and res.npcs or {}
-    containers, props, reported, ammoSent, npcs, crew = {}, {}, {}, {}, {}, {}
-    SetRelationshipBetweenGroups(5, ZGROUP, PLAYER_GROUP)
-    SetRelationshipBetweenGroups(5, PLAYER_GROUP, ZGROUP)
-    SetRelationshipBetweenGroups(0, ZGROUP, ZGROUP)
-    placePlayer(res.spawn)
-    setZone('safe', 0)
-    createBlips()
-    drawHot()
-    local bases = {}
-    for _, b in ipairs(R.Bases) do bases[#bases + 1] = { id = b.id, label = b.label } end
-    PVP.SendUI('ruin:start', { state = state, shop = shop, hot = hotZone, bases = bases })
+    SetRelationshipBetweenGroups(5, ZOMBIE_GROUP, PLAYER_GROUP)
+    SetRelationshipBetweenGroups(5, PLAYER_GROUP, ZOMBIE_GROUP)
+    SetRelationshipBetweenGroups(0, ZOMBIE_GROUP, ZOMBIE_GROUP)
+    PVP.SendUI('ruin:start', { links = type(res.links) == 'table' and res.links or {} })
+    setInv(res.inv)
+    local ped = moveTo(res.spawn, isDead(PlayerPedId()))
+    setupPed(ped)
+    RemoveAllPedWeapons(ped, true)
+    DisplayRadar(true)
+    createZoneBlips()
+    createStashes()
     CreateThread(frameLoop)
-    CreateThread(statusLoop)
-    CreateThread(zombieLoop)
-    CreateThread(containerLoop)
-    CreateThread(npcLoop)
+    CreateThread(slowLoop)
 end
 
 function Ruin.Stop()
     if not Ruin.active then return end
     Ruin.active = false
-    if panelOpen then closePanel() end
-    clearBlips()
-    clearCrew()
-    despawnNpcs()
-    for id in pairs(props) do removeProp(id) end
-    containers, props = {}, {}
+    closeScreen()
+    stopDeathCam()
+    removeAllZombies()
+    removeFarmNpc()
+    removeZoneNpcs()
+    removeStashes()
+    removeBags()
+    removeZoneBlips()
+    clearSquad()
+    clearMarkers()
+    inFarm, inSafe, leaving, dead, healing = false, false, false, false, false
+    leaveToken = leaveToken + 1
+    squad, inv = {}, nil
     local ped = PlayerPedId()
-    SetEntityInvincible(ped, false)
-    if IsEntityDead(ped) or IsPedFatallyInjured(ped) then
+    if isDead(ped) then
         local p = GetEntityCoords(ped)
-        NetworkResurrectLocalPlayer(p.x, p.y, p.z, 0.0, 0, false)
-        TriggerEvent('esx:onPlayerSpawn')
+        ped = resurrect({ x = p.x, y = p.y, z = p.z, h = 0.0 })
     end
-    RemoveAllPedWeapons(PlayerPedId(), true)
-    dead, busy, nearNpc, nearCorpse = false, false, nil, nil
+    SetEntityInvincible(ped, false)
+    ResetEntityAlpha(ped)
+    NetworkSetFriendlyFireOption(true)
+    SetEntityProofs(ped, false, false, false, false, false, false, false, false)
+    SetPedRagdollOnCollision(ped, false)
+    SetPedCanRagdoll(ped, true)
+    RemoveAllPedWeapons(ped, true)
+    DisplayRadar(false)
+    PVP.SendUI('ruin:squad', false)
     PVP.SendUI('ruin:stop')
 end
 
+--- Volta ao lobby (NPC LOBBY ou /lobby). O servidor recusa em combate fora de uma safe zone.
 function Ruin.Leave()
-    local res = PVP.Localize(lib.callback.await('pvp:ruin:leave', false))
-    if not res.ok then notify('error', res.error) return res end
+    local res = lib.callback.await('pvp:ruin:leave', false)
+    if type(res) ~= 'table' or not res.ok then
+        feed(type(res) == 'table' and res.error or Config.Text.ServerError, 'error')
+        return PVP.Localize(res)
+    end
     Ruin.Stop()
     Wait(200)
     PVP.OpenLobby()
-    return res
+    return PVP.Localize(res)
 end
 
 RegisterNUICallback('ruin:enter', function(_, cb)
     local res = PVP.Localize(lib.callback.await('pvp:ruin:enter', false))
     cb(res)
-    if res.ok then start(res) end
+    if res.ok and not Ruin.active then start(res) end
 end)
 
 AddEventHandler('onResourceStop', function(resource)
     if resource ~= GetCurrentResourceName() or not Ruin.active then return end
-    SetEntityInvincible(PlayerPedId(), false)
-    for _, ped in ipairs(GetGamePool('CPed')) do
-        if not IsPedAPlayer(ped) and isZombie(ped) and NetworkGetEntityOwner(ped) == PlayerId() then deletePed(ped) end
+    SetNuiFocus(false, false)
+    stopDeathCam()
+    for _, zb in ipairs(zombies) do
+        if zb.object and DoesEntityExist(zb.object) then DeleteEntity(zb.object) end
+        if DoesEntityExist(zb.entity) then DeleteEntity(zb.entity) end
     end
-    for id in pairs(props) do removeProp(id) end
-    despawnNpcs()
-    clearCrew()
-    clearBlips()
+    removeFarmNpc()
+    removeZoneNpcs()
+    removeStashes()
+    for _, b in pairs(bags) do
+        if b.entity and DoesEntityExist(b.entity) then DeleteEntity(b.entity) end
+    end
+    removeZoneBlips()
+    clearSquad()
+    clearMarkers()
+    local ped = PlayerPedId()
+    SetEntityInvincible(ped, false)
+    ResetEntityAlpha(ped)
 end)
