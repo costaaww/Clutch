@@ -154,7 +154,7 @@ function showLogin(msg, closed) {
   clearInterval(refreshTimer);
   $('#root').innerHTML = `<div class="login"><div class="brand" style="justify-content:center;font-size:18px"><b>CLUTCH</b> Administração</div>
   <div class="card"><p class="mute" style="margin-top:0">${esc(msg)}</p>
-  ${closed ? '' : `<p>Para entrar neste dispositivo (iPhone), gera um código no painel no PC (Servidor → Dispositivos) ou escreve <b>/paineldispositivo</b> no jogo.</p>
+  ${closed ? '' : `<p>Para entrar neste dispositivo (iPhone), escreve o código que te foi dado (consola do servidor: <b>pvp_painel_codigo</b>) ou gera um num dispositivo já emparelhado (Servidor → Dispositivos).</p>
   <label class="f">Código de 8 algarismos<input id="pc" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="1234 5678"></label>
   <label class="f" style="margin-top:10px">Nome deste dispositivo<input id="pl" maxlength="40" value="${/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : 'Browser'}"></label>
   <div class="row" style="margin-top:14px"><button class="btn p" id="pb">Emparelhar</button><button class="btn" id="pr">Tentar outra vez</button></div>`}

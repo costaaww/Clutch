@@ -2,11 +2,12 @@
 -- ecrãs, server/screens.lua). Mostra estatísticas, jogadores, retenção, pagamentos Tebex, contas, registo da staff, e
 -- deixa avisar, expulsar, banir, dar Coins/VIP, mudar cargos, reiniciar, mexer no Discord e emparelhar dispositivos.
 --
--- Só o dono entra (pedido do Antonio, 19/12): as contas com o ID fixo em `pvp_painel_owners` (convar, lista "1,2").
---   * pelo IP: os IPs com que essas contas jogaram nos últimos OwnerIpDays dias (pvp_player_ids) e o de agora, ou
---   * por um dispositivo emparelhado (iPhone): o painel aberto pelo IP (ou /paineldispositivo no jogo) dá um código de
---     8 algarismos válido 10 min; no telemóvel escreve-se o código e o browser guarda uma chave (só o hash fica no
---     servidor, em KVP). Os dispositivos veem-se e revogam-se no painel.
+-- Só o dono entra (pedido do Antonio, 19/12; sem depender do ID no jogo):
+--   * por um dispositivo emparelhado (iPhone, PC): um código de 8 algarismos válido 10 min, dado pela consola do servidor
+--     (pvp_painel_codigo), pelo painel já aberto (Servidor > Dispositivos) ou por /paineldispositivo no jogo; o browser
+--     guarda uma chave e só o hash fica no servidor (KVP). Os dispositivos veem-se e revogam-se no painel.
+--   * opcional, pelo IP: se a convar `pvp_painel_owners` tiver IDs fixos ("1,2"), os IPs com que essas contas jogaram
+--     nos últimos OwnerIpDays dias também entram. Nome mostrado: convar pvp_painel_owner_name (defeito Antonio).
 -- Cada pedido leva a sessão (?s=…), que só se obtém com o JSON do login: outro site não a consegue ler, por isso não
 -- consegue mandar ações em nome do dono (CSRF).
 --
@@ -92,7 +93,7 @@ local function refreshOwnerIps()
     ownerIps = ips
 end
 
-local function ownerName() return owner and owner.name or 'Dono' end
+local function ownerName() return owner and owner.name or GetConvar('pvp_painel_owner_name', 'Antonio') end
 local function by(s) return ('%s (painel)'):format(s and s.name or ownerName()) end
 --- Quem fica como autor nos bans/desbans (a conta do dono).
 local function actor(s) return { identifier = owner and owner.identifier or nil, name = by(s) } end
@@ -516,12 +517,10 @@ function Actions.kick(s, q)
 end
 
 function Actions.ban(s, q)
-    if not owner then return fail('Define a convar pvp_painel_owners com o teu ID.') end
     return Admin.Ban(actor(s), { pid = q.pid, reason = q.reason, hours = int(q.hours) })
 end
 
 function Actions.unban(s, q)
-    if not owner then return fail('Define a convar pvp_painel_owners com o teu ID.') end
     return Admin.Unban(actor(s), { pid = q.pid })
 end
 
@@ -707,7 +706,6 @@ end
 local loginTries = {} -- [ip] = { n, at }
 R['GET /api/admin/login'] = function(req, res, _, query)
     local ip = Screens.IpOf(req.address)
-    if #ownerPids() == 0 then return reply(res, 403, { error = 'O painel está fechado: falta a convar pvp_painel_owners.', closed = true }) end
     local dev = query.dev and query.dev ~= '' and hash(query.dev) or nil
     if dev and devices[dev] then
         devices[dev].used = now()
@@ -725,7 +723,7 @@ R['GET /api/admin/login'] = function(req, res, _, query)
 end
 
 R['GET /api/admin/pair'] = function(req, res, _, query)
-    if not pairing or pairing.exp < now() then return reply(res, 403, { error = 'Não há código ativo. Gera um no painel (no PC) ou com /paineldispositivo no jogo.' }) end
+    if not pairing or pairing.exp < now() then return reply(res, 403, { error = 'Não há código ativo. Pede um código novo.' }) end
     pairing.tries = pairing.tries + 1
     if pairing.tries > 5 then
         pairing = nil
@@ -798,6 +796,14 @@ api('job', function(_, res, q)
     reply(res, 200, j.result)
 end)
 
+-- pvp_painel_codigo (só na consola do servidor): código para emparelhar um dispositivo sem ID no jogo (o primeiro
+-- iPhone/PC do dono). Aparece no log do servidor.
+RegisterCommand('pvp_painel_codigo', function(src)
+    if src ~= 0 then return end
+    local code = startPairing()
+    print(('[pvp] painel de administração: código para emparelhar %s %s (10 min, uma vez)'):format(code:sub(1, 4), code:sub(5)))
+end, true)
+
 -- /paineldispositivo (só o dono, no jogo): código para emparelhar o telemóvel sem estar ao PC.
 RegisterCommand('paineldispositivo', function(src)
     local p = PVP.Players[src]
@@ -808,5 +814,5 @@ RegisterCommand('paineldispositivo', function(src)
     PVP.Notify(src, 'info', text)
 end, false)
 
-print(('[pvp] painel de administração: %sadmin (só para as contas de pvp_painel_owners: %s)'):format(Screens.SiteUrl(),
-    #ownerPids() > 0 and table.concat(ownerPids(), ', ') or 'nenhuma, está fechado'))
+print(('[pvp] painel de administração: %sadmin (dispositivos emparelhados%s)'):format(Screens.SiteUrl(),
+    #ownerPids() > 0 and (' e IPs das contas ' .. table.concat(ownerPids(), ', ')) or ''))
