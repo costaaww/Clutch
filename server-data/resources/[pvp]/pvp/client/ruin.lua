@@ -318,6 +318,9 @@ local MAP_LEVELS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 local mapData, mapBuilding = nil, false
 
 local function mapCell(x, y)
+    -- Os natives do GTA querem float: um inteiro do Lua (MinX, Step...) chega ao jogo como outro número e o mapa saía
+    -- só com um retângulo cinzento (só o canto com x e y positivos tinha terra, toda à mesma altura).
+    x, y = x + 0.0, y + 0.0
     local top = GetHeightmapTopZForPosition(x, y)
     if not top or top <= 0.5 then return '.' end
     local water, wz = GetWaterHeightNoWaves(x, y, top + 100.0)
@@ -328,17 +331,21 @@ local function mapCell(x, y)
 end
 
 --- Faz o mapa aos poucos (meia linha por frame) e guarda-o até sair do jogo. Se o jogo não der a altura do terreno
---- (quase tudo água ou quase tudo terra), fica a grelha.
+--- (quase tudo água, quase tudo terra ou terra toda à mesma altura), fica a grelha.
 local function buildMap()
     if mapData or mapBuilding then return end
     mapBuilding = true
     local rows, land, total, budget = {}, 0, 0, 0
+    local heights, kinds = {}, 0 -- alturas diferentes na terra: o mapa a sério tem dezenas
     local x = MAP.MaxX
     while x > MAP.MinX do
         local cells, y = {}, MAP.MaxY
         while y > MAP.MinY do
             local c = mapCell(x, y)
-            if c ~= '.' then land = land + 1 end
+            if c ~= '.' then
+                land = land + 1
+                if not heights[c] then heights[c] = true; kinds = kinds + 1 end
+            end
             total = total + 1
             cells[#cells + 1] = c
             y = y - MAP.Step
@@ -350,8 +357,8 @@ local function buildMap()
     end
     mapBuilding = false
     local share = land / math.max(1, total)
-    if share < 0.05 or share > 0.95 then
-        print(('[pvp] ruína: o mapa do teleporte ficou sem terreno (%.0f%% terra); fica a grelha'):format(share * 100))
+    if share < 0.05 or share > 0.95 or kinds < 4 then
+        print(('[pvp] ruína: o mapa do teleporte ficou sem terreno (%.0f%% terra, %d alturas); fica a grelha'):format(share * 100, kinds))
         return
     end
     mapData = { minX = MAP.MinX, maxX = MAP.MaxX, minY = MAP.MinY, maxY = MAP.MaxY, rows = rows }
