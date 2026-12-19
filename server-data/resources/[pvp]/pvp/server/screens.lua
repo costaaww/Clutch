@@ -131,42 +131,86 @@ routes['GET /api/discord'] = function(_, res)
         :format(urlencode(id), urlencode(uri), state))
 end
 
+-- O FXServer não entrega respostas dadas mais tarde (depois de um PerformHttpRequest): a resposta perde-se e o browser
+-- fica sem a sessão. Por isso o callback responde logo com uma página "A confirmar…" que vai perguntando a
+-- api/finish até a troca com o Discord acabar. O callback pode chegar 2 vezes com o mesmo state: só a 1.ª conta.
+local logins = {} -- [state] = { done = bool, token, name, error, expires }
+
+local function waitingPage(res, state)
+    res.writeHead(200, { ['Content-Type'] = 'text/html; charset=utf-8', ['Cache-Control'] = 'no-store' })
+    res.send(([[<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><title>Clutch · Painel da staff</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d12;color:#e8eaef;font:15px system-ui,sans-serif}</style>
+</head><body><div id="m">A confirmar com o Discord…</div><script>
+(function () {
+  var tries = 0
+  function go(q) { location.replace('../' + q) }
+  function ask() {
+    fetch('finish?state=%s&_=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json() }).then(function (d) {
+      if (d.token) { try { localStorage.setItem('clutchStaffToken', d.token) } catch (e) {} return go('?t=' + encodeURIComponent(d.token)) }
+      if (d.error) return go('?erro=' + encodeURIComponent(d.error))
+      if (++tries > 40) return go('?erro=' + encodeURIComponent('O Discord demorou demasiado. Tenta outra vez.'))
+      setTimeout(ask, 500)
+    }).catch(function () { if (++tries > 40) return go(''); setTimeout(ask, 1000) })
+  }
+  ask()
+})()
+</script></body></html>]]):format(state))
+end
+
 routes['GET /api/callback'] = function(_, res, _, query)
     local id, secret, uri = discordConfig()
-    local state = query.state or ''
+    local state = (query.state or ''):match('^%w+$') or ''
+    if logins[state] then return waitingPage(res, state) end -- 2.ª chamada com o mesmo state
     if not id or not states[state] or states[state] < now() then return loginError(res, 'O login expirou. Tenta outra vez.') end
     states[state] = nil
     if (query.code or '') == '' then return loginError(res, 'Login cancelado no Discord.') end
+    local login = { done = false, expires = now() + 120 }
+    logins[state] = login
+    local function fail(text) login.done, login.error = true, text end
     local form = ('client_id=%s&client_secret=%s&grant_type=authorization_code&code=%s&redirect_uri=%s')
         :format(urlencode(id), urlencode(secret), urlencode(query.code), urlencode(uri))
     PerformHttpRequest('https://discord.com/api/v10/oauth2/token', function(status, body)
         local ok, tok = pcall(json.decode, body or '')
         if status ~= 200 or not ok or type(tok) ~= 'table' or not tok.access_token then
             print(('^1[pvp] painel da staff: o Discord recusou o login (HTTP %s)^7'):format(tostring(status)))
-            return loginError(res, 'O Discord recusou o login. Tenta outra vez.')
+            return fail('O Discord recusou o login. Tenta outra vez.')
         end
         PerformHttpRequest('https://discord.com/api/v10/users/@me', function(status2, body2)
             local ok2, user = pcall(json.decode, body2 or '')
             if status2 ~= 200 or not ok2 or type(user) ~= 'table' or not user.id then
-                return loginError(res, 'Não consegui ler a tua conta do Discord.')
+                return fail('Não consegui ler a tua conta do Discord.')
             end
             CreateThread(function()
                 local roles = Whitelist.FetchRoles(user.id)
                 local name = user.global_name or user.username or tostring(user.id)
                 if not allowedRoles(roles) then
                     print(('[pvp] painel da staff: recusado %s (Discord %s), sem cargo de staff'):format(name, user.id))
-                    return loginError(res, roles and 'A tua conta do Discord não tem o cargo de Staff nem de Owner.'
+                    return fail(roles and 'A tua conta do Discord não tem o cargo de Staff nem de Owner.'
                         or 'Não consegui ler os teus cargos no Discord do Clutch (tens de estar no servidor).')
                 end
                 local token = randomToken(40)
                 sessions[token] = { name = name, discord = user.id, expires = now() + C.SessionHours * 3600, seen = now(), checked = now() }
                 print(('[pvp] painel da staff: entrou %s (Discord %s)'):format(name, user.id))
-                -- A sessão vai num cookie e também no endereço (?t=): o site guarda-a e limpa o endereço.
-                redirect(res, Screens.SiteUrl() .. '?t=' .. token,
-                    ('pvp_painel=%s; Path=/%s/painel/; Max-Age=%d; HttpOnly; SameSite=Lax'):format(token, RES, C.SessionHours * 3600))
+                login.done, login.token, login.name = true, token, name
             end)
         end, 'GET', '', { Authorization = 'Bearer ' .. tok.access_token })
     end, 'POST', form, { ['Content-Type'] = 'application/x-www-form-urlencoded' })
+    waitingPage(res, state)
+end
+
+routes['GET /api/finish'] = function(_, res, _, query)
+    local state = query.state or ''
+    local login = logins[state]
+    for k, v in pairs(logins) do if v.expires < now() then logins[k] = nil end end
+    if not login then return reply(res, 200, { error = 'O login expirou. Tenta outra vez.' }) end
+    if not login.done then return reply(res, 200, { wait = true }) end
+    logins[state] = nil
+    if login.error then return reply(res, 200, { error = login.error }) end
+    res.writeHead(200, {
+        ['Content-Type'] = 'application/json; charset=utf-8', ['Cache-Control'] = 'no-store',
+        ['Set-Cookie'] = ('pvp_painel=%s; Path=/%s/painel/; Max-Age=%d; HttpOnly; SameSite=Lax'):format(login.token, RES, C.SessionHours * 3600),
+    })
+    res.send(json.encode({ token = login.token, name = login.name }))
 end
 
 routes['GET /api/logout'] = function(req, res, _, query)
