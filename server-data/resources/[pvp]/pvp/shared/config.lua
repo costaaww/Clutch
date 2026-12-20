@@ -1032,12 +1032,12 @@ Config.Anticheat = {
         RecordRatio = 0.5,
         RecordSeconds = 120,    -- o suspeito grava durante isto depois do último sinal
         ClipSeconds = 10,       -- duração do clip guardado no report
-        ClipFps = 3,
+        ClipFps = 8,            -- 20/12 (Antonio): mais fluido; era 3. Cada captura custa uns ms ao suspeito, por isso não mais.
         ClipWidth = 480,
-        ClipQuality = 0.45,
-        MaxFrames = 40,
+        ClipQuality = 0.4,
+        MaxFrames = 110,        -- (ClipSeconds + 2) × ClipFps = 96, com folga
         MaxFrameBytes = 90000,
-        MaxClipBytes = 2500000,
+        MaxClipBytes = 4000000,
         ClipDays = 30,          -- clips mais antigos são apagados no arranque
         ClipKinds = { magicbullet = true, silentaim = true, aimbot = true },
     },
