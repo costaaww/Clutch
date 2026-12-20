@@ -762,7 +762,20 @@ end
 
 local R = Screens.Routes
 Screens.AdminSession = session -- os ecrãs (api/players e api/live do server/screens.lua) também aceitam esta sessão
-local reply = Screens.Reply
+-- Com jogadores ligados o HTTP do FXServer não acaba respostas grandes (> ~16 KB) e o browser fica "a carregar".
+-- Uma resposta maior que BlobPart fica guardada aqui e o browser pede as partes em paralelo a api/admin/blob.
+local BlobPart, blobs, blobSeq = 8 * 1024, {}, 0
+local function reply(res, status, body)
+    local text = body and json.encode(body) or '{}'
+    if #text <= BlobPart then
+        res.writeHead(status, { ['Content-Type'] = 'application/json; charset=utf-8', ['Cache-Control'] = 'no-store' })
+        return res.send(text)
+    end
+    for k, b in pairs(blobs) do if now() - b.at > 60 then blobs[k] = nil end end
+    blobSeq = blobSeq + 1
+    blobs[blobSeq] = { text = text, at = now() }
+    Screens.Reply(res, 200, { blob = blobSeq, parts = math.ceil(#text / BlobPart), status = status })
+end
 
 local function api(path, fn)
     R['GET /api/admin/' .. path] = function(req, res, _, query)
@@ -886,6 +899,12 @@ api('discord', function(_, res, q)
 end)
 api('console', function(_, res, q)
     reply(res, 200, { lines = consoleSince(int(q.since) or 0), seq = consoleSeq, listening = RegisterConsoleListener ~= nil })
+end)
+api('blob', function(_, res, q)
+    local b, i = blobs[int(q.id) or 0], int(q.i)
+    if not b or not i or i < 0 or i * BlobPart >= #b.text then return Screens.Reply(res, 404, { error = 'Já não existe.' }) end
+    res.writeHead(200, { ['Content-Type'] = 'application/octet-stream', ['Cache-Control'] = 'no-store' })
+    res.send(b.text:sub(i * BlobPart + 1, (i + 1) * BlobPart))
 end)
 api('devices', function(_, res) reply(res, 200, { list = devicesList(), pairing = pairing and { left = pairing.exp - now() } or nil }) end)
 api('meta', function(_, res)

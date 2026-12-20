@@ -130,12 +130,43 @@ async function call(path, params = {}, tries = 0) {
   const u = new URL(BASE + 'api/admin/' + path, location.origin);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) u.searchParams.set(k, v);
   if (S) u.searchParams.set('s', S);
-  const r = await fetch(u, { cache: 'no-store' });
+  // Pedido pendurado (acontece com o servidor cheio): desiste ao fim de uns segundos e tenta outra vez (ações não).
+  let r;
+  for (let t = 0; ; t++) {
+    try { r = await fetchT(u, 4000 + t * 2000); break; }
+    catch (e) { if (path === 'action' || t >= 3) throw new Error('O servidor não respondeu. Tenta outra vez.'); await sleep(150); }
+  }
   let j = {}; try { j = await r.json(); } catch (e) {}
-  if (r.status === 202 && tries < 60) { await sleep(250 + tries * 30); const { fresh, ...rest } = params; return call(path, rest, tries + 1); }
-  if (r.status === 401 && j.relogin && tries < 2) { if (await login()) return call(path, params, tries + 1); }
-  if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
+  let status = r.status;
+  if (j && j.blob) { status = j.status; j = await getBlob(j); }
+  if (status === 202 && tries < 100) { await sleep(150 + Math.min(tries, 20) * 15); const { fresh, ...rest } = params; return call(path, rest, tries + 1); }
+  if (status === 401 && j.relogin && tries < 2) { if (await login()) return call(path, params, tries + 1); }
+  if (status < 200 || status > 299) throw new Error(j.error || ('Erro ' + status));
   return j;
+}
+async function fetchT(u, ms) {
+  const c = new AbortController(), to = setTimeout(() => c.abort(), ms);
+  try { return await fetch(u, { cache: 'no-store', signal: c.signal }); } finally { clearTimeout(to); }
+}
+// Resposta grande vem aos bocados (o servidor não acaba respostas grandes com jogadores ligados).
+async function getBlob(b) {
+  const one = async (i) => {
+    for (let t = 0; t < 6; t++) {
+      try {
+        const u = new URL(BASE + 'api/admin/blob', location.origin);
+        for (const [k, v] of Object.entries({ id: b.blob, i, s: S })) u.searchParams.set(k, v);
+        const r = await fetchT(u, 3000 + t * 1000);
+        if (r.ok) return new Uint8Array(await r.arrayBuffer());
+        if (r.status === 404) break;
+      } catch (e) {}
+      await sleep(100 * (t + 1));
+    }
+    throw new Error('Não deu para carregar. Tenta outra vez.');
+  };
+  const parts = await Promise.all(Array.from({ length: b.parts }, (_, i) => one(i)));
+  const all = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); let o = 0;
+  for (const x of parts) { all.set(x, o); o += x.length; }
+  return JSON.parse(new TextDecoder().decode(all));
 }
 
 async function act(name, params = {}, quiet) {
@@ -302,7 +333,11 @@ async function raw(path, params = {}, again) {
   const u = new URL(BASE + 'api/' + path, location.origin);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   u.searchParams.set('s', S);
-  const r = await fetch(u, { cache: 'no-store' });
+  let r;
+  for (let t = 0; ; t++) {
+    try { r = await fetchT(u, 3000 + t * 1500); break; }
+    catch (e) { if (t >= 2) throw new Error('O servidor não respondeu.'); }
+  }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && !again && await login()) return raw(path, params, true);
   if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
