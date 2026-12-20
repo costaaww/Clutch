@@ -115,10 +115,40 @@ local function enter(src)
 end
 
 --- Sai do FFA. toLobby: volta ao bucket do lobby (não quando sai do jogo).
+-- Rádio no FFA (pedido do Antonio, 20/12): o grupo (party) fala entre si pela rádio do pma-voice, como numa
+-- partida. Canal = RadioBase + id do grupo; quem está sozinho fica sem canal. O canal só aceita quem está no FFA
+-- nesse grupo (addChannelCheck), para ninguém entrar na rádio dos outros pedindo o canal no client.
+local RADIO_BASE = F.RadioBase or 900000
+local radioChecks = {} -- [canal] = true
+
+local function voiceReady() return GetResourceState('pma-voice') == 'started' end
+
+function Ffa.RadioChannel(src)
+    local party = Party and Party.Get and Party.Get(src)
+    if not party or #(party.members or {}) < 2 then return 0 end
+    return RADIO_BASE + party.id
+end
+
+local function setRadio(src, channel)
+    local st = players[src]
+    if not st or st.radio == channel or not voiceReady() then return end
+    if channel ~= 0 and not radioChecks[channel] then
+        radioChecks[channel] = true
+        exports['pma-voice']:addChannelCheck(channel, function(id)
+            return players[id] ~= nil and players[id].radio == channel
+        end)
+    end
+    st.radio = channel -- antes do setPlayerRadio: o check do canal já tem de o deixar entrar
+    exports['pma-voice']:setPlayerRadio(src, channel)
+end
+
 local function leave(src, dropped)
-    if not players[src] then return end
+    local st = players[src]
+    if not st then return end
     players[src] = nil
     if dropped then return end
+    -- Sai da rádio do FFA (numa partida a seguir, o Game.Start põe a da equipa).
+    if st.radio and st.radio ~= 0 and voiceReady() and not Game.PlayerState(src) then exports['pma-voice']:setPlayerRadio(src, 0) end
     local ped = GetPlayerPed(src)
     if ped ~= 0 then RemoveAllPedWeapons(ped, true); SetPedArmour(ped, 0) end
     -- Se já está numa partida, a partida trata do bucket (Game.Start).
@@ -145,6 +175,7 @@ CreateThread(function()
             local want = wants(src, p)
             if want and not players[src] then enter(src)
             elseif not want and players[src] then leave(src) end
+            if players[src] then setRadio(src, Ffa.RadioChannel(src)) end -- o grupo pode mudar durante o FFA
         end
         for src in pairs(players) do
             if not PVP.Players[src] then players[src] = nil end

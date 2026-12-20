@@ -94,6 +94,7 @@ Config.Ffa = {
     Bounds = 170.0,                                 -- quem se afasta mais do que isto do centro volta a nascer
     RespawnSeconds = 3,
     Armour = 100,
+    RadioBase = 900000,                             -- rádio do grupo no FFA = base + id do grupo (as partidas usam 60000+)
 }
 
 Config.Veto = {

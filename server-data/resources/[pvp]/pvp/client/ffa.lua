@@ -155,12 +155,34 @@ local function stopInfiniteAmmo(ped)
     infinite = {}
 end
 
+-- Rádio do grupo no FFA: a mesma tecla das partidas (Definições → Teclas → Falar na rádio). O canal é o
+-- servidor que o põe (server/ffa.lua); aqui só se carrega/larga o +radiotalk do pma-voice.
+local radioDown = false
+
+local function radioKey()
+    local control = Config.Keys.Options[PVP.Keys().radio]
+    if not control then return end
+    DisableControlAction(0, control, true)
+    if IsDisabledControlJustPressed(0, control) and not radioDown then
+        radioDown = true
+        ExecuteCommand('+radiotalk')
+    elseif radioDown and not IsDisabledControlPressed(0, control) then
+        radioDown = false
+        ExecuteCommand('-radiotalk')
+    end
+end
+
+local function radioRelease()
+    if radioDown then radioDown = false; ExecuteCommand('-radiotalk') end
+end
+
 local function loop()
     local my = token
     local deadSince, outSent, ammoAt = nil, 0, 0
     while Ffa.active do
         local ped = PlayerPedId()
         promptKeys()
+        radioKey()
         SetPlayerCanDoDriveBy(PlayerId(), false)
         if GetGameTimer() - ammoAt > 250 then
             ammoAt = GetGameTimer()
@@ -214,6 +236,7 @@ function Ffa.Stop(lobby)
         ped = PlayerPedId()
     end
     stopInfiniteAmmo(ped)
+    radioRelease()
     RemoveAllPedWeapons(ped, true)
     SetPedArmour(ped, 0)
     SetPlayerCanDoDriveBy(PlayerId(), true)
