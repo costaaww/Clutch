@@ -23,6 +23,16 @@ local function fail(message) return { ok = false, error = message } end
 -- Intervalo: troca de lados depois de RoundsToWin - 1 rondas (9 com RoundsToWin = 10).
 local HALF = cfg.RoundsToWin - 1
 
+-- Partidas do torneio (match.tournament): regras próprias de shared/tournament_rules.lua (game.rules = TR).
+local TR = TournamentRules
+for _, id in ipairs(TR.Weapons) do assert(Weapons.ById[id] and Weapons.ById[id].category == 'primary', 'TournamentRules: arma ' .. id) end
+assert(Weapons.ById[TR.Pistol] and Weapons.ById[TR.DefaultWeapon], 'TournamentRules: pistola/arma por defeito')
+local TOURNAMENT_CATALOG = {}
+for _, id in ipairs(TR.Weapons) do
+    local w = Weapons.ById[id]
+    TOURNAMENT_CATALOG[#TOURNAMENT_CATALOG + 1] = { id = w.id, label = w.label, category = w.category, price = 0 }
+end
+
 -- Catálogo da fase de compra (igual para todos).
 local CATALOG = {}
 for _, w in ipairs(Weapons.List) do
@@ -146,7 +156,7 @@ local function state(game, src)
     local items = {}
     for _, def in ipairs(cfg.Items) do
         items[#items + 1] = { id = def.id, label = def.label, key = def.key, count = me.items[def.id] or 0, price = def.price, max = def.max,
-            sellable = me.bought['item:' .. def.id] or 0 }
+            sellable = me.bought['item:' .. def.id] or 0, infinite = game.rules and TR.Infinite[def.id] or nil }
     end
 
     local teams = {}
@@ -161,13 +171,19 @@ local function state(game, src)
         teams[side] = list
     end
 
+    local rules = game.rules
+    local pick = rules ~= nil and game.phase == 'buy' and me.alive and not me.left and not TR.IsPistolRound(game.round)
+    local swapped
+    if rules then swapped = game.swappedNow == true else swapped = game.round == HALF + 1 end
     return {
         mode = game.match.mode,
         myId = src,
         map = game.map.label,
         round = game.round,
-        roundsToWin = cfg.RoundsToWin,
-        swapped = game.round == HALF + 1 and game.phase == 'buy', -- primeira preparação depois da troca
+        roundsToWin = rules and TR.ToWin or cfg.RoundsToWin,
+        swapped = swapped and game.phase == 'buy', -- primeira preparação depois da troca
+        -- Torneio: rondas de pistola, prolongamento e matchpoint (nil nas partidas normais).
+        tournament = rules and TR.Info(game.round, game.score, game.phase) or nil,
         phase = game.phase,
         timeLeft = math.max(0, game.deadline - GetGameTimer()) / 1000, -- segundos com décimas (a contagem 3, 2, 1 da NUI usa-o)
         -- Tempestade: zonas desta ronda e ms desde o início da ronda ao vivo (nil na compra: começa quando timeLeft acabar).
@@ -183,8 +199,10 @@ local function state(game, src)
             pistol = me.pistol,
             -- Armas compradas nesta ronda (podem ser vendidas): slot = true.
             sellable = { primary = me.bought.primary ~= nil, pistol = me.bought.pistol ~= nil },
-            canBuy = game.phase == 'buy' and me.alive and not me.left,
-            catalog = CATALOG,
+            -- No torneio "comprar" é escolher a arma (sem dinheiro), e só nas rondas que não são de pistola.
+            canBuy = (rules and pick) or (not rules and game.phase == 'buy' and me.alive and not me.left),
+            catalog = rules and TOURNAMENT_CATALOG or CATALOG,
+            choice = rules and (TR.Allowed(me.choice) and me.choice or TR.DefaultWeapon) or nil,
         },
         items = items,
     }
@@ -213,7 +231,7 @@ local function spectatorState(game)
         end
     end
     return { round = game.round, phase = game.phase, score = game.score, teams = teams, labels = labels or false,
-        tournament = info ~= nil }
+        tournament = info ~= nil, rules = game.rules and TR.Info(game.round, game.score, game.phase) or false }
 end
 
 local function push(game, only)
@@ -1211,9 +1229,19 @@ local function startRound(game)
     game.phase, game.roundWinner = 'buy', nil
     game.combat = {}
     for _, pl in pairs(game.players) do pl.killedBy = nil end
-    game.deadline = GetGameTimer() + cfg.BuyTime * 1000
+    local rules = game.rules
+    local prep = rules and not TR.IsPistolRound(game.round) and TR.PrepTime or cfg.BuyTime
+    game.deadline = GetGameTimer() + prep * 1000
 
-    if game.round == HALF + 1 then
+    if rules then
+        -- Torneio: troca de lados antes da 6 e a cada ronda do prolongamento depois da 11; sem economia.
+        game.swappedNow = TR.SwapsBefore(game.round)
+        if game.swappedNow then
+            Game.SwapSides(game)
+            for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.TournamentSwapped) end
+        end
+        for _, pl in pairs(game.players) do TR.Loadout(pl, game.round) end
+    elseif game.round == HALF + 1 then
         Game.SwapSides(game)
         game.lossStreak = { attackers = 0, defenders = 0 }
         for _, pl in pairs(game.players) do resetEconomy(pl) end -- economia recomeça: dinheiro inicial e só a pistola
@@ -1340,7 +1368,11 @@ local function endRound(game, winner)
         if not pl.left then addMoney(pl, pl.side == winner and E.Win or lossReward) end
     end
     game.deadline = GetGameTimer() + cfg.RoundEndTime * 1000
-    game.winner = Game.Winner(game.score, cfg.RoundsToWin)
+    if game.rules then
+        game.winner = TR.Winner(game.score, game.round) -- 6 rondas, ou 2 de vantagem no prolongamento
+    else
+        game.winner = Game.Winner(game.score, cfg.RoundsToWin)
+    end
     push(game)
     for _, src in ipairs(active(game)) do sendCombat(game, src, true) end
 end
@@ -1586,6 +1618,7 @@ function Game.Start(match)
         spectators = {}, -- [src] = true (admins a assistir)
         phase = 'loading', deadline = math.huge, -- até a primeira ronda começar
         stormRadius = STORM and Storm.StartRadius(map, match.mode) or nil,
+        rules = match.tournament and TR or nil, -- partida do torneio: regras de shared/tournament_rules.lua
     }
 
     for _, side in ipairs(SIDES) do
@@ -1969,6 +2002,13 @@ lib.callback.register('pvp:game:buy', function(src, data)
     data = type(data) == 'table' and data or {}
     local item, weapon = ITEMS[data.item], Weapons.ById[data.weapon]
     if not item and not weapon then return fail(T.InvalidWeapon) end
+    if game.rules then -- torneio: só se escolhe a arma principal (fica para as rondas seguintes)
+        if item or not TR.Allowed(weapon.id) then return fail(T.InvalidWeapon) end
+        if TR.IsPistolRound(game.round) then return fail(T.TournamentPistolOnly) end
+        pl.choice, pl.primary = weapon.id, weapon.id
+        push(game, src)
+        return { ok = true }
+    end
     local err = item and Game.BuyItem(pl, item) or (not item and Game.Buy(pl, weapon))
     if err then return fail(err) end
     push(game)
@@ -1981,6 +2021,7 @@ lib.callback.register('pvp:game:sell', function(src, data)
     local pl = game and game.players[src]
     if not pl or game.phase ~= 'buy' or not pl.alive or pl.left then return fail(T.BuyClosed) end
     if not Utils.Throttle(src, 'game:buy', 200) then return fail(T.TooFast) end
+    if game.rules then return fail(T.CannotSell) end -- torneio: não há compras
 
     data = type(data) == 'table' and data or {}
     local item, weapon = ITEMS[data.item], Weapons.ById[data.weapon]
@@ -2003,7 +2044,7 @@ lib.callback.register('pvp:game:use', function(src, data)
     if not def then return fail(T.NotInGame) end
     if (pl.items[def.id] or 0) <= 0 then return fail(T.NoItem:format(def.label:lower())) end
 
-    pl.items[def.id] = pl.items[def.id] - 1
+    if not (game.rules and TR.Infinite[def.id]) then pl.items[def.id] = pl.items[def.id] - 1 end -- torneio: colete/medkit infinitos
     pl.usedAt = GetGameTimer() -- anti-batota: a vida/colete pode subir agora
     if def.armour then SetPedArmour(GetPlayerPed(src), def.armour) end
     push(game, src)

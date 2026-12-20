@@ -3178,3 +3178,43 @@ kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; p
 .tn-live-wait { font-size: 12px; color: var(--muted); }
 .tn-live-error { font-size: 12px; color: var(--accent); }
 .tn-live-btn { margin-left: auto; }
+
+/* ---------------------------------------------------------------- torneio: ronda, .50, MATCHPOINT e menu de armas
+   (components/TournamentMenu.tsx; regras em shared/tournament_rules.lua). Só transform/opacity nas animações. */
+.hud-tour { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; pointer-events: none; animation: tour-drop .35s cubic-bezier(.22, 1, .36, 1) both; }
+.hud-tour-round { padding: 3px 10px; background: rgba(10,12,16,.82); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
+.hud-tour-tag { padding: 3px 9px; font-size: 11px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; color: #fff; animation: tour-pop .4s cubic-bezier(.22, 1, .36, 1) both; }
+.hud-tour-tag.pistol { background: var(--warn); color: #15110a; }
+.hud-tour-tag.mp { background: var(--accent); box-shadow: 0 0 18px rgba(255, 79, 94, .45); animation: tour-pop .4s cubic-bezier(.22, 1, .36, 1) both, tour-glow 1.6s ease-in-out .4s infinite; }
+.hud-tour-tag.mp.mine, .hud-tour-tag.mp.atk { background: var(--accent); }
+.hud-tour-tag.mp.enemy, .hud-tour-tag.mp.def { background: #3d8bff; box-shadow: 0 0 18px rgba(61, 139, 255, .45); }
+@keyframes tour-drop { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes tour-pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes tour-glow { 50% { opacity: .72; } }
+.hud-banner.tour.mp h2 { color: var(--accent); letter-spacing: .14em; animation: tour-mp-in .55s cubic-bezier(.22, 1, .36, 1) both; }
+.hud-banner.tour.mp.enemy h2 { color: #4f9bff; }
+.hud-banner.tour.pistol h2 { color: var(--warn); }
+@keyframes tour-mp-in { from { opacity: 0; transform: scale(1.18); letter-spacing: .32em; } to { opacity: 1; transform: none; } }
+
+.tm-panel { width: 920px; max-width: calc(100vw - 80px); }
+.tm-head { display: flex; align-items: center; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.tm-title { display: flex; flex-direction: column; gap: 3px; }
+.tm-title small { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.tm-title h2 { margin: 0; font-size: 24px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; }
+.tm-mp { padding: 5px 12px; font-size: 12px; font-weight: 900; letter-spacing: .18em; background: var(--accent); color: #fff; animation: tour-pop .4s cubic-bezier(.22, 1, .36, 1) both, tour-glow 1.6s ease-in-out .4s infinite; }
+.tm-mp.enemy { background: #3d8bff; }
+.tm-keys { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; padding: 8px 12px; border: 1px solid var(--line-strong); background: rgba(255,255,255,.04); }
+.tm-keys span { font-size: 13px; font-weight: 700; color: var(--muted); }
+.tm-keys kbd { display: inline-block; min-width: 34px; padding: 2px 8px; border: 1px solid rgba(255,255,255,.5); border-bottom-width: 3px; border-radius: 4px; font-family: var(--mono); font-size: 14px; font-weight: 800; color: var(--text); text-align: center; background: rgba(255,255,255,.08); }
+.tm-keys small { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text); }
+.tm-note { margin: 0; font-size: 12px; color: var(--muted); }
+.tm-grid { grid-template-columns: repeat(5, 1fr); }
+.tm-card { min-height: 120px; }
+.tm-card.selected .buy-price { color: var(--accent); }
+.tm-gear h4 { margin: 0 0 8px; }
+.tm-gear-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.tm-gear-item { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); background: rgba(255,255,255,.03); font-size: 12px; animation: buy-card-in .34s cubic-bezier(.22, 1, .36, 1) .25s both; }
+.tm-gear-item .i-icon { width: 18px; height: 18px; margin: 0; fill: var(--text); }
+.tm-gear-item em { font-style: normal; font-weight: 800; color: var(--ok); }
+.tm-gear-weapon { height: 18px; width: auto; filter: brightness(1.2); }
+.adm-spec-tags { display: flex; justify-content: center; gap: 6px; margin-top: 6px; }

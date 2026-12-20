@@ -1403,6 +1403,12 @@ end)
 -- Teclas (menu de compra, armas, itens, tabela…): client/settings.lua, com as escolhidas nas Definições.
 function Game.ToggleBuy() setBuyMenu(not buyOpen) end
 
+--- Partida do torneio na preparação com escolha de arma (o menu de armas abre e fecha também com a tecla da tabela).
+function Game.TournamentPick()
+    local s = Game.state
+    return Game.active and s ~= nil and s.tournament ~= nil and s.economy.canBuy == true
+end
+
 
 AddEventHandler('onResourceStop', function(resource)
     if resource ~= GetCurrentResourceName() or not Game.active then return end

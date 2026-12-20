@@ -368,6 +368,9 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     const w = eco.catalog.find(c => c.id === payload.weapon)!
     mockGame = { ...mockGame, economy: { ...eco, money: eco.money + w.price, [w.category]: w.category === 'pistol' ? 'pistol' : undefined, sellable: { ...eco.sellable, [w.category]: false } } }
     emitNui('game:state', mockGame)
+  } else if (event === 'game:buy' && mockGame.tournament) { // torneio: escolher a arma (sem dinheiro)
+    mockGame = { ...mockGame, economy: { ...mockGame.economy, choice: String(payload.weapon), primary: String(payload.weapon) } }
+    emitNui('game:state', mockGame)
   } else if (event === 'game:buy') {
     const eco = mockGame.economy
     const w = eco.catalog.find(c => c.id === payload.weapon)!
@@ -440,7 +443,7 @@ function startMockGame() {
 }
 
 // Pré-visualização: TAB mostra a tabela durante a partida simulada.
-window.addEventListener('keydown', e => { if (e.key === 'Tab' && mockGame) { e.preventDefault(); emitNui('game:scoreboard', true) } })
+window.addEventListener('keydown', e => { if (e.key === 'Tab' && mockGame && !(mockGame.tournament && mockGame.economy.canBuy)) { e.preventDefault(); emitNui('game:scoreboard', true) } })
 // B abre o menu de compra (no FiveM é o client que abre; a NUI fecha-o com B/Esc via game:buyClose).
 let mockBuy = false
 window.addEventListener('keydown', e => {
@@ -677,6 +680,7 @@ function mockSpectate() {
   emitNui('admin:spectate', {
     state: {
       round: 9, phase: 'live', score: { attackers: 5, defenders: 3 }, tournament: true,
+      rules: { regulation: 10, half: 5, toWin: 6, overtime: false, block: false, blockRound: false, pistol: false, matchpoint: { attackers: true, defenders: false } },
       labels: { attackers: 'Clutch Kings', defenders: 'Flick Masters' },
       teams: { attackers: [pl(1, 'Nyx', true, 9, 4), pl(2, 'Vortex', false, 6, 7)], defenders: [pl(3, 'Leo', true, 7, 6), pl(4, 'Bruno', true, 5, 8)] },
     },
@@ -685,3 +689,55 @@ function mockSpectate() {
   if (!free) emitNui('admin:spectateHud', { hp: 86, armour: 42, clip: 23, reserve: 90, weapon: 'specialcarbine' })
 }
 if (new URLSearchParams(window.location.search).get('espectar')) setTimeout(mockSpectate, 1500)
+
+/** Partida do torneio (pré-visualização): ?jogo=torneio&ronda=10&pontos=5-4&fase=buy|live&menu=0
+ *  Ronda 1 ou 6 = só .50 (sem menu); nas outras o menu de armas abre sozinho (TAB/Esc fecha; B/TAB volta a abrir). */
+function mockTournamentGame() {
+  const q = new URLSearchParams(window.location.search)
+  const round = Number(q.get('ronda') || 2)
+  const [a, d] = (q.get('pontos') || '1-0').split('-').map(Number)
+  const phase = (q.get('fase') || 'buy') as 'buy' | 'live'
+  const reg = 10, half = 5
+  const ot = round > reg, k = round - reg
+  const winner = (s: { attackers: number; defenders: number }, side: 'attackers' | 'defenders') => {
+    const o = side === 'attackers' ? 'defenders' : 'attackers'
+    return round <= reg ? s[side] >= 6 : s[side] - s[o] >= 2
+  }
+  const mp = {
+    attackers: winner({ attackers: a + 1, defenders: d }, 'attackers'),
+    defenders: winner({ attackers: a, defenders: d + 1 }, 'defenders'),
+  }
+  const pistol = round === 1 || round === half + 1
+  const player = (id: number, name: string, kills: number) => ({ id, name, avatar: id % 2 ? 'https://cdn.discordapp.com/embed/avatars/' + (id % 6) + '.png' : undefined, alive: true, kills, deaths: 2, assists: 1, money: 0 })
+  mockGame = {
+    mode: '2v2', map: 'Pedreira', round, roundsToWin: 6, phase, timeLeft: phase === 'buy' ? 60 : 140, deadline: 0,
+    swapped: round === half + 1 && phase === 'buy',
+    score: { attackers: a, defenders: d }, myTeam: 'attackers', myId: 1,
+    tournament: { regulation: reg, half, toWin: 6, overtime: ot, block: ot ? Math.floor((k + 1) / 2) : false, blockRound: ot ? ((k - 1) % 2) + 1 : false, pistol, matchpoint: mp },
+    teams: { attackers: [player(1, 'Tomás', 9), player(12, 'Rafa', 6)], defenders: [player(30, 'Nyx', 7), player(31, 'Vortex', 5)] },
+    economy: {
+      money: 0, nextMin: 0, pistol: 'pistol50', primary: pistol ? undefined : 'advancedrifle', choice: 'advancedrifle',
+      canBuy: phase === 'buy' && !pistol, sellable: { primary: false, pistol: false },
+      catalog: ([['specialcarbine', 'Carabina Especial'], ['bullpuprifle', 'Bullpup Rifle'], ['specialcarbine_mk2', 'Carabina Especial MK2'],
+        ['bullpuprifle_mk2', 'Bullpup Rifle MK2'], ['advancedrifle', 'Espingarda Avançada']] as const)
+        .map(([id, label]) => ({ id, label, category: 'primary' as const, price: 0 })),
+    },
+    items: [
+      { id: 'adrenaline', label: 'Adrenalina', key: '4', count: 2, price: 0, max: 2, sellable: 0 },
+      { id: 'vest', label: 'Colete', key: '5', count: 1, price: 0, max: 1, sellable: 0, infinite: true },
+      { id: 'medkit', label: 'Medkit', key: '6', count: 1, price: 0, max: 1, sellable: 0, infinite: true },
+    ],
+  }
+  emitNui('lobby:close', {})
+  emitNui('game:state', mockGame)
+  emitNui('game:vitals', { hp: 100, armour: 100, clip: pistol ? 9 : 30, reserve: 90 })
+  emitNui('game:slot', pistol ? 'pistol' : 'primary')
+  if (mockGame.economy.canBuy && q.get('menu') !== '0') { mockBuy = true; setTimeout(() => emitNui('game:buy', true), 300) }
+}
+if (new URLSearchParams(window.location.search).get('jogo') === 'torneio') setTimeout(mockTournamentGame, 1200)
+// Torneio: TAB também abre o menu de armas na preparação (no FiveM é o client que o abre).
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Tab' || e.repeat || !mockGame?.tournament || !mockGame.economy.canBuy || mockBuy) return
+  mockBuy = true
+  setTimeout(() => emitNui('game:buy', true))
+})

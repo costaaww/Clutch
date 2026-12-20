@@ -4,6 +4,7 @@ import { formatClock, useNow } from '../hooks/useNow'
 import { CombatReport } from './CombatReport'
 import type { CombatReport as Report, GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot } from '../types'
 import { BuyMenu, ItemIcon, weaponImage } from './BuyMenu'
+import { TournamentMenu, matchPointOf, tournamentRoundLabel } from './TournamentMenu'
 import { keyOf, useBinds } from '../binds'
 import { useEffect, useState } from 'react'
 import { goSound, warmAudio } from '../pages/ShopPage'
@@ -117,6 +118,10 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
   }, [go])
   const enemy = otherSide(mine)
   const eco = game.economy
+  // Torneio (shared/tournament_rules.lua): número da ronda, rondas de .50, prolongamento e MATCHPOINT.
+  const tour = game.tournament
+  const mp = matchPointOf(tour, mine)
+  const roundText = tour ? tournamentRoundLabel(game.round, tour) : ''
 
   // Relatório de combate: ao sair fica mais 300 ms com a animação de saída (fade + desliza para a direita).
   const crWanted = combat && !buyOpen && (spectating || game.phase === 'end' || game.phase === 'buy') ? combat : null
@@ -164,7 +169,22 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
   )
 
   let banner: { title: string; sub: string; cls: string } | null = null
-  if (game.phase === 'buy') {
+  if (game.phase === 'buy' && tour) {
+    const pick = eco.canBuy ? t('{0} abre e fecha o menu de armas', keyOf(binds, 'scoreboard', 'TAB')) : ''
+    const sub: string[] = []
+    let title = roundText, cls = 'tour'
+    if (tour.pistol) { title = t('Só Pistola .50'); sub.push(roundText, t('Sem escolha de arma nesta ronda')); cls = 'tour pistol' }
+    else if (tour.overtime && tour.block === 1 && tour.blockRound === 1) { title = t('Prolongamento'); sub.push(t('Ganha quem vencer as 2 rondas do bloco')) }
+    if (game.swapped) sub.push(t('Troca de lados · agora és {0}', SIDE_LABEL[mine].toLowerCase()))
+    if (mp) {
+      title = t('MATCHPOINT')
+      cls = `tour mp ${mp}`
+      sub.unshift(mp === 'mine' ? t('A tua equipa ganha a partida se vencer esta ronda') : mp === 'enemy' ? t('Os adversários ganham a partida se vencerem esta ronda') : t('Quem vencer esta ronda ganha a partida'))
+      if (tour.pistol) sub.push(t('Só Pistola .50'))
+    }
+    if (pick) sub.push(pick)
+    banner = { title, sub: sub.filter(Boolean).join(' · '), cls }
+  } else if (game.phase === 'buy') {
     const weapon = eco.canBuy ? t('Carrega em {0} para comprar', keyOf(binds, 'buy', 'B')) : t('Fase de compra')
     banner = game.swapped
       ? { title: t('Troca de lados'), sub: t('Agora és {0} · {1}', SIDE_LABEL[mine].toLowerCase(), weapon), cls: '' }
@@ -185,6 +205,14 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
         {scoreBox(enemy)}
         {roster(enemy, true)}
       </div>
+
+      {tour && (
+        <div className="hud-tour">
+          <span className="hud-tour-round">{roundText}</span>
+          {tour.pistol && <span className="hud-tour-tag pistol">{t('Só .50')}</span>}
+          {mp && <span className={`hud-tour-tag mp ${mp}`} key={`mp-${game.round}`}>{t('MATCHPOINT')}</span>}
+        </div>
+      )}
 
       {crShown && (
         <div className={crLeaving ? 'cr-leaving' : ''}><CombatReport report={crShown} top={220} /></div>
@@ -248,7 +276,9 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
 
       {go > 0 && <div className="round-go" key={go}><b>{t('LUTA!')}</b></div>}
 
-      {buyShown && <BuyMenu economy={eco} items={game.items} run={run} leaving={buyLeaving} />}
+      {buyShown && (tour
+        ? <TournamentMenu economy={eco} items={game.items} round={game.round} info={tour} mine={mine} run={run} leaving={buyLeaving} />
+        : <BuyMenu economy={eco} items={game.items} run={run} leaving={buyLeaving} />)}
 
       {/* Em baixo ao centro: colete (fino) por cima da vida (com rasto do dano), sem números. */}
       {(() => {
@@ -294,7 +324,7 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
             <div key={i.id} className={`arm-cell ${i.count === 0 ? 'empty' : ''}`} title={t(i.label)}>
               <kbd>{keyOf(binds, i.id, i.key)}</kbd>
               <ItemIcon id={i.id} />
-              {i.max > 1 && <small className="mono">{i.count}</small>}
+              {i.infinite ? <small className="mono">∞</small> : i.max > 1 && <small className="mono">{i.count}</small>}
             </div>
           ))}
         </div>
@@ -304,10 +334,10 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
         <div className="scoreboard">
           <div className="scoreboard-head">
             <span>{t(game.map)}</span>
-            <span>{t('Ronda {0} · até {1}', game.round, game.roundsToWin)}</span>
+            <span>{tour ? roundText : t('Ronda {0} · até {1}', game.round, game.roundsToWin)}</span>
           </div>
-          <TeamTable side={mine} players={game.teams[mine]} mine money me={game.myId} score={game.score[mine]} />
-          <TeamTable side={enemy} players={game.teams[enemy]} mine={false} money me={game.myId} score={game.score[enemy]} />
+          <TeamTable side={mine} players={game.teams[mine]} mine money={!tour} me={game.myId} score={game.score[mine]} />
+          <TeamTable side={enemy} players={game.teams[enemy]} mine={false} money={!tour} me={game.myId} score={game.score[enemy]} />
         </div>
       )}
     </div>

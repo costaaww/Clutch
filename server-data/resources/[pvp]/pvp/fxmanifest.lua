@@ -18,6 +18,7 @@ shared_scripts {
     'shared/maps.lua',
     'shared/storm.lua',
     'shared/weapons.lua',
+    'shared/tournament_rules.lua',
     'shared/weaponskins.lua',
     'shared/loadout.lua',
     'shared/shop.lua',

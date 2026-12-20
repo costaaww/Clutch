@@ -196,6 +196,23 @@ export interface Economy {
   pistol: string
   canBuy: boolean
   catalog: { id: string; label: string; category: WeaponCategory; price: number }[]
+  /** Torneio: arma principal escolhida (fica para as rondas seguintes). */
+  choice?: string
+}
+
+/** Partida do torneio (shared/tournament_rules.lua, TR.Info): ronda, prolongamento e matchpoint. */
+export interface TournamentRules {
+  regulation: number
+  half: number
+  toWin: number
+  overtime: boolean
+  /** Bloco do prolongamento (1, 2...) e ronda dentro dele (1 ou 2); false em tempo regulamentar. */
+  block: number | false
+  blockRound: number | false
+  /** Ronda só com Pistola .50. */
+  pistol: boolean
+  /** Lados que ganham a partida se vencerem esta ronda. */
+  matchpoint: Record<Side, boolean>
 }
 
 export interface GameState {
@@ -205,6 +222,8 @@ export interface GameState {
   roundsToWin: number
   /** Primeira preparação depois da troca de lados. */
   swapped?: boolean
+  /** Só nas partidas do torneio. */
+  tournament?: TournamentRules
   phase: 'buy' | 'live' | 'end'
   timeLeft: number
   /** Calculado na NUI ao receber. */
@@ -240,6 +259,8 @@ export interface GameItem {
   max: number
   /** Quantos foram comprados nesta ronda (podem ser vendidos). */
   sellable: number
+  /** Torneio: usar não gasta (colete e medkit). */
+  infinite?: boolean
 }
 
 export interface KillFeed {

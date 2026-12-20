@@ -1,9 +1,10 @@
 import { formatNumber, getLanguage, t } from '../i18n'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { PlayerStatus, Result } from '../types'
+import type { PlayerStatus, Result, TournamentRules } from '../types'
 import { AdminStore } from './AdminStore'
 import { AdminRestart } from './AdminRestart'
 import { weaponImage } from '../components/BuyMenu'
+import { tournamentRoundLabel } from '../components/TournamentMenu'
 
 interface AdminPlayer { id: number; pid: number; name: string; status: PlayerStatus; match?: number; admin?: boolean }
 interface AdminMatchPlayer { id: number; pid?: number; name: string; side: 'attackers' | 'defenders'; kills: number; deaths: number; left?: boolean }
@@ -408,6 +409,8 @@ export interface SpectateView {
     /** Partida de torneio: nome da equipa de cada lado. */
     labels?: Partial<Record<SpecSide, string>> | false
     tournament?: boolean
+    /** Partida do torneio: ronda, prolongamento, .50 e matchpoint (shared/tournament_rules.lua). */
+    rules?: TournamentRules | false
   }
   target?: string
   targetSide?: SpecSide | false
@@ -427,6 +430,8 @@ export function AdminSpectate({ view, hud }: { view: SpectateView; hud?: AdminSp
   const sideName = (side: SpecSide) => labels[side] || t(side === 'attackers' ? 'Atacantes' : 'Defensores')
   const tour = state.tournament === true && !!state.labels
   const showKeys = view.keys !== false
+  const rules = state.rules || undefined
+  const mpSides = rules ? (['attackers', 'defenders'] as const).filter(s => rules.matchpoint[s]) : []
   // As teclas (canto inferior esquerdo) e a barra do jogador seguido (em baixo, ao centro) ficam fora do .adm-spec:
   // o transform dele faria o position: fixed contar a partir dele.
   return (
@@ -434,9 +439,17 @@ export function AdminSpectate({ view, hud }: { view: SpectateView; hud?: AdminSp
     <div className={`adm-spec ${tour ? 'tour' : ''}`}>
       <div className="adm-spec-score">
         <span className="adm-spec-team atk">{sideName('attackers')}</span><b>{formatNumber(state.score.attackers)}</b>
-        <small>{t('Ronda')} {state.round}</small>
+        <small>{rules ? tournamentRoundLabel(state.round, rules) : <>{t('Ronda')} {state.round}</>}</small>
         <b>{formatNumber(state.score.defenders)}</b><span className="adm-spec-team def">{sideName('defenders')}</span>
       </div>
+      {rules && (rules.pistol || mpSides.length > 0) && (
+        <div className="adm-spec-tags">
+          {rules.pistol && <span className="hud-tour-tag pistol">{t('Só .50')}</span>}
+          {mpSides.map(s => (
+            <span key={s} className={`hud-tour-tag mp ${s === 'attackers' ? 'atk' : 'def'}`}>{t('MATCHPOINT')} · {sideName(s)}</span>
+          ))}
+        </div>
+      )}
       <div className="adm-spec-target">
         {view.free ? t('Câmara livre')
           : view.target ? <>{t('A seguir')}: {view.target}{view.targetSide && <small> · {sideName(view.targetSide)}</small>}</>

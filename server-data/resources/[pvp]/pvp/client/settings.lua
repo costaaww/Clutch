@@ -94,7 +94,14 @@ local ACTIONS = {
     adrenaline = function() Game.Use('adrenaline') end,
     vest = function() Game.Use('vest') end,
     medkit = function() Game.Use('medkit') end,
-    scoreboard = function(down) PVP.SendUI('game:scoreboard', down and Game.active) end,
+    scoreboard = function(down)
+        -- Torneio: na preparação com escolha de arma a tecla da tabela (TAB) abre/fecha o menu de armas.
+        if Game.TournamentPick() then
+            if down then Game.ToggleBuy() end
+            return
+        end
+        PVP.SendUI('game:scoreboard', down and Game.active)
+    end,
     radio = function(down) ExecuteCommand(down and '+radiotalk' or '-radiotalk') end, -- comandos do pma-voice
     ping = function() Ping.Match() end, -- client/ping.lua
 }
