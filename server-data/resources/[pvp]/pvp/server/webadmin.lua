@@ -731,6 +731,21 @@ function Actions.cmd(s, q)
     if cmd == '' then return fail('Escreve um comando.') end
     PVP.Audit(by(s), 'consola', WebAdmin.Redact(cmd))
     consolePush(('> %s\n'):format(cmd))
+    -- Comandos que param/reiniciam o próprio pvp (onde o painel corre) não podem correr cá dentro: o FXServer
+    -- crashou (SEGV) depois de um "restart pvp" dado pelo site (20/12). Vão pela consola do servidor (FIFO da VPS,
+    -- convar pvp_console_fifo) e correm fora do pvp, meio segundo depois de o site ter a resposta.
+    local first, rest = cmd:match('^(%S+)%s*(.-)$')
+    first, rest = (first or ''):lower(), (rest or ''):lower()
+    local self_ = (first == 'restart' or first == 'stop' or first == 'ensure') and (rest == RES:lower() or rest == '')
+        or first == 'quit'
+    local fifo = GetConvar('pvp_console_fifo', '')
+    if self_ and fifo ~= '' then
+        SetTimeout(500, function()
+            local f = io.open(fifo, 'a')
+            if f then f:write(cmd .. '\n') f:close() else ExecuteCommand(cmd) end
+        end)
+        return { ok = true, message = 'Enviado pela consola do servidor.' }
+    end
     ExecuteCommand(cmd)
     return { ok = true }
 end
