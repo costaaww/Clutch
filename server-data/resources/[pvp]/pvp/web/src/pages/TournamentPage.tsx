@@ -4,13 +4,14 @@ import { TrophyIcon } from '../components/Icons'
 import { t } from '../i18n'
 import { useNuiEvent } from '../hooks/useNui'
 import { timeLeft } from './ShopPage'
+import { LoadoutPage } from './LoadoutPage'
 import type { Result, TournamentData, TournamentInfo, TournamentMatch, TournamentTeam } from '../types'
 
 interface Props {
   run: (event: string, data?: object) => Promise<Result>
 }
 
-type View = 'bracket' | 'teams' | 'podium'
+type View = 'bracket' | 'teams' | 'podium' | 'loadout'
 
 const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const STATE_LABEL: Record<TournamentInfo['state'], string> = { inscricoes: 'Inscrições abertas', a_decorrer: 'A decorrer', terminado: 'Terminado' }
@@ -67,12 +68,13 @@ export function TournamentPage({ run }: Props) {
       <Header info={data} teams={teams} />
       {data.live && <LiveStrip live={data.live} canWatch={data.canWatch === true} run={run} />}
 
-      <section className="tn-card tn-body">
+      <section className={`tn-card tn-body ${current === 'loadout' ? 'tn-body-clear' : ''}`}>
         <header className="tn-body-head">
           <div className="rb-seg">
             {podium && <button className={current === 'podium' ? 'active' : ''} onClick={() => setView('podium')}>{t('Pódio')}</button>}
             <button className={current === 'bracket' ? 'active' : ''} onClick={() => setView('bracket')}>{t('Bracket')}</button>
             <button className={current === 'teams' ? 'active' : ''} onClick={() => setView('teams')}>{t('Equipas')} · {data.teams.length}</button>
+            <button className={current === 'loadout' ? 'active' : ''} onClick={() => setView('loadout')}>{t('Loadout')}</button>
           </div>
           {current === 'bracket' && hasBracket && <Legend />}
         </header>
@@ -85,6 +87,8 @@ export function TournamentPage({ run }: Props) {
               <span>{t('É sorteado pela staff quando fecharem as inscrições.')}</span>
             </div>)}
         {current === 'teams' && <Teams teams={data.teams} />}
+        {/* Réplica do Loadout com tudo desbloqueado, só para as partidas do torneio (server/tournament_loadout.lua). */}
+        {current === 'loadout' && <div className="tn-loadout"><LoadoutPage run={run} tournament /></div>}
       </section>
     </div>
   )

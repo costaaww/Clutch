@@ -2,9 +2,9 @@
 -- Usadas por server/game.lua em vez das regras normais; as partidas normais não mudam. Funções puras, testadas no fim.
 --
 -- Rondas: 5 de cada lado (10 em tempo regulamentar), troca de lados antes da ronda 6. Ganha quem chegar a 6.
--- Empate 5-5 → prolongamento em blocos de 2 rondas (cada equipa defende uma e ataca outra; troca de lados a cada
--- ronda do prolongamento, a partir da 12). Ganha quem vencer as 2 rondas de um bloco (= 2 rondas de vantagem);
--- 1-1 no bloco → novo bloco. Não há limite de blocos.
+-- Empate 5-5 → prolongamento: os lados trocam a cada ronda (a 11 mantém os da 2.ª metade, depois troca antes de cada
+-- uma), por isso cada equipa defende uma e ataca a seguinte. Ganha quem vencer 2 rondas de prolongamento seguidas,
+-- sejam elas quais forem (A, B, B → B ganha; A, B, A, B → continua). Sem limite. (Antonio, 20/12 23:50.)
 -- Armas: sem fase de compra. Rondas 1 e 6 só Pistola .50. Nas outras (prolongamento incluído) cada jogador escolhe
 -- uma das armas de Weapons num menu (abre sozinho; TAB/Esc abre e fecha); a escolha fica até ele trocar.
 -- Equipamento no início de cada ronda: colete e medkit infinitos (usar não gasta), 2 adrenalinas (energéticos).
@@ -14,7 +14,7 @@ local R = TournamentRules
 R.Regulation = 10      -- rondas do tempo regulamentar (5 a atacar + 5 a defender)
 R.Half = 5             -- troca de lados antes da ronda Half + 1
 R.ToWin = 6            -- em tempo regulamentar ganha a primeira equipa a 6
-R.OvertimeLead = 2     -- no prolongamento ganha quem tiver esta vantagem (só acontece no fim de um bloco de 2)
+R.OvertimeStreak = 2   -- no prolongamento ganha quem vencer este número de rondas seguidas
 R.Pistol = 'pistol50'  -- única arma (fora a faca) nas rondas de pistola e secundária nas outras
 R.Weapons = { 'specialcarbine', 'bullpuprifle', 'specialcarbine_mk2', 'bullpuprifle_mk2', 'advancedrifle' }
 R.DefaultWeapon = 'specialcarbine' -- quem ainda não escolheu
@@ -36,31 +36,41 @@ function R.IsPistolRound(round) return round == 1 or round == R.Half + 1 end
 --- (a 11 continua com os lados da segunda metade): em cada bloco cada equipa joga um lado de cada vez.
 function R.SwapsBefore(round) return round == R.Half + 1 or round > R.Regulation + 1 end
 
---- Bloco do prolongamento (1, 2, ...) e se é a 1.ª ou 2.ª ronda dele; nil em tempo regulamentar.
-function R.Block(round)
-    if not R.IsOvertime(round) then return nil end
-    local k = round - R.Regulation
-    return (k + 1) // 2, (k - 1) % 2 + 1
+--- Número da ronda dentro do prolongamento (1, 2, ...); nil em tempo regulamentar.
+function R.OvertimeRound(round)
+    return R.IsOvertime(round) and round - R.Regulation or nil
 end
 
---- Vencedor da partida depois de jogada a ronda `round` (score por lado, já com essa ronda), ou nil.
-function R.Winner(score, round)
+--- Rondas de prolongamento seguidas ganhas por cada equipa ({ attackers, defenders }, como o score: trocam de lado
+--- com as equipas em Game.SwapSides). Atualiza depois de jogada a ronda `round` com vencedor `winner`.
+function R.NewStreak() return { attackers = 0, defenders = 0 } end
+function R.UpdateStreak(streak, round, winner)
+    if not R.IsOvertime(round) then return streak end
+    streak[winner] = streak[winner] + 1
+    streak[OTHER[winner]] = 0
+    return streak
+end
+
+--- Vencedor da partida depois de jogada a ronda `round` (score e streak por lado, já com essa ronda), ou nil.
+function R.Winner(score, round, streak)
     for _, side in ipairs({ 'attackers', 'defenders' }) do
         if round <= R.Regulation then
             if score[side] >= R.ToWin then return side end
-        elseif score[side] - score[OTHER[side]] >= R.OvertimeLead then
+        elseif streak and streak[side] >= R.OvertimeStreak then
             return side
         end
     end
 end
 
 --- Que lados ganham a partida se vencerem a ronda `round` (ainda por jogar)? { attackers = bool, defenders = bool }.
-function R.MatchPoint(score, round)
+function R.MatchPoint(score, round, streak)
     local out = {}
     for _, side in ipairs({ 'attackers', 'defenders' }) do
         local s = { attackers = score.attackers, defenders = score.defenders }
         s[side] = s[side] + 1
-        out[side] = R.Winner(s, round) == side
+        local k = streak and { attackers = streak.attackers, defenders = streak.defenders } or R.NewStreak()
+        R.UpdateStreak(k, round, side)
+        out[side] = R.Winner(s, round, k) == side
     end
     return out
 end
@@ -75,12 +85,12 @@ function R.Loadout(pl, round)
 end
 
 --- O que a NUI (HUD do jogador e do espectador) precisa de saber da ronda. phase = fase atual da partida.
-function R.Info(round, score, phase)
-    local block, inBlock = R.Block(round)
-    local mp = (phase == 'buy' or phase == 'live') and R.MatchPoint(score, round) or { attackers = false, defenders = false }
+function R.Info(round, score, phase, streak)
+    local ot = R.OvertimeRound(round)
+    local mp = (phase == 'buy' or phase == 'live') and R.MatchPoint(score, round, streak) or { attackers = false, defenders = false }
     return {
         regulation = R.Regulation, half = R.Half, toWin = R.ToWin,
-        overtime = block ~= nil, block = block or false, blockRound = inBlock or false,
+        overtime = ot ~= nil, otRound = ot or false,
         pistol = R.IsPistolRound(round),
         matchpoint = mp,
     }
@@ -94,45 +104,45 @@ do
     assert(not R.IsPistolRound(11) and not R.IsPistolRound(12) and not R.IsPistolRound(10))
     for r = 1, 10 do assert(R.SwapsBefore(r) == (r == 6), 'troca só antes da 6 em tempo regulamentar') end
     assert(not R.SwapsBefore(11) and R.SwapsBefore(12) and R.SwapsBefore(13) and R.SwapsBefore(14))
-    -- blocos do prolongamento
-    assert(R.Block(10) == nil)
-    do local b, i = R.Block(11); assert(b == 1 and i == 1) end
-    do local b, i = R.Block(12); assert(b == 1 and i == 2) end
-    do local b, i = R.Block(13); assert(b == 2 and i == 1) end
-    do local b, i = R.Block(16); assert(b == 3 and i == 2) end
+    assert(R.OvertimeRound(10) == nil and R.OvertimeRound(11) == 1 and R.OvertimeRound(14) == 4)
     -- vencedor em tempo regulamentar
     assert(R.Winner(sc(6, 0), 6) == 'attackers' and R.Winner(sc(4, 6), 10) == 'defenders')
     assert(R.Winner(sc(5, 4), 9) == nil and R.Winner(sc(5, 5), 10) == nil, '5-5 vai a prolongamento')
-    -- prolongamento: 6-5 não chega; 7-5 ganha; 6-6 continua; 8-6 ganha
-    assert(R.Winner(sc(6, 5), 11) == nil and R.Winner(sc(7, 5), 12) == 'attackers' and R.Winner(sc(6, 6), 12) == nil)
-    assert(R.Winner(sc(7, 6), 13) == nil and R.Winner(sc(6, 8), 14) == 'defenders')
+    -- prolongamento: conta só a sequência (6-5 com 1 seguida não chega; 2 seguidas ganha)
+    assert(R.Winner(sc(6, 5), 11, sc(1, 0)) == nil and R.Winner(sc(7, 5), 12, sc(2, 0)) == 'attackers')
+    assert(R.Winner(sc(6, 6), 12, sc(0, 1)) == nil)
     -- matchpoint
     do local m = R.MatchPoint(sc(5, 4), 10); assert(m.attackers and not m.defenders) end
     do local m = R.MatchPoint(sc(4, 4), 9); assert(not m.attackers and not m.defenders) end
     do local m = R.MatchPoint(sc(5, 3), 9); assert(m.attackers and not m.defenders) end
-    do local m = R.MatchPoint(sc(5, 5), 11); assert(not m.attackers and not m.defenders, '1.ª ronda do bloco não fecha') end
-    do local m = R.MatchPoint(sc(5, 6), 12); assert(m.defenders and not m.attackers, 'quem ganhou a 1.ª do bloco fecha na 2.ª') end
-    do local m = R.MatchPoint(sc(6, 6), 13); assert(not m.attackers and not m.defenders) end
-    -- simulação de uma partida inteira com prolongamento: os pontos seguem a equipa (como Game.SwapSides)
-    do
-        local score, side = sc(0, 0), { A = 'attackers', B = 'defenders' }
-        local wins = { 'A', 'A', 'B', 'A', 'B', 'B', 'A', 'B', 'A', 'B', -- 5-5
-                       'A', 'B', -- bloco 1: 1-1
-                       'B', 'B' } -- bloco 2: B ganha 8-6
+    do local m = R.MatchPoint(sc(5, 5), 11, R.NewStreak()); assert(not m.attackers and not m.defenders, '1.ª ronda do prolongamento não fecha') end
+    do local m = R.MatchPoint(sc(5, 6), 12, sc(0, 1)); assert(m.defenders and not m.attackers, 'quem ganhou a anterior fecha') end
+    do local m = R.MatchPoint(sc(7, 7), 15, sc(1, 0)); assert(m.attackers and not m.defenders) end
+    -- simulação de partidas inteiras: pontos e sequência seguem a equipa (como Game.SwapSides)
+    local function play(wins)
+        local score, streak, side = sc(0, 0), R.NewStreak(), { A = 'attackers', B = 'defenders' }
         local winner, last
         for r, who in ipairs(wins) do
+            assert(winner == nil, 'a partida já tinha acabado na ronda ' .. tostring(last))
             if R.SwapsBefore(r) then
                 score.attackers, score.defenders = score.defenders, score.attackers
+                streak.attackers, streak.defenders = streak.defenders, streak.attackers
                 side.A, side.B = side.B, side.A
             end
-            assert(winner == nil, 'a partida já tinha acabado')
             score[side[who]] = score[side[who]] + 1
-            winner, last = R.Winner(score, r), r
+            R.UpdateStreak(streak, r, side[who])
+            winner, last = R.Winner(score, r, streak), r
         end
-        assert(last == 14 and winner == side.B and score[side.B] == 8 and score[side.A] == 6)
-        -- cada equipa defendeu e atacou uma vez em cada bloco
-        assert(side.A == 'attackers' or side.A == 'defenders')
+        local team = winner == side.A and 'A' or winner == side.B and 'B' or nil
+        return team, last, score[side.A], score[side.B]
     end
+    local reg = { 'A', 'A', 'B', 'A', 'B', 'B', 'A', 'B', 'A', 'B' } -- 5-5
+    local function with(...) local t = { table.unpack(reg) } for _, w in ipairs({ ... }) do t[#t + 1] = w end return t end
+    do local t, r, a, b = play(with('A', 'B', 'B')); assert(t == 'B' and r == 13 and a == 6 and b == 7, 'A, B, B → B ganha') end
+    do local t, r = play(with('A', 'B', 'A', 'B')); assert(t == nil and r == 14, 'A, B, A, B continua') end
+    do local t, r = play(with('A', 'A')); assert(t == 'A' and r == 12) end
+    do local t, r = play(with('B', 'A', 'B', 'A', 'A')); assert(t == 'A' and r == 15) end
+    do local t, r = play({ 'A', 'A', 'A', 'A', 'A', 'A' }); assert(t == 'A' and r == 6, '6-0') end
     -- equipamento
     do
         local pl = { choice = 'advancedrifle' }
@@ -148,7 +158,7 @@ do
     do
         local i = R.Info(10, sc(5, 4), 'buy'); assert(i.matchpoint.attackers and not i.overtime and not i.pistol)
         local e = R.Info(10, sc(6, 4), 'end'); assert(not e.matchpoint.attackers and not e.matchpoint.defenders)
-        local o = R.Info(12, sc(6, 5), 'live'); assert(o.overtime and o.block == 1 and o.blockRound == 2 and o.matchpoint.attackers)
+        local o = R.Info(12, sc(6, 5), 'live', sc(1, 0)); assert(o.overtime and o.otRound == 2 and o.matchpoint.attackers and not o.matchpoint.defenders)
         assert(R.Info(6, sc(2, 3), 'buy').pistol)
     end
 end

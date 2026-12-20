@@ -174,7 +174,7 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
     const sub: string[] = []
     let title = roundText, cls = 'tour'
     if (tour.pistol) { title = t('Só Pistola .50'); sub.push(roundText, t('Sem escolha de arma nesta ronda')); cls = 'tour pistol' }
-    else if (tour.overtime && tour.block === 1 && tour.blockRound === 1) { title = t('Prolongamento'); sub.push(t('Ganha quem vencer as 2 rondas do bloco')) }
+    else if (tour.overtime && tour.otRound === 1) { title = t('Prolongamento'); sub.push(t('Ganha quem vencer 2 rondas seguidas')) }
     if (game.swapped) sub.push(t('Troca de lados · agora és {0}', SIDE_LABEL[mine].toLowerCase()))
     if (mp) {
       title = t('MATCHPOINT')

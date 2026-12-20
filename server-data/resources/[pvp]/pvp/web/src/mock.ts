@@ -285,6 +285,28 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     return { ok: true, top, me: { ...top[0], position: 87, name: 'Tomás', mmr: data.profile.mmr, self: true }, profile: data.profile, season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 } } as Result
   } else if (event === 'loadout:get') {
     return { ok: true, weapons: mockLoadout, maxLevel: 10 } as Result
+  } else if (event === 'tournament:loadoutGet') { // Loadout do torneio: armas do torneio, tudo desbloqueado
+    const ids = ['pistol50', 'specialcarbine', 'bullpuprifle', 'specialcarbine_mk2', 'bullpuprifle_mk2', 'advancedrifle']
+    const labels: Record<string, string> = { pistol50: 'Pistola .50', specialcarbine: 'Carabina Especial', bullpuprifle: 'Bullpup Rifle',
+      specialcarbine_mk2: 'Carabina Especial MK2', bullpuprifle_mk2: 'Bullpup Rifle MK2', advancedrifle: 'Espingarda Avançada' }
+    const base = mockLoadout.find(w => w.slots.length > 0)
+    const weapons = ids.map(id => {
+      const own = mockLoadout.find(w => w.id === id)
+      const slots = (own?.slots.length ? own.slots : base?.slots ?? []).map(s => ({ ...s, options: s.options.map(o => ({ ...o, level: 1 })) }))
+      return { id, label: labels[id], category: id === 'pistol50' ? 'pistol' : 'primary', xp: 8000, level: 10, from: 8000, slots, equipped: mockTourLoadout[id] ?? {} }
+    })
+    const skins = [...mockShop.daily, ...mockShop.bundle.items].filter(i => ids.includes(String(i.weapon))).map(i => ({ ...i, owned: true }))
+    return { ok: true, weapons, maxLevel: 10, skins, equipped: mockTourSkins } as Result
+  } else if (event === 'tournament:loadoutAttach') {
+    const e = { ...(mockTourLoadout[payload.weapon as string] ?? {}) }
+    if (payload.attachment) e[payload.slot as string] = payload.attachment as string
+    else delete e[payload.slot as string]
+    mockTourLoadout[payload.weapon as string] = e
+    return { ok: true, equipped: e } as Result
+  } else if (event === 'tournament:loadoutSkin') {
+    if (payload.item) mockTourSkins[payload.weapon as string] = payload.item as string
+    else delete mockTourSkins[payload.weapon as string]
+    return { ok: true, message: payload.item ? 'Skin equipada.' : 'Skin removida.', equipped: { ...mockTourSkins } } as Result
   } else if (event === 'loadout:attach') {
     const w = mockLoadout.find(x => x.id === payload.weapon)!
     w.equipped = { ...w.equipped }
@@ -680,7 +702,7 @@ function mockSpectate() {
   emitNui('admin:spectate', {
     state: {
       round: 9, phase: 'live', score: { attackers: 5, defenders: 3 }, tournament: true,
-      rules: { regulation: 10, half: 5, toWin: 6, overtime: false, block: false, blockRound: false, pistol: false, matchpoint: { attackers: true, defenders: false } },
+      rules: { regulation: 10, half: 5, toWin: 6, overtime: false, otRound: false, pistol: false, matchpoint: { attackers: true, defenders: false } },
       labels: { attackers: 'Clutch Kings', defenders: 'Flick Masters' },
       teams: { attackers: [pl(1, 'Nyx', true, 9, 4), pl(2, 'Vortex', false, 6, 7)], defenders: [pl(3, 'Leo', true, 7, 6), pl(4, 'Bruno', true, 5, 8)] },
     },
@@ -699,13 +721,11 @@ function mockTournamentGame() {
   const phase = (q.get('fase') || 'buy') as 'buy' | 'live'
   const reg = 10, half = 5
   const ot = round > reg, k = round - reg
-  const winner = (s: { attackers: number; defenders: number }, side: 'attackers' | 'defenders') => {
-    const o = side === 'attackers' ? 'defenders' : 'attackers'
-    return round <= reg ? s[side] >= 6 : s[side] - s[o] >= 2
-  }
+  // ?seguida=attackers|defenders: quem ganhou a ronda anterior do prolongamento (fica em MATCHPOINT).
+  const streak = q.get('seguida')
   const mp = {
-    attackers: winner({ attackers: a + 1, defenders: d }, 'attackers'),
-    defenders: winner({ attackers: a, defenders: d + 1 }, 'defenders'),
+    attackers: ot ? streak === 'attackers' : a + 1 >= 6,
+    defenders: ot ? streak === 'defenders' : d + 1 >= 6,
   }
   const pistol = round === 1 || round === half + 1
   const player = (id: number, name: string, kills: number) => ({ id, name, avatar: id % 2 ? 'https://cdn.discordapp.com/embed/avatars/' + (id % 6) + '.png' : undefined, alive: true, kills, deaths: 2, assists: 1, money: 0 })
@@ -713,7 +733,7 @@ function mockTournamentGame() {
     mode: '2v2', map: 'Pedreira', round, roundsToWin: 6, phase, timeLeft: phase === 'buy' ? 60 : 140, deadline: 0,
     swapped: round === half + 1 && phase === 'buy',
     score: { attackers: a, defenders: d }, myTeam: 'attackers', myId: 1,
-    tournament: { regulation: reg, half, toWin: 6, overtime: ot, block: ot ? Math.floor((k + 1) / 2) : false, blockRound: ot ? ((k - 1) % 2) + 1 : false, pistol, matchpoint: mp },
+    tournament: { regulation: reg, half, toWin: 6, overtime: ot, otRound: ot ? k : false, pistol, matchpoint: mp },
     teams: { attackers: [player(1, 'Tomás', 9), player(12, 'Rafa', 6)], defenders: [player(30, 'Nyx', 7), player(31, 'Vortex', 5)] },
     economy: {
       money: 0, nextMin: 0, pistol: 'pistol50', primary: pistol ? undefined : 'advancedrifle', choice: 'advancedrifle',
@@ -741,3 +761,5 @@ window.addEventListener('keydown', e => {
   mockBuy = true
   setTimeout(() => emitNui('game:buy', true))
 })
+const mockTourLoadout: Record<string, Record<string, string>> = {}
+const mockTourSkins: Record<string, string> = {}

@@ -6,8 +6,16 @@ import type { LoadoutData, LoadoutWeapon, Result, ShopItem, WardrobeData } from 
 
 type Run = (event: string, data?: object) => Promise<Result>
 
-/** Loadout: todas as armas com o nível de cada uma; dentro de cada arma, os acessórios (por nível) e as skins. */
-export function LoadoutPage({ run }: { run: Run }) {
+/** Eventos do Loadout normal e do Loadout do torneio (server/tournament_loadout.lua: armas do torneio, tudo desbloqueado,
+ *  guardado à parte e só usado nas partidas do torneio). */
+const EVENTS = {
+  normal: { attach: 'loadout:attach', equip: 'wardrobe:equip' },
+  tournament: { attach: 'tournament:loadoutAttach', equip: 'tournament:loadoutSkin' },
+}
+
+/** Loadout: todas as armas com o nível de cada uma; dentro de cada arma, os acessórios (por nível) e as skins.
+ *  tournament = sub-aba Loadout da aba Torneio (réplica com tudo desbloqueado). */
+export function LoadoutPage({ run, tournament = false }: { run: Run; tournament?: boolean }) {
   const [weapons, setWeapons] = useState<LoadoutWeapon[] | null>(null)
   const [maxLevel, setMaxLevel] = useState(10)
   const [catalog, setCatalog] = useState<ShopItem[]>([])
@@ -15,6 +23,17 @@ export function LoadoutPage({ run }: { run: Run }) {
   const [open, setOpen] = useState<string | null>(null)
 
   useEffect(() => {
+    if (tournament) {
+      run('tournament:loadoutGet').then(res => {
+        if (!res.ok) return
+        const data = res as LoadoutData & WardrobeData
+        setWeapons(Array.isArray(data.weapons) ? data.weapons : [])
+        setMaxLevel(data.maxLevel)
+        setCatalog(Array.isArray(data.skins) ? data.skins : [])
+        setSkins(data.equipped && !Array.isArray(data.equipped) ? data.equipped : {})
+      })
+      return
+    }
     run('loadout:get').then(res => {
       if (!res.ok) return
       const data = res as LoadoutData
@@ -27,7 +46,7 @@ export function LoadoutPage({ run }: { run: Run }) {
       setCatalog(Array.isArray(data.skins) ? data.skins : []) // Lua envia {} para listas vazias
       setSkins(data.equipped ?? {})
     })
-  }, [run])
+  }, [run, tournament])
 
   if (!weapons) return <p className="muted">{t('A carregar…')}</p>
 
@@ -40,6 +59,7 @@ export function LoadoutPage({ run }: { run: Run }) {
         skinList={catalog.filter(i => i.weapon === weapon.id)}
         skin={skins[weapon.id] ?? ''}
         run={run}
+        tournament={tournament}
         onBack={() => setOpen(null)}
         onAttach={equipped => setWeapons(list => list && list.map(w => (w.id === weapon.id ? { ...w, equipped } : w)))}
         onSkins={setSkins}
@@ -48,9 +68,12 @@ export function LoadoutPage({ run }: { run: Run }) {
   }
 
   return (
-    <div className="lo">
+    <div className={`lo ${tournament ? 'lo-tour' : ''}`}>
+      {tournament && (
+        <p className="lo-tour-note">{t('Só para as partidas do torneio: todas as skins e acessórios desbloqueados. O teu Loadout normal não muda.')}</p>
+      )}
       {/* Pistolas em cima, armas principais a seguir e a faca (corpo a corpo) por baixo das principais. */}
-      {(['pistol', 'primary', 'melee'] as const).map(cat => (
+      {(['pistol', 'primary', 'melee'] as const).filter(cat => weapons.some(w => w.category === cat)).map(cat => (
         <section key={cat} className={`lo-section lo-${cat}`}>
           <h3 className="lo-kicker">{t(cat === 'pistol' ? 'Pistolas' : cat === 'primary' ? 'Armas principais' : 'Corpo a corpo')}</h3>
           <div className="lo-grid">
@@ -61,9 +84,9 @@ export function LoadoutPage({ run }: { run: Run }) {
                   <img src={skin?.icon ?? weaponImage(w.id)} alt="" draggable={false} />
                   <span className="lo-card-row">
                     <span className="lo-card-name">{t(w.label)}</span>
-                    <span className="lo-card-level">{t('Nível {0}', w.level)}</span>
+                    <span className="lo-card-level">{tournament ? t('Tudo desbloqueado') : t('Nível {0}', w.level)}</span>
                   </span>
-                  <Progress weapon={w} maxLevel={maxLevel} />
+                  {!tournament && <Progress weapon={w} maxLevel={maxLevel} />}
                 </button>
               )
             })}
@@ -99,6 +122,7 @@ interface DetailProps {
   /** Skin equipada (item id; '' = de origem). */
   skin: string
   run: Run
+  tournament: boolean
   onBack: () => void
   onAttach: (equipped: Record<string, string>) => void
   onSkins: (equipped: Record<string, string>) => void
@@ -107,7 +131,8 @@ interface DetailProps {
 /** Escolha em pré-visualização: um acessório (slot + id; id '' = nenhum) ou uma skin. Só se aplica com o botão. */
 type Pick = { slot: string; id: string } | null
 
-function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach, onSkins }: DetailProps) {
+function WeaponDetail({ weapon, maxLevel, skinList, skin, run, tournament, onBack, onAttach, onSkins }: DetailProps) {
+  const ev = EVENTS[tournament ? 'tournament' : 'normal']
   // Compradas primeiro; dentro de cada grupo, pela ordem do catálogo.
   const skinsSorted = [...skinList].sort((a, b) => Number(!!b.owned) - Number(!!a.owned))
   const ownedCount = skinList.filter(i => i.owned).length
@@ -130,7 +155,7 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
   const apply = async () => {
     if (!pick || busy || locked || pickEquipped) return
     setBusy(true)
-    const res = (await run('loadout:attach', { weapon: weapon.id, slot: pick.slot, attachment: pick.id || undefined })) as Result & { equipped?: Record<string, string> }
+    const res = (await run(ev.attach, { weapon: weapon.id, slot: pick.slot, attachment: pick.id || undefined })) as Result & { equipped?: Record<string, string> }
     setBusy(false)
     if (res.ok) onAttach(res.equipped ?? {})
   }
@@ -143,7 +168,7 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
     const item = skinList.find(i => i.id === id)
     if (busy || id === skin || (!!item && !item.owned)) return
     setBusy(true)
-    const res = (await run('wardrobe:equip', { weapon: weapon.id, item: id || undefined })) as Result & { equipped?: Record<string, string> }
+    const res = (await run(ev.equip, { weapon: weapon.id, item: id || undefined })) as Result & { equipped?: Record<string, string> }
     setBusy(false)
     if (res.ok) onSkins(res.equipped ?? {})
   }
@@ -154,14 +179,16 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, onBack, onAttach,
     <>
       <WeaponStage weapon={weapon.id} skin={skinItem?.model} attachments={Object.values(preview)} layout="side" />
       <aside className="lo-side">
-        <button className="lo-back" onClick={onBack}>‹ {t('Loadout')}</button>
+        <button className="lo-back" onClick={onBack}>‹ {t(tournament ? 'Loadout do torneio' : 'Loadout')}</button>
 
         <header className="lo-head">
           <h2>{t(weapon.label)}</h2>
-          <span className="lo-card-level">{t('Nível {0}', weapon.level)}</span>
+          <span className="lo-card-level">{tournament ? t('Tudo desbloqueado') : t('Nível {0}', weapon.level)}</span>
         </header>
-        <Progress weapon={weapon} maxLevel={maxLevel} detail />
-        {weapon.stats && (
+        {tournament
+          ? <p className="lo-tour-note small">{t('Só se usa nas partidas do torneio.')}</p>
+          : <Progress weapon={weapon} maxLevel={maxLevel} detail />}
+        {!tournament && weapon.stats && (
           <div className="lo-stats">
             <div><b className="mono">{weapon.stats.kills}</b><span>{t('Kills')}</span></div>
             <div><b className="mono">{weapon.stats.headshots}</b><span>{t('Headshots')}</span></div>

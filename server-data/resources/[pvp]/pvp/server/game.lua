@@ -183,7 +183,7 @@ local function state(game, src)
         roundsToWin = rules and TR.ToWin or cfg.RoundsToWin,
         swapped = swapped and game.phase == 'buy', -- primeira preparação depois da troca
         -- Torneio: rondas de pistola, prolongamento e matchpoint (nil nas partidas normais).
-        tournament = rules and TR.Info(game.round, game.score, game.phase) or nil,
+        tournament = rules and TR.Info(game.round, game.score, game.phase, game.otStreak) or nil,
         phase = game.phase,
         timeLeft = math.max(0, game.deadline - GetGameTimer()) / 1000, -- segundos com décimas (a contagem 3, 2, 1 da NUI usa-o)
         -- Tempestade: zonas desta ronda e ms desde o início da ronda ao vivo (nil na compra: começa quando timeLeft acabar).
@@ -231,7 +231,7 @@ local function spectatorState(game)
         end
     end
     return { round = game.round, phase = game.phase, score = game.score, teams = teams, labels = labels or false,
-        tournament = info ~= nil, rules = game.rules and TR.Info(game.round, game.score, game.phase) or false }
+        tournament = info ~= nil, rules = game.rules and TR.Info(game.round, game.score, game.phase, game.otStreak) or false }
 end
 
 local function push(game, only)
@@ -1199,7 +1199,7 @@ local function spawnPoint(game, side, index)
 end
 
 --- Entrega a pistola e (se tiver) a arma principal, que fica na mão.
-local function giveWeapons(src, pl)
+local function giveWeapons(src, pl, rules)
     local ped = GetPlayerPed(src)
     if ped == 0 then return end
     RemoveAllPedWeapons(ped, true)
@@ -1210,9 +1210,10 @@ local function giveWeapons(src, pl)
     GiveWeaponToPed(ped, knife.hashKey, 0, false, false)
     GiveWeaponToPed(ped, pistol.hashKey, pistol.ammo, false, not primary)
     if primary then GiveWeaponToPed(ped, primary.hashKey, primary.ammo, false, true) end
-    -- Acessórios do Loadout (o nível de cada um é confirmado em PVP.WeaponComponents)
+    -- Acessórios do Loadout (o nível de cada um é confirmado em PVP.WeaponComponents). Torneio: os do loadout do torneio.
+    local components = rules and TournamentLoadout.Components or PVP.WeaponComponents
     for _, w in ipairs({ pistol, primary }) do
-        for _, component in ipairs(PVP.WeaponComponents(src, w.id)) do GiveWeaponComponentToPed(ped, w.hashKey, component) end
+        for _, component in ipairs(components(src, w.id)) do GiveWeaponComponentToPed(ped, w.hashKey, component) end
     end
 end
 
@@ -1221,6 +1222,8 @@ function Game.SwapSides(game)
     local teams, score = game.match.teams, game.score
     teams.attackers, teams.defenders = teams.defenders, teams.attackers
     score.attackers, score.defenders = score.defenders, score.attackers
+    local streak = game.otStreak -- torneio: rondas de prolongamento seguidas (acompanham a equipa, como o score)
+    if streak then streak.attackers, streak.defenders = streak.defenders, streak.attackers end
     for _, pl in pairs(game.players) do pl.side = OTHER[pl.side] end
 end
 
@@ -1342,7 +1345,7 @@ local function goLive(game)
         game.deadline = game.stormLiveAt + Storm.Duration(SC.Phases) + 20000
     end
     for _, src in ipairs(active(game)) do
-        giveWeapons(src, game.players[src])
+        giveWeapons(src, game.players[src], game.rules)
     end
     push(game)
 end
@@ -1369,7 +1372,8 @@ local function endRound(game, winner)
     end
     game.deadline = GetGameTimer() + cfg.RoundEndTime * 1000
     if game.rules then
-        game.winner = TR.Winner(game.score, game.round) -- 6 rondas, ou 2 de vantagem no prolongamento
+        TR.UpdateStreak(game.otStreak, game.round, winner)
+        game.winner = TR.Winner(game.score, game.round, game.otStreak) -- 6 rondas, ou 2 seguidas no prolongamento
     else
         game.winner = Game.Winner(game.score, cfg.RoundsToWin)
     end
@@ -1564,6 +1568,7 @@ local function finishGame(game)
                 RemoveAllPedWeapons(ped, true)
                 SetPedArmour(ped, 0)
             end
+            if game.rules then TournamentLoadout.Restore(src) end -- volta às skins normais
             PVP.Refresh(src)
         end
     end
@@ -1619,6 +1624,7 @@ function Game.Start(match)
         phase = 'loading', deadline = math.huge, -- até a primeira ronda começar
         stormRadius = STORM and Storm.StartRadius(map, match.mode) or nil,
         rules = match.tournament and TR or nil, -- partida do torneio: regras de shared/tournament_rules.lua
+        otStreak = match.tournament and TR.NewStreak() or nil, -- rondas de prolongamento seguidas ganhas por lado
     }
 
     for _, side in ipairs(SIDES) do
@@ -1653,6 +1659,10 @@ function Game.Start(match)
     end
 
     startRadio(game)
+    -- Partida de torneio: skins e acessórios do loadout do torneio (server/tournament_loadout.lua).
+    if game.rules then
+        for _, src in ipairs(active(game)) do CreateThread(function() TournamentLoadout.Prepare(src) end) end
+    end
     -- Partida de torneio: os casters ligados e livres no lobby entram logo a assistir (server/tournament.lua).
     if match.tournament and Tournament and Tournament.OnGameStarted then
         CreateThread(function() Tournament.OnGameStarted(match.id) end)
@@ -1718,6 +1728,7 @@ function Game.Cancel(matchId, text)
                 RemoveAllPedWeapons(ped, true)
                 SetPedArmour(ped, 0)
             end
+            if game.rules then TournamentLoadout.Restore(src) end -- volta às skins normais
             TriggerClientEvent('pvp:game:cancelled', src, text or T.MatchCancelled)
         end
     end
@@ -2101,7 +2112,7 @@ CreateThread(function()
                         local held = hashOf(GetSelectedPedWeapon(ped))
                         if held and held ~= UNARMED and not carried(pl, held) then
                             print(('^3[pvp] arma não autorizada removida: %s (%s)^7'):format(pl.name, held))
-                            giveWeapons(src, pl)
+                            giveWeapons(src, pl, game.rules)
                             if Anticheat then Anticheat.WrongWeapon(src, held) end
                         end
                     end

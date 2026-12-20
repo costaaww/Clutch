@@ -10,7 +10,7 @@ const close = () => (isBrowser ? mockBuyClosed() : fetchNui('game:buyClose'))
 
 /** Texto curto da ronda no torneio: "Ronda 3 / 10" ou "Prolongamento 1 · ronda 2 de 2". */
 export function tournamentRoundLabel(round: number, info: TournamentRules) {
-  if (info.overtime) return t('Prolongamento {0} · ronda {1} de 2', info.block || 1, info.blockRound || 1)
+  if (info.overtime) return t('Prolongamento · ronda {0}', info.otRound || 1)
   return t('Ronda {0} / {1}', round, info.regulation)
 }
 

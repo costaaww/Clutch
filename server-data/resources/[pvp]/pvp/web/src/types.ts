@@ -206,9 +206,8 @@ export interface TournamentRules {
   half: number
   toWin: number
   overtime: boolean
-  /** Bloco do prolongamento (1, 2...) e ronda dentro dele (1 ou 2); false em tempo regulamentar. */
-  block: number | false
-  blockRound: number | false
+  /** Ronda dentro do prolongamento (1, 2...); false em tempo regulamentar. */
+  otRound: number | false
   /** Ronda só com Pistola .50. */
   pistol: boolean
   /** Lados que ganham a partida se vencerem esta ronda. */

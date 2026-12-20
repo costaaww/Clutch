@@ -271,7 +271,7 @@ const en: Record<string, string> = {
   'Agora és {0} · {1}': "You're now {0} · {1}",
   'Ronda {0}': 'Round {0}',
   // Torneio (menu de armas, ronda, .50, MATCHPOINT)
-  'Prolongamento {0} · ronda {1} de 2': 'Overtime {0} · round {1} of 2',
+  'Prolongamento · ronda {0}': 'Overtime · round {0}',
   'Ronda {0} / {1}': 'Round {0} / {1}',
   'Escolhe a tua arma': 'Choose your weapon',
   'ou': 'or',
@@ -283,7 +283,7 @@ const en: Record<string, string> = {
   '{0} abre e fecha o menu de armas': '{0} opens and closes the weapon menu',
   'Só Pistola .50': '.50 Pistol only',
   'Sem escolha de arma nesta ronda': 'No weapon choice this round',
-  'Ganha quem vencer as 2 rondas do bloco': 'Win both rounds of the block to win',
+  'Ganha quem vencer 2 rondas seguidas': 'First team to win 2 rounds in a row wins',
   'Troca de lados · agora és {0}': 'Sides switched · you are now {0}',
   'MATCHPOINT': 'MATCH POINT',
   'A tua equipa ganha a partida se vencer esta ronda': 'Your team wins the match if it wins this round',
