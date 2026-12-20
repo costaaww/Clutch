@@ -900,6 +900,20 @@ end)
 api('console', function(_, res, q)
     reply(res, 200, { lines = consoleSince(int(q.since) or 0), seq = consoleSeq, listening = RegisterConsoleListener ~= nil })
 end)
+-- Lista dos comandos registados (para o autocompletar da consola). Os do motor (quit, refresh, ensure...) não vêm aqui.
+api('commands', function(_, res)
+    local list, seen = {}, {}
+    for _, c in ipairs(GetRegisteredCommands and GetRegisteredCommands() or {}) do
+        local n = c.name and tostring(c.name):lower()
+        if n and n ~= '' and not seen[n] then seen[n] = true; list[#list + 1] = n end
+    end
+    for _, n in ipairs({ 'refresh', 'ensure', 'start', 'stop', 'restart', 'quit', 'say', 'set', 'setr', 'exec', 'add_ace', 'remove_ace',
+        'add_principal', 'remove_principal', 'clientkick', 'test_ace', 'cmdlist', 'resmon', 'netstat' }) do
+        if not seen[n] then seen[n] = true; list[#list + 1] = n end
+    end
+    table.sort(list)
+    reply(res, 200, { commands = list })
+end)
 api('blob', function(_, res, q)
     local b, i = blobs[int(q.id) or 0], int(q.i)
     if not b or not i or i < 0 or i * BlobPart >= #b.text then return Screens.Reply(res, 404, { error = 'Já não existe.' }) end

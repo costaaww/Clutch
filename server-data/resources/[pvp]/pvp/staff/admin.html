@@ -656,7 +656,7 @@ R.consola = async () => {
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px">${QUICK.map((c) => `<button class="btn sm" data-c="${c}">${c}</button>`).join('')}<span class="sp" style="flex:1"></span>
     <input id="cf" placeholder="Filtrar" style="width:140px"><button class="btn sm" id="cc">Limpar</button></div>
     <div class="con" id="cl"></div>
-    <form class="row" id="cform" style="margin-top:8px"><input id="ci" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Comando (ex.: pvpjogadores)" style="flex:1"><button class="btn p">Enviar</button></form>
+    <form class="row" id="cform" style="margin-top:8px"><input id="ci" list="cmds" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Qualquer comando do servidor (ex.: pvpjogadores)" style="flex:1"><datalist id="cmds"></datalist><button class="btn p">Enviar</button></form>
     <div class="mute" style="font-size:12px;margin-top:6px">Licenças, tokens, passwords e connection strings aparecem tapados. Só mostra o que aconteceu desde o último arranque do pvp.</div>`;
   const box = $('#cl'), hist = [];
   let hi = 0;
@@ -692,6 +692,7 @@ R.consola = async () => {
     if (e.key === 'ArrowDown') { hi = Math.max(-1, hi - 1); $('#ci').value = hi < 0 ? '' : hist[hi]; e.preventDefault(); }
   };
   document.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => send(b.dataset.c));
+  call('commands').then((d) => { const dl = $('#cmds'); if (dl && d && d.commands) dl.innerHTML = d.commands.map((c) => `<option value="${esc(c)}">`).join(''); }).catch(() => {});
   await poll();
   refreshTimer = setInterval(poll, 1200);
 };
