@@ -272,6 +272,9 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     }, 1200)
   } else if (event === 'tournament:get') {
     return mockTournament() as Result
+  } else if (event === 'tournament:watch') {
+    setTimeout(mockSpectate, 300)
+    return { ok: true }
   } else if (event === 'ranking:get') {
     const names = ['Nyx', 'Vortex', 'Kaze', 'Sara', 'Duarte', 'Miguel', 'Rafa', 'Inês', 'Leo', 'Bruno', 'Marta', 'Zé', 'Hugo', 'Rita']
     const top = names.map((name, i) => {
@@ -662,5 +665,23 @@ function mockTournament() {
   const r3 = [m(7, 3, 1)]
   return { ok: true, tournament: { ...base, state: 'a_decorrer', rounds: [
     { round: 1, label: 'Quartos de final', matches: r1 }, { round: 2, label: 'Meias-finais', matches: r2 }, { round: 3, label: 'Final', matches: r3 },
-  ], third: m(8, 3, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: r2[1] } }
+  ], third: m(8, 3, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: r2[1],
+  live: { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true }, canWatch: true } }
 }
+
+/** Caster a assistir a P5 (botão "Assistir" na aba Torneio, ou ?espectar=1 / ?espectar=livre no browser). */
+function mockSpectate() {
+  const free = new URLSearchParams(window.location.search).get('espectar') === 'livre'
+  const pl = (id: number, name: string, alive: boolean, kills: number, deaths: number) => ({ id, name, alive, kills, deaths })
+  emitNui('lobby:close', {})
+  emitNui('admin:spectate', {
+    state: {
+      round: 9, phase: 'live', score: { attackers: 5, defenders: 3 }, tournament: true,
+      labels: { attackers: 'Clutch Kings', defenders: 'Flick Masters' },
+      teams: { attackers: [pl(1, 'Nyx', true, 9, 4), pl(2, 'Vortex', false, 6, 7)], defenders: [pl(3, 'Leo', true, 7, 6), pl(4, 'Bruno', true, 5, 8)] },
+    },
+    target: free ? undefined : 'Nyx', targetSide: free ? false : 'attackers', free, keys: true,
+  })
+  if (!free) emitNui('admin:spectateHud', { hp: 86, armour: 42, clip: 23, reserve: 90, weapon: 'specialcarbine' })
+}
+if (new URLSearchParams(window.location.search).get('espectar')) setTimeout(mockSpectate, 1500)

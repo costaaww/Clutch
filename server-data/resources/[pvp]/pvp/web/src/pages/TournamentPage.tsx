@@ -65,6 +65,7 @@ export function TournamentPage({ run }: Props) {
   return (
     <div className="tn">
       <Header info={data} teams={teams} />
+      {data.live && <LiveStrip live={data.live} canWatch={data.canWatch === true} run={run} />}
 
       <section className="tn-card tn-body">
         <header className="tn-body-head">
@@ -86,6 +87,36 @@ export function TournamentPage({ run }: Props) {
         {current === 'teams' && <Teams teams={data.teams} />}
       </section>
     </div>
+  )
+}
+
+/** Partida do torneio ao vivo (só há uma de cada vez). Casters e staff têm o botão "Assistir". */
+function LiveStrip({ live, canWatch, run }: { live: Exclude<TournamentInfo['live'], false | undefined>; canWatch: boolean; run: Props['run'] }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const watch = () => {
+    setBusy(true)
+    setError('')
+    run('tournament:watch').then(res => {
+      setBusy(false)
+      if (!res.ok) setError(res.error ?? t('Não foi possível assistir.'))
+    })
+  }
+  return (
+    <section className="tn-card tn-live">
+      <span className="tn-live-dot" />
+      <span className="tn-live-kicker">{t('Ao vivo')}</span>
+      <b className="tn-live-match">
+        <span className="mono">P{live.id}</span> {live.a} <small>vs</small> {live.b}
+      </b>
+      {!live.playing && <span className="tn-live-wait">{t('A aceitar / a escolher o mapa')}</span>}
+      {error && <span className="tn-live-error">{error}</span>}
+      {canWatch && (
+        <button className="btn small tn-live-btn" disabled={busy || !live.playing} onClick={watch}>
+          {t('Assistir')}
+        </button>
+      )}
+    </section>
   )
 }
 

@@ -201,7 +201,19 @@ local function spectatorState(game)
         end
         teams[side] = list
     end
-    return { round = game.round, phase = game.phase, score = game.score, teams = teams }
+    -- Partida de torneio: o nome de cada equipa (as equipas trocam de lado ao intervalo, por isso vê-se por jogador).
+    local labels
+    local info = game.match.tournament
+    if info and info.names then
+        labels = {}
+        for _, side in ipairs(SIDES) do
+            local first = game.match.teams[side][1]
+            local teamId = first and info.teamOf[first]
+            labels[side] = teamId and info.names[teamId] or nil
+        end
+    end
+    return { round = game.round, phase = game.phase, score = game.score, teams = teams, labels = labels or false,
+        tournament = info ~= nil }
 end
 
 local function push(game, only)
@@ -1608,6 +1620,10 @@ function Game.Start(match)
     end
 
     startRadio(game)
+    -- Partida de torneio: os casters ligados e livres no lobby entram logo a assistir (server/tournament.lua).
+    if match.tournament and Tournament and Tournament.OnGameStarted then
+        CreateThread(function() Tournament.OnGameStarted(match.id) end)
+    end
     if STORM then
         CreateThread(function()
             game.stormSides = resolveSides(game)
@@ -1692,6 +1708,15 @@ end
 
 function Game.StopSpectate(src)
     if spectating[src] then releaseSpectator(src, spectating[src]) end
+end
+
+--- Está a assistir uma partida (admin ou caster do torneio)? O anti-batota ignora quem assiste.
+function Game.IsSpectating(src) return spectating[src] ~= nil end
+
+--- A partida (id de server/matches.lua) existe e ainda não acabou?
+function Game.IsRunning(matchId)
+    local game = games[matchId]
+    return game ~= nil and game.phase ~= 'over'
 end
 
 function Game.OnPlayerDropped(src)

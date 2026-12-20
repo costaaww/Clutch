@@ -232,6 +232,38 @@ local function migrate()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
     -- Quem gerou o bracket (para se saber no Discord; volta a NULL ao reabrir as inscrições).
     MySQL.query.await('ALTER TABLE `pvp_tournaments` ADD COLUMN IF NOT EXISTS `gerado_por` VARCHAR(64) NULL AFTER `criado_por`')
+    -- Casters (quem faz a live): assistem às partidas do torneio. Valem para todos os torneios.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_tournament_casters` (
+  `discord` VARCHAR(20) NOT NULL,
+  `nome` VARCHAR(64) NULL,
+  `criado_por` VARCHAR(64) NULL,
+  `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`discord`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+end
+
+local MAX_CASTERS = 5
+local casters = {} -- { { discord, nome } } (pvp_tournament_casters)
+local casterSet = {} -- [discord] = true
+
+local function loadCasters()
+    local list, set = {}, {}
+    for _, r in ipairs(MySQL.query.await('SELECT discord, nome FROM pvp_tournament_casters ORDER BY criado_em') or {}) do
+        list[#list + 1] = { discord = r.discord, nome = r.nome }
+        set[r.discord] = true
+    end
+    casters, casterSet = list, set
+end
+
+local function discordOf(src)
+    local d = GetPlayerIdentifierByType(src, 'discord')
+    return d and d:gsub('^discord:', '') or nil
+end
+
+--- É caster do torneio (pelo Discord ligado à FiveM)?
+function Tournament.IsCaster(src)
+    local d = discordOf(src)
+    return d ~= nil and casterSet[d] == true
 end
 
 local function rowMatch(r)
@@ -553,11 +585,29 @@ local function modeDef()
     end
 end
 
+--- A partida do torneio que está a decorrer no servidor (a aceitar, a escolher o mapa ou a jogar), ou nil.
+--- Devolve a partida do bracket e o match de server/matches.lua.
+local function liveMatch()
+    for id, match in pairs(live) do
+        local m = matchById(id)
+        if m then return m, match end
+    end
+    for _, m in ipairs(state and state.matches or {}) do
+        if m.estado == 'a_jogar' then return m, nil end
+    end
+end
+
 function ACTIONS.start(data)
     local t = active()
     if not t or t.estado ~= 'a_decorrer' then return fail('Não há nenhum torneio com o bracket gerado.') end
     local m = matchById(math.tointeger(tonumber(data.partida)))
     if not m then return fail('Essa partida não existe neste torneio.') end
+    -- Uma partida de cada vez (há uma live do torneio): a seguinte só depois de esta acabar.
+    local busy = liveMatch()
+    if busy and busy ~= m then
+        return fail(('Já está a decorrer a partida P%d (**%s** contra **%s**). Só pode haver uma partida do torneio de cada vez: '
+            .. 'espera que acabe.'):format(busy.id, teamLabel(busy.a), teamLabel(busy.b)))
+    end
     if m.estado ~= 'pronto' then
         return fail(m.estado == 'a_jogar' and 'Essa partida já está a decorrer.' or m.estado == 'terminado' and 'Essa partida já tem resultado.'
             or 'Essa partida ainda não tem as duas equipas.')
@@ -581,13 +631,83 @@ function ACTIONS.start(data)
         entries[i] = { { partyId = -m.id, members = members } }
     end
     assert(#entries[1][1].members == TEAM_SIZE and #entries[2][1].members == TEAM_SIZE)
-    local match = Matches.Create(mode, entries[1], entries[2], { tournament = { matchId = m.id, teamOf = teamOf } })
+    local names = { [m.a] = teamLabel(m.a), [m.b] = teamLabel(m.b) }
+    local match = Matches.Create(mode, entries[1], entries[2], { tournament = { matchId = m.id, teamOf = teamOf, names = names } })
     live[m.id] = match
     m.estado = 'a_jogar'
     saveMatches({ m })
     changed()
-    return ok(('Partida lançada: **%s** contra **%s**. Os 4 jogadores têm de aceitar; o vencedor grava-se sozinho no fim.')
-        :format(teamLabel(m.a), teamLabel(m.b)))
+    return ok(('Partida lançada: **%s** contra **%s**. Os 4 jogadores têm de aceitar; o vencedor grava-se sozinho no fim. '
+        .. 'Os casters ligados e no lobby entram a assistir quando a partida começar.'):format(teamLabel(m.a), teamLabel(m.b)))
+end
+
+-- ------------------------------------------------------------------ casters (quem faz a live)
+
+function ACTIONS.casterAdd(data, by)
+    local d = discordId(data.membro)
+    if not d then return fail('Escolhe um membro do Discord.') end
+    if casterSet[d] then return fail(('<@%s> já é caster.'):format(d)) end
+    if #casters >= MAX_CASTERS then return fail(('Já há %d casters (o máximo). Tira um com `/torneio caster remover`.'):format(MAX_CASTERS)) end
+    MySQL.insert.await('INSERT IGNORE INTO pvp_tournament_casters (discord, nome, criado_por) VALUES (?, ?, ?)',
+        { d, cleanName(data.nome, 1, 64), by })
+    loadCasters()
+    changed()
+    return ok(('<@%s> é agora caster: entra sozinho a assistir cada partida do torneio que começa (se estiver ligado e no lobby, '
+        .. 'com o Discord ligado à FiveM). Também pode usar `/assistir` no jogo ou o botão "Assistir" na aba Torneio.'):format(d))
+end
+
+function ACTIONS.casterRemove(data)
+    local d = discordId(data.membro)
+    if not d then return fail('Escolhe um membro do Discord.') end
+    if not casterSet[d] then return fail(('<@%s> não é caster.'):format(d)) end
+    MySQL.query.await('DELETE FROM pvp_tournament_casters WHERE discord = ?', { d })
+    loadCasters()
+    changed()
+    return ok(('<@%s> deixou de ser caster.'):format(d))
+end
+
+local function inLobby(src)
+    local p = PVP.Players[src]
+    return p ~= nil and p.status == PVP.Status.Available and not Game.PlayerState(src) and not Game.IsSpectating(src)
+        and not (Ruin and Ruin.Has and Ruin.Has(src)) and not (Ffa and Ffa.Has and Ffa.Has(src))
+end
+
+--- A partida do torneio começou no servidor (server/game.lua, Game.Start): os casters livres no lobby passam a assistir.
+--- Um caster que joga nesta partida (ou está na fila, noutra partida, na Ruína ou no FFA) fica de fora.
+function Tournament.OnGameStarted(matchId)
+    local m, match = liveMatch()
+    if not match or match.id ~= matchId then return end
+    TriggerClientEvent('pvp:tournament:changed', -1) -- a aba mostra "Ao vivo" e o botão Assistir
+    for src in pairs(PVP.Players) do
+        if Tournament.IsCaster(src) and inLobby(src) then
+            local err = Game.Spectate(src, matchId)
+            if err then
+                print(('[pvp] torneio: caster #%d não entrou a assistir (%s)'):format(src, err))
+            else
+                print(('[pvp] torneio: caster %s (#%d) a assistir a P%d'):format(PVP.Players[src].name, src, m.id))
+            end
+        end
+    end
+end
+
+--- Pode assistir às partidas do torneio: casters e staff (aba Admin).
+local function canWatch(src)
+    return Tournament.IsCaster(src) or (Admin and Admin.IsMod and Admin.IsMod(src)) == true
+end
+
+--- Caster ou staff pede para assistir à partida do torneio que está a decorrer (/assistir ou botão na aba Torneio).
+function Tournament.Watch(src)
+    if not canWatch(src) then return fail('Só os casters do torneio e a staff podem assistir às partidas.') end
+    local m, match = liveMatch()
+    if not m or not match then return fail('Não há nenhuma partida do torneio a decorrer.') end
+    if not Game.IsRunning(match.id) then
+        return fail(Tournament.IsCaster(src) and 'A partida ainda está a ser aceite / a escolher o mapa. Entras sozinho quando começar.'
+            or 'A partida ainda está a ser aceite / a escolher o mapa. Tenta quando começar.')
+    end
+    if Game.PlayerState(src) then return fail('Estás a jogar uma partida.') end
+    local err = Game.Spectate(src, match.id)
+    if err then return fail(err) end
+    return ok(('A assistir: %s contra %s.'):format(teamLabel(m.a), teamLabel(m.b)))
 end
 
 --- Fim de uma partida de torneio no servidor (server/game.lua, finishGame). winnerSide = 'attackers' | 'defenders'.
@@ -635,8 +755,16 @@ local function dateParts(txt)
         wday = tonumber(os.date('%w', ts)), startsIn = ts - os.time() }
 end
 
+--- Partida do torneio ao vivo, para a aba (botão Assistir) e o Discord: { id, a, b, playing }.
+local function liveView()
+    local m, match = liveMatch()
+    if not m then return nil end
+    return { id = m.id, a = teamLabel(m.a), b = teamLabel(m.b), playing = match ~= nil and Game.IsRunning(match.id) }
+end
+
 --- Estado para a NUI (sem IDs do Discord). selfDiscord: o Discord de quem pede, para destacar a equipa dele.
-function Tournament.View(selfDiscord)
+--- src (opcional): quem pede, para saber se pode assistir (caster ou staff).
+function Tournament.View(selfDiscord, src)
     if not state then return { ok = true, tournament = false } end
     local teams, mine = {}, nil
     for _, tm in ipairs(state.teams) do
@@ -667,7 +795,14 @@ function Tournament.View(selfDiscord)
         id = state.id, name = state.nome, format = state.formato, state = state.estado, date = dateParts(state.data) or false,
         prizes = prizes, teams = teams, rounds = rounds, third = third, podium = podium or false,
         mine = mine or false, next = nextMatch or false, eliminated = out == true,
+        live = liveView() or false, canWatch = src ~= nil and canWatch(src) or false,
     } }
+end
+
+local function castersView()
+    local out = {}
+    for i, c in ipairs(casters) do out[i] = { discord = c.discord, name = playerName(c.discord, c.nome) } end
+    return out
 end
 
 --- Estado para o bot (com os IDs do Discord, só no servidor).
@@ -687,7 +822,7 @@ function Tournament.DiscordView()
     local podium = #state.matches > 0 and Tournament.Podium(state.matches, state.rondas) or nil
     return { id = state.id, name = state.nome, format = state.formato, state = state.estado, date = state.data or false,
         rounds = state.rondas, teams = teams, matches = matches, podium = podium or false, message = state.mensagem or false,
-        generatedBy = state.geradoPor or false,
+        generatedBy = state.geradoPor or false, live = liveView() or false, casters = castersView(),
         prizes = Tournament.Prizes }
 end
 
@@ -697,12 +832,18 @@ lib.callback.register('pvp:tournament:get', function(src)
     if not Utils.Throttle(src, 'tournament', 500) then return fail(Config.Text.TooFast) end
     if os.time() - loadedAt > 60 then Tournament.Reload() end -- nomes de quem entrou entretanto
     local d = GetPlayerIdentifierByType(src, 'discord')
-    return Tournament.View(d and d:gsub('^discord:', '') or nil)
+    return Tournament.View(d and d:gsub('^discord:', '') or nil, src)
+end)
+
+-- Caster ou staff: assistir à partida do torneio a decorrer (botão "Assistir" na aba Torneio e /assistir no jogo).
+lib.callback.register('pvp:tournament:watch', function(src)
+    if not Utils.Throttle(src, 'tournament:watch', 1000) then return fail(Config.Text.TooFast) end
+    return Tournament.Watch(src)
 end)
 
 exports('tournamentState', function() return Tournament.DiscordView() end)
 
---- Ação pedida no Discord: create, teamAdd, teamRemove, teamEdit, generate, reopen, result, finish, start. Responde por cb(res).
+--- Ação pedida no Discord: create, teamAdd, teamRemove, teamEdit, generate, reopen, result, finish, start, casterAdd, casterRemove. Responde por cb(res).
 exports('tournamentCmd', function(action, data, by, cb)
     CreateThread(function()
         local fn = ACTIONS[action]
@@ -749,7 +890,19 @@ end, true)
 CreateThread(function()
     while not PVP.dbReady do Wait(200) end
     migrate()
+    loadCasters()
     Tournament.Reload()
+    -- Ao arrancar não há partidas no servidor: uma que ficou "a jogar" (restart a meio) volta a "pronto",
+    -- senão bloqueava as outras (só pode haver uma partida do torneio de cada vez).
+    local stuck = {}
+    for _, m in ipairs(state and state.matches or {}) do
+        if m.estado == 'a_jogar' then m.estado = 'pronto' stuck[#stuck + 1] = m end
+    end
+    if #stuck > 0 then
+        saveMatches(stuck)
+        Tournament.Reload()
+        print(('[pvp] torneio: %d partida(s) que estavam a jogar voltaram a "pronto" (o pvp reiniciou)'):format(#stuck))
+    end
 end)
 
 -- Autoverificação

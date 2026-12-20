@@ -686,6 +686,10 @@ export interface TournamentInfo {
   mine: number | false
   next: TournamentMatch | false
   eliminated: boolean
+  /** Partida do torneio a decorrer no servidor (só há uma de cada vez). playing: já começou (dá para assistir). */
+  live?: { id: number; a: string; b: string; playing: boolean } | false
+  /** Caster do torneio ou staff: mostra o botão "Assistir". */
+  canWatch?: boolean
 }
 
 export interface TournamentData extends Result {

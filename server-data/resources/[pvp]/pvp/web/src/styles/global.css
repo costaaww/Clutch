@@ -1338,7 +1338,7 @@ img[src$="/knife.webp"] { transform: scale(.6); }
 .adm-spec-score b { font-family: var(--mono); font-size: 24px; }
 .adm-spec-score small { color: var(--muted); }
 .adm-spec-target { padding: 6px 14px; background: var(--bg); border-left: 3px solid var(--accent); font-weight: 700; }
-.adm-spec-hud { display: flex; align-items: center; gap: 16px; height: 44px; padding: 0 16px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+.adm-spec-hud { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); pointer-events: none; display: flex; align-items: center; gap: 16px; height: 44px; padding: 0 16px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
 .adm-spec-hud span { display: flex; align-items: baseline; gap: 6px; }
 .adm-spec-hud small { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
 .adm-spec-hud b { font-size: 20px; font-weight: 800; }
@@ -3156,3 +3156,25 @@ kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; p
 .tn-empty b { font-size: 18px; color: var(--text); margin-top: 6px; }
 .tn-empty-inline { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 0; text-align: center; color: var(--muted); font-size: 13px; }
 .tn-empty-inline b { color: var(--text); font-size: 15px; }
+
+/* Espectador/caster: equipas com nome (torneio), teclas no canto (H esconde) */
+.adm-spec-team.atk { color: var(--accent); }
+.adm-spec-team.def { color: #4fb3ff; }
+.adm-spec.tour .adm-spec-score { padding: 10px 22px; gap: 18px; }
+.adm-spec.tour .adm-spec-team { font-size: 14px; letter-spacing: .06em; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-spec.tour .adm-spec-score b { font-size: 30px; }
+.adm-spec-target small { color: var(--muted); font-weight: 600; }
+.adm-spec-keypad { pointer-events: none; position: fixed; left: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; color: var(--muted); }
+.adm-spec-keypad kbd { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 3px; font-family: var(--mono); font-size: 11px; color: var(--text); text-align: center; }
+.adm-spec-mute { font-size: 11px; opacity: .7; }
+/* Aba Torneio: partida ao vivo + Assistir (casters e staff) */
+.tn-live { display: flex; align-items: center; gap: 12px; padding: 10px 14px; box-shadow: inset 3px 0 0 var(--accent); }
+.tn-live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-dim); animation: tn-live-pulse 1.4s ease-in-out infinite; }
+@keyframes tn-live-pulse { 50% { opacity: .35; } }
+.tn-live-kicker { font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.tn-live-match { font-size: 15px; }
+.tn-live-match .mono { color: var(--muted); font-size: 12px; margin-right: 4px; }
+.tn-live-match small { color: var(--muted); font-weight: 600; margin: 0 4px; }
+.tn-live-wait { font-size: 12px; color: var(--muted); }
+.tn-live-error { font-size: 12px; color: var(--accent); }
+.tn-live-btn { margin-left: auto; }

@@ -83,6 +83,9 @@ function Anticheat.Detect(src, kind, detail)
     src = srcOf(src)
     local d = C.Detections[kind]
     if not C.Enabled or not src or not d or punished[src] or not GetPlayerName(src) then return end
+    -- Quem assiste uma partida (staff ou caster do torneio) está invisível, sem colisão, invencível e a mudar de sítio
+    -- com a câmara: nada disso é batota, e não tem armas nem conta para a partida.
+    if Game.IsSpectating and Game.IsSpectating(src) then return end
 
     local now = os.time()
     strikes[src] = strikes[src] or {}
@@ -333,7 +336,7 @@ CreateThread(function()
                         else
                             pl.acHealth, pl.acPos = nil, nil -- a ronda seguinte começa do zero (o spawn teletransporta)
                         end
-                    elseif not game and not Admin.IsMod(src) and not (Ruin.Has and Ruin.Has(src)) and not (Ffa and Ffa.Has(src)) then -- a Ruína e o FFA têm armas
+                    elseif not game and not Game.IsSpectating(src) and not Admin.IsMod(src) and not (Ruin.Has and Ruin.Has(src)) and not (Ffa and Ffa.Has(src)) then -- a Ruína e o FFA têm armas
                         checkLobby(src, ped)
                     end
                 end

@@ -400,9 +400,21 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
   )
 }
 
+type SpecSide = 'attackers' | 'defenders'
 export interface SpectateView {
-  state: { round: number; score: { attackers: number; defenders: number }; teams: Record<'attackers' | 'defenders', { id: number; name: string; alive: boolean; left?: boolean; kills: number; deaths: number }[]> }
+  state: {
+    round: number; score: { attackers: number; defenders: number }
+    teams: Record<SpecSide, { id: number; name: string; alive: boolean; left?: boolean; kills: number; deaths: number }[]>
+    /** Partida de torneio: nome da equipa de cada lado. */
+    labels?: Partial<Record<SpecSide, string>> | false
+    tournament?: boolean
+  }
   target?: string
+  targetSide?: SpecSide | false
+  /** Câmara livre (F). */
+  free?: boolean
+  /** Mostrar as teclas (H esconde). */
+  keys?: boolean
 }
 
 /** Vida, colete, munição e arma na mão do jogador observado. */
@@ -411,15 +423,43 @@ export interface AdminSpectateHud { hp: number; armour: number; clip?: number; r
 /** Barra do modo espectador do admin (sem foco da NUI: as teclas são lidas no Lua). */
 export function AdminSpectate({ view, hud }: { view: SpectateView; hud?: AdminSpectateHud | null }) {
   const { state } = view
+  const labels = state.labels || {}
+  const sideName = (side: SpecSide) => labels[side] || t(side === 'attackers' ? 'Atacantes' : 'Defensores')
+  const tour = state.tournament === true && !!state.labels
+  const showKeys = view.keys !== false
+  // As teclas (canto inferior esquerdo) e a barra do jogador seguido (em baixo, ao centro) ficam fora do .adm-spec:
+  // o transform dele faria o position: fixed contar a partir dele.
   return (
-    <div className="adm-spec">
+    <>
+    <div className={`adm-spec ${tour ? 'tour' : ''}`}>
       <div className="adm-spec-score">
-        <span>{t('Atacantes')}</span><b>{formatNumber(state.score.attackers)}</b>
+        <span className="adm-spec-team atk">{sideName('attackers')}</span><b>{formatNumber(state.score.attackers)}</b>
         <small>{t('Ronda')} {state.round}</small>
-        <b>{formatNumber(state.score.defenders)}</b><span>{t('Defensores')}</span>
+        <b>{formatNumber(state.score.defenders)}</b><span className="adm-spec-team def">{sideName('defenders')}</span>
       </div>
-      <div className="adm-spec-target">{view.target ? `${t('A assistir')}: ${view.target}` : t('À espera de jogadores vivos…')}</div>
-      {view.target && hud && (
+      <div className="adm-spec-target">
+        {view.free ? t('Câmara livre')
+          : view.target ? <>{t('A seguir')}: {view.target}{view.targetSide && <small> · {sideName(view.targetSide)}</small>}</>
+          : t('À espera de jogadores vivos…')}
+      </div>
+    </div>
+      {showKeys && (
+        <div className="adm-spec-keypad">
+          {view.free ? <>
+            <span><kbd>W A S D</kbd> {t('andar')} · {t('rato olhar')}</span>
+            <span><kbd>Espaço</kbd> / <kbd>Ctrl</kbd> {t('subir / descer')}</span>
+            <span><kbd>Shift</kbd> {t('rápido')} · <kbd>Alt</kbd> {t('devagar')}</span>
+            <span><kbd>F</kbd> / <kbd>Q</kbd> <kbd>E</kbd> {t('seguir um jogador')}</span>
+          </> : <>
+            <span><kbd>Q</kbd> <kbd>E</kbd> {t('jogador anterior / seguinte')}</span>
+            <span>{t('rato rodar câmara')} · {t('roda zoom')}</span>
+            <span><kbd>F</kbd> {t('câmara livre')}</span>
+          </>}
+          <span><kbd>H</kbd> {t('esconder teclas')} · <kbd>Backspace</kbd> {t('sair')}</span>
+          <span className="adm-spec-mute">{t('microfone desligado')}</span>
+        </div>
+      )}
+      {!view.free && view.target && hud && (
         <div className="adm-spec-hud">
           <span title={t('Vida')}><small>{t('Vida')}</small><b className="mono">{hud.hp}</b></span>
           <span title={t('Colete')}><small>{t('Colete')}</small><b className="mono">{hud.armour}</b></span>
@@ -427,7 +467,6 @@ export function AdminSpectate({ view, hud }: { view: SpectateView; hud?: AdminSp
           {hud.clip !== undefined && <span><b className="mono">{hud.clip}</b><small className="mono">/ {hud.reserve ?? 0}</small></span>}
         </div>
       )}
-      <div className="adm-spec-keys">← → / Q E {t('trocar de jogador')} · {t('rato rodar câmara')} · {t('roda zoom')} · Backspace {t('sair')} · {t('microfone desligado')}</div>
-    </div>
+    </>
   )
 }

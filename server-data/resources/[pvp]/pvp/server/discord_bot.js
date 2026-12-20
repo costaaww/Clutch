@@ -7,7 +7,7 @@
 //   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
 //   /staff aviso mensagem:<texto> | kick jogador:#N [motivo] | painel     (só staff, server/admin.lua; painel → server/screens.lua)
 //   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar confirmar:True / ver / reabrir | resultado | terminar
-//            | partida iniciar                                            (só staff, server/tournament.lua)
+//            | partida iniciar (uma de cada vez) | caster adicionar/remover/lista   (só staff, server/tournament.lua)
 //   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
 // /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
 // mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
@@ -114,7 +114,16 @@ const COMMANDS = [{
             { type: 5, name: 'forcar', description: 'Fechar mesmo sem a final jogada (sem pódio)', required: false },
         ] },
         { type: 2, name: 'partida', description: 'Partidas no servidor', options: [
-            { type: 1, name: 'iniciar', description: 'Meter as duas equipas numa partida 2v2 (o vencedor grava-se sozinho)', options: [matchOption()] },
+            { type: 1, name: 'iniciar', description: 'Meter as duas equipas numa partida 2v2 (uma de cada vez; o vencedor grava-se sozinho)', options: [matchOption()] },
+        ] },
+        { type: 2, name: 'caster', description: 'Quem faz a live: assiste às partidas do torneio no jogo', options: [
+            { type: 1, name: 'adicionar', description: 'Dar acesso de caster (entra a assistir cada partida do torneio)', options: [
+                { type: 6, name: 'membro', description: 'Membro do Discord (com o Discord ligado à FiveM)', required: true },
+            ] },
+            { type: 1, name: 'remover', description: 'Tirar o acesso de caster', options: [
+                { type: 6, name: 'membro', description: 'Membro do Discord', required: true },
+            ] },
+            { type: 1, name: 'lista', description: 'Ver os casters' },
         ] },
     ],
 }];
@@ -563,6 +572,10 @@ function bracketEmbed(st) {
     }
     const third = matches.find((m) => m.third);
     if (third) fields.push({ name: '3.º lugar', value: matchLine(third, teams), inline: false });
+    if (st.live) {
+        fields.unshift({ name: '🔴 Ao vivo', inline: false,
+            value: `\`P${st.live.id}\` **${clean(st.live.a, 24)}** vs **${clean(st.live.b, 24)}**${st.live.playing ? '' : ' (a aceitar / a escolher o mapa)'}` });
+    }
     const podium = podiumLines(st, teams);
     if (podium.length) fields.push({ name: st.state === 'terminado' ? 'Pódio' : 'Pódio (provisório)', value: podium.join('\n'), inline: false });
     return {
@@ -570,6 +583,15 @@ function bracketEmbed(st) {
         footer: { text: '⏳ à espera · 🟡 pronta · 🔴 a decorrer · ✅ terminada · ➖ sem adversário · Pn = n.º da partida' },
         timestamp: new Date().toISOString(),
     };
+}
+
+function castersEmbed(st) {
+    const list = arr(st && st.casters);
+    const text = list.length
+        ? list.map((c) => `🎥 <@${c.discord}> (${clean(c.name, 32)})`).join('\n')
+        : 'Ainda não há casters. Adiciona com `/torneio caster adicionar`.';
+    return { color: TOURNEY_COLOR, title: '🎥 Casters do torneio', description: text,
+        footer: { text: 'Entram sozinhos a assistir cada partida do torneio (ligados e no lobby). No jogo: /assistir ou botão Assistir na aba Torneio.' } };
 }
 
 function finishEmbed(st, res) {
@@ -602,15 +624,18 @@ const TOURNEY_ACTIONS = {
     'resultado': (o) => ['result', { partida: o.partida, vencedor: o.vencedor, pontos: o.pontos }],
     'terminar': (o) => ['finish', { forcar: o.forcar === true }],
     'partida iniciar': (o) => ['start', { partida: o.partida }],
+    'caster adicionar': (o, it) => ['casterAdd', { membro: o.membro, nome: resolvedName(it, o.membro) }],
+    'caster remover': (o) => ['casterRemove', { membro: o.membro }],
 };
 
 async function torneioCommand(it) {
     const { path, opts } = tourneySub(it);
     if (path === 'equipas') return teamsEmbed(tourneyState());
     if (path === 'brackets ver') return bracketEmbed(tourneyState());
+    if (path === 'caster lista') return castersEmbed(tourneyState());
     const make = TOURNEY_ACTIONS[path];
     if (!make) return staffBox(false, 'Comando desconhecido.');
-    for (const id of [opts.jogador1, opts.jogador2, opts.entrar]) {
+    for (const id of [opts.jogador1, opts.jogador2, opts.entrar, opts.membro]) {
         if (id && resolvedBot(it, id)) return staffBox(false, `<@${id}> é um bot.`);
     }
     const [action, raw] = make(opts, it);
