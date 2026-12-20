@@ -135,13 +135,37 @@ local function promptKeys()
     if IsDisabledControlJustPressed(0, KEY_CANCEL) then call('pvp:mm:cancel') end
 end
 
+-- Balas infinitas no FFA (pedido do Antonio, 20/12): a arma na mão nunca fica sem balas (recarrega normalmente).
+local UNARMED = GetHashKey('WEAPON_UNARMED')
+local infinite = {} -- [hash da arma] = true (para desligar ao sair)
+
+local function keepAmmo(ped)
+    local ok, weapon = GetCurrentPedWeapon(ped, true)
+    if not ok or weapon == UNARMED or weapon == 0 then return end
+    if not infinite[weapon] then
+        infinite[weapon] = true
+        SetPedInfiniteAmmo(ped, true, weapon)
+    end
+    local okMax, max = GetMaxAmmo(ped, weapon)
+    if okMax and max and max > 0 and GetAmmoInPedWeapon(ped, weapon) < max then SetPedAmmo(ped, weapon, max) end
+end
+
+local function stopInfiniteAmmo(ped)
+    for weapon in pairs(infinite) do SetPedInfiniteAmmo(ped, false, weapon) end
+    infinite = {}
+end
+
 local function loop()
     local my = token
-    local deadSince, outSent = nil, 0
+    local deadSince, outSent, ammoAt = nil, 0, 0
     while Ffa.active do
         local ped = PlayerPedId()
         promptKeys()
         SetPlayerCanDoDriveBy(PlayerId(), false)
+        if GetGameTimer() - ammoAt > 250 then
+            ammoAt = GetGameTimer()
+            keepAmmo(ped)
+        end
         if isDead(ped) then
             deadSince = deadSince or GetGameTimer()
             if GetGameTimer() - deadSince > (info.respawn or 3) * 1000 then
@@ -189,6 +213,7 @@ function Ffa.Stop(lobby)
         TriggerEvent('esx:onPlayerSpawn')
         ped = PlayerPedId()
     end
+    stopInfiniteAmmo(ped)
     RemoveAllPedWeapons(ped, true)
     SetPedArmour(ped, 0)
     SetPlayerCanDoDriveBy(PlayerId(), true)
