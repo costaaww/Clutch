@@ -308,6 +308,25 @@ async function raw(path, params = {}, again) {
   if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
   return j;
 }
+// As imagens vêm aos bocados (api/img), porque com jogadores ligados o servidor não acaba respostas grandes.
+async function getImg(kind, id, seq, parts) {
+  const one = async (i) => {
+    for (let t = 0; t < 4; t++) {
+      try {
+        const u = new URL(BASE + 'api/img', location.origin);
+        for (const [k, v] of Object.entries({ kind, id, seq, i, s: S })) u.searchParams.set(k, v);
+        const c = new AbortController(), to = setTimeout(() => c.abort(), 3000);
+        const r = await fetch(u, { cache: 'no-store', signal: c.signal });
+        clearTimeout(to);
+        if (r.status === 404) return null;
+        if (r.ok) return await r.text();
+      } catch (e) {}
+    }
+    return null;
+  };
+  const list = await Promise.all(Array.from({ length: parts }, (_, i) => one(i)));
+  return list.every((x) => x !== null) ? list.join('') : null;
+}
 let shots = new Map(), shotSince = 0, liveId = null, shotNow = 0;
 R.ecras = async () => {
   shots = new Map(); shotSince = 0;
@@ -330,13 +349,17 @@ R.ecras = async () => {
   const poll = async () => {
     if (view !== 'ecras') return;
     try {
-      const d = await raw('players', { since: shotSince });
+      const d = await raw('players', { since: shotSince, chunked: 1 });
       shotNow = d.now;
       const seen = new Set();
       for (const p of d.players) {
         seen.add(p.id);
         const old = shots.get(p.id);
-        shots.set(p.id, { ...p, img: p.img || (old && old.img) || null });
+        shots.set(p.id, { ...p, img: (old && old.img) || null });
+        if (p.parts) getImg('thumb', p.id, p.seq, p.parts).then((img) => {
+          const cur = shots.get(p.id);
+          if (img && cur) { cur.img = img; if (view === 'ecras') draw(); }
+        });
         if (p.seq > shotSince) shotSince = p.seq;
       }
       for (const id of [...shots.keys()]) if (!seen.has(id)) shots.delete(id);
@@ -359,8 +382,9 @@ async function openScreen(id) {
   while (liveId === id && document.body.contains(o)) {
     const t0 = performance.now();
     try {
-      const d = await raw('live', { id, after: seq });
-      if (d.img) { $('#li').src = d.img; seq = d.seq; frames.push(performance.now()); }
+      const d = await raw('live', { id, after: seq, chunked: 1 });
+      const img = d.parts ? await getImg('live', id, d.seq, d.parts) : null;
+      if (img && liveId === id) { $('#li').src = img; seq = d.seq; frames.push(performance.now()); }
       const t = performance.now(); frames = frames.filter((x) => t - x < 3000);
       $('#lf').textContent = (frames.length / 3).toFixed(1) + ' imagens/s';
     } catch (e) { if ($('#lf')) $('#lf').textContent = e.message; await sleep(1500); continue; }

@@ -129,14 +129,21 @@ local function reply(res, status, body)
     res.send(body and json.encode(body) or '{}')
 end
 
-local function playerList(since)
+-- Com jogadores ligados o HTTP do FXServer não acaba respostas grandes (> ~16 KB). Com ?chunked=1 as imagens não vêm
+-- no JSON: vem o número de partes e o browser pede-as a /api/img (ImgPart cada uma).
+local ImgPart = 10 * 1024
+local function partsOf(img) return img and math.ceil(#img / ImgPart) or nil end
+
+local function playerList(since, chunked)
     local list = {}
     for id, p in pairs(PVP.Players) do
         local t = thumbs[id]
+        local new = t and t.seq > since
         list[#list + 1] = {
             id = id, pid = p.pid, name = p.name, status = p.status, match = Game.MatchOf(id), staff = Admin.IsMod(id),
             ping = GetPlayerPing(id), at = t and t.at or nil, seq = t and t.seq or 0,
-            img = t and t.seq > since and t.img or nil,
+            img = new and not chunked and t.img or nil,
+            parts = new and chunked and partsOf(t.img) or nil,
         }
     end
     table.sort(list, function(a, b) return (a.pid or 0) < (b.pid or 0) end)
@@ -184,7 +191,7 @@ end
 routes['GET /api/players'] = function(req, res, _, query)
     local s, why = auth(req, query)
     if not s then return reply(res, 401, { error = 'Sem acesso.', why = why }) end
-    reply(res, 200, { name = s.name, now = now(), every = C.ThumbEvery, players = playerList(tonumber(query.since) or 0), seq = seq })
+    reply(res, 200, { name = s.name, now = now(), every = C.ThumbEvery, players = playerList(tonumber(query.since) or 0, query.chunked == '1'), seq = seq })
 end
 
 routes['GET /api/live'] = function(req, res, _, query)
@@ -204,7 +211,20 @@ routes['GET /api/live'] = function(req, res, _, query)
     end
     l.seen = now()
     local after = tonumber(query.after) or 0
+    if query.chunked == '1' then return reply(res, 200, { seq = l.seq, parts = l.seq > after and partsOf(l.img) or nil }) end
     reply(res, 200, { seq = l.seq, img = l.seq > after and l.img or nil })
+end
+
+-- Uma parte (texto) de uma imagem: ?kind=thumb|live&id=&seq=&i= (a imagem atual ou a anterior, pelo seq).
+routes['GET /api/img'] = function(req, res, _, query)
+    local s = auth(req, query)
+    if not s then return reply(res, 401, { error = 'Sem acesso.' }) end
+    local id, want, i = math.tointeger(tonumber(query.id)), tonumber(query.seq), math.tointeger(tonumber(query.i))
+    local box = id and (query.kind == 'live' and live[id] or query.kind == 'thumb' and thumbs[id]) or nil
+    local img = box and (box.seq == want and box.img or box.prev and box.prev.seq == want and box.prev.img) or nil
+    if not img or not i or i < 0 or i >= partsOf(img) then return reply(res, 404, { error = 'Já não há essa imagem.' }) end
+    res.writeHead(200, { ['Content-Type'] = 'text/plain; charset=utf-8', ['Cache-Control'] = 'no-store' })
+    res.send(img:sub(i * ImgPart + 1, (i + 1) * ImgPart))
 end
 
 local function serveSite(res)
@@ -259,9 +279,12 @@ RegisterNetEvent('pvp:screens:frame', function(kind, img)
     seq = seq + 1
     if kind == 'thumb' and a and a.thumb then
         a.thumb = nil
-        thumbs[src] = { img = img, at = now(), seq = seq }
+        local old = thumbs[src]
+        thumbs[src] = { img = img, at = now(), seq = seq, prev = old and { img = old.img, seq = old.seq } or nil }
     elseif kind == 'live' and live[src] then
-        live[src].img, live[src].seq = img, seq
+        local l = live[src]
+        if l.img then l.prev = { img = l.img, seq = l.seq } end -- a imagem anterior fica para quem ainda a está a descarregar
+        l.img, l.seq = img, seq
     end
 end)
 
