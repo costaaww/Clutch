@@ -134,6 +134,23 @@ end
 local ImgPart = 10 * 1024
 local function partsOf(img) return img and math.ceil(#img / ImgPart) or nil end
 
+-- As últimas imagens de cada jogador ficam guardadas: o browser pede as partes depois de saber o seq, e no vídeo ao
+-- vivo chegam várias imagens novas entretanto (com só a atual e a anterior quase nenhuma chegava inteira).
+local Keep = 12
+local function remember(hist, n, img)
+    hist = hist or {}
+    hist[#hist + 1] = { seq = n, img = img }
+    while #hist > Keep do table.remove(hist, 1) end
+    return hist
+end
+local function findImg(box, want)
+    if not box or not want then return nil end
+    for i = #(box.hist or {}), 1, -1 do
+        if box.hist[i].seq == want then return box.hist[i].img end
+    end
+    return box.seq == want and box.img or nil
+end
+
 local function playerList(since, chunked)
     local list = {}
     for id, p in pairs(PVP.Players) do
@@ -221,7 +238,7 @@ routes['GET /api/img'] = function(req, res, _, query)
     if not s then return reply(res, 401, { error = 'Sem acesso.' }) end
     local id, want, i = math.tointeger(tonumber(query.id)), tonumber(query.seq), math.tointeger(tonumber(query.i))
     local box = id and (query.kind == 'live' and live[id] or query.kind == 'thumb' and thumbs[id]) or nil
-    local img = box and (box.seq == want and box.img or box.prev and box.prev.seq == want and box.prev.img) or nil
+    local img = findImg(box, want)
     if not img or not i or i < 0 or i >= partsOf(img) then return reply(res, 404, { error = 'Já não há essa imagem.' }) end
     res.writeHead(200, { ['Content-Type'] = 'text/plain; charset=utf-8', ['Cache-Control'] = 'no-store' })
     res.send(img:sub(i * ImgPart + 1, (i + 1) * ImgPart))
@@ -280,11 +297,10 @@ RegisterNetEvent('pvp:screens:frame', function(kind, img)
     if kind == 'thumb' and a and a.thumb then
         a.thumb = nil
         local old = thumbs[src]
-        thumbs[src] = { img = img, at = now(), seq = seq, prev = old and { img = old.img, seq = old.seq } or nil }
+        thumbs[src] = { img = img, at = now(), seq = seq, hist = remember(old and old.hist, seq, img) }
     elseif kind == 'live' and live[src] then
         local l = live[src]
-        if l.img then l.prev = { img = l.img, seq = l.seq } end -- a imagem anterior fica para quem ainda a está a descarregar
-        l.img, l.seq = img, seq
+        l.img, l.seq, l.hist = img, seq, remember(l.hist, seq, img)
     end
 end)
 

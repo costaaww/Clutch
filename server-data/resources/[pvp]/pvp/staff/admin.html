@@ -132,7 +132,7 @@ async function call(path, params = {}, tries = 0) {
   if (S) u.searchParams.set('s', S);
   const r = await fetch(u, { cache: 'no-store' });
   let j = {}; try { j = await r.json(); } catch (e) {}
-  if (r.status === 202 && tries < 40) { await sleep(500 + tries * 50); const { fresh, ...rest } = params; return call(path, rest, tries + 1); }
+  if (r.status === 202 && tries < 60) { await sleep(250 + tries * 30); const { fresh, ...rest } = params; return call(path, rest, tries + 1); }
   if (r.status === 401 && j.relogin && tries < 2) { if (await login()) return call(path, params, tries + 1); }
   if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
   return j;
@@ -374,7 +374,7 @@ async function openScreen(id) {
   liveId = id;
   let seq = 0, frames = [];
   const o = document.createElement('div'); o.className = 'live';
-  o.innerHTML = `<header><b>${esc(p ? p.name + ' #' + p.pid : '')}</b><span class="mute" id="lf">A ligar…</span><button class="btn" data-acc="${p ? p.pid : ''}">Conta</button><button class="btn p" id="lx">Fechar</button></header><img id="li" alt="">`;
+  o.innerHTML = `<header><b>${esc(p ? p.name + ' #' + p.pid : '')}</b><span class="mute" id="lf">A ligar…</span><button class="btn" data-acc="${p ? p.pid : ''}">Conta</button><button class="btn p" id="lx">Fechar</button></header><img id="li" alt="" ${p && p.img ? `src="${p.img}"` : ''}>`;
   document.body.appendChild(o);
   const close = () => { liveId = null; o.remove(); };
   $('#lx').onclick = close;
