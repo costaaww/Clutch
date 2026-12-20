@@ -126,7 +126,8 @@ function toast(text, err) {
   document.body.appendChild(t); setTimeout(() => t.remove(), err ? 5000 : 3000);
 }
 
-async function call(path, params = {}, tries = 0) {
+// Pedido à API. Pedidos encravados (o servidor engasga-se com jogadores ligados) desistem aos 5 s e repetem.
+async function fetchJson(path, params = {}, tries = 0) {
   const u = new URL(BASE + 'api/admin/' + path, location.origin);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) u.searchParams.set(k, v);
   if (S) u.searchParams.set('s', S);
@@ -139,8 +140,8 @@ async function call(path, params = {}, tries = 0) {
   let j = {}; try { j = await r.json(); } catch (e) {}
   let status = r.status;
   if (j && j.blob) { status = j.status; j = await getBlob(j); }
-  if (status === 202 && tries < 100) { await sleep(150 + Math.min(tries, 20) * 15); const { fresh, ...rest } = params; return call(path, rest, tries + 1); }
-  if (status === 401 && j.relogin && tries < 2) { if (await login()) return call(path, params, tries + 1); }
+  if (status === 202 && tries < 100) { await sleep(150 + Math.min(tries, 20) * 15); const { fresh, ...rest } = params; return fetchJson(path, rest, tries + 1); }
+  if (status === 401 && j.relogin && tries < 2) { if (await login()) return fetchJson(path, params, tries + 1); }
   if (status < 200 || status > 299) throw new Error(j.error || ('Erro ' + status));
   return j;
 }
@@ -167,6 +168,37 @@ async function getBlob(b) {
   const all = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); let o = 0;
   for (const x of parts) { all.set(x, o); o += x.length; }
   return JSON.parse(new TextDecoder().decode(all));
+}
+
+// Leituras: mostra logo o último resultado que já tinha e atualiza por trás (se mudar, volta a desenhar a vista).
+const SWR = new Set(['overview', 'metrics', 'players', 'users', 'user', 'retention', 'tebex', 'staff', 'log', 'discord', 'meta', 'devices']);
+const memo = new Map();
+const memoKey = (path, params) => path + '?' + Object.entries(params).filter(([k, v]) => k !== 'fresh' && v !== undefined && v !== null).sort().map(([k, v]) => k + '=' + v).join('&');
+async function call(path, params = {}) {
+  if (!SWR.has(path)) return fetchJson(path, params);
+  const k = memoKey(path, params), m = memo.get(k);
+  if (m && !params.fresh) {
+    if (Date.now() - m.at > 3000 && !m.busy) {
+      m.busy = true;
+      const v = view;
+      fetchJson(path, params).then((d) => {
+        const changed = JSON.stringify(d) !== JSON.stringify(m.data);
+        memo.set(k, { at: Date.now(), data: d });
+        const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+        if (changed && view === v && !refreshTimer && !typing && !document.querySelector('.drawer, .live')) go(view);
+      }).catch(() => { m.busy = false; });
+    }
+    return m.data;
+  }
+  const d = await fetchJson(path, params);
+  memo.set(k, { at: Date.now(), data: d });
+  return d;
+}
+// Depois de entrar: pede já por trás o que as abas vão precisar, para abrirem logo.
+function prefetch() {
+  for (const [p, q] of [['overview', {}], ['metrics', { range: '24h' }], ['meta', {}], ['players', {}], ['retention', {}], ['tebex', {}], ['staff', {}], ['log', {}], ['discord', {}], ['users', { q: '' }]]) {
+    call(p, q).catch(() => {});
+  }
 }
 
 async function act(name, params = {}, quiet) {
@@ -253,6 +285,7 @@ function shell() {
   <nav class="bottom">${VIEWS.map(([id, ic, l]) => `<button data-v="${id}"><span class="ic">${ic}</span>${l}</button>`).join('')}</nav></div>`;
   document.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => go(b.dataset.v));
   go(view);
+  setTimeout(prefetch, 300);
 }
 function go(v) {
   view = VIEWS.some((x) => x[0] === v) ? v : 'resumo';
@@ -260,7 +293,7 @@ function go(v) {
   document.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === view));
   $('#title').textContent = VIEWS.find((x) => x[0] === view)[2];
   liveId = null; document.querySelector('.live')?.remove();
-  clearInterval(refreshTimer);
+  clearInterval(refreshTimer); refreshTimer = null;
   $('#view').innerHTML = loading;
   (R[view])().catch((e) => { $('#view').innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
 }
@@ -605,7 +638,7 @@ R.alertas = async () => {
 
 // ---------- Discord ----------
 R.discord = async () => {
-  const g = await call('discord', { fresh: 1 });
+  const g = await call('discord');
   $('#view').innerHTML = `<div class="grid kpis">${kpi(esc(g.name), 'Servidor')}${kpi(nf(g.members), 'Membros')}${kpi(nf(g.online), 'Online agora')}${kpi(g.channels.length, 'Canais de texto')}</div>
   <div class="grid two" style="margin-top:12px">
     <div class="card"><h3>Enviar mensagem</h3><div id="df"></div></div>
