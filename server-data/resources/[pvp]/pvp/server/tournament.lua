@@ -230,6 +230,8 @@ local function migrate()
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_pvp_tmatch` (`tournament_id`, `ronda`, `posicao`, `terceiro_lugar`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    -- Quem gerou o bracket (para se saber no Discord; volta a NULL ao reabrir as inscrições).
+    MySQL.query.await('ALTER TABLE `pvp_tournaments` ADD COLUMN IF NOT EXISTS `gerado_por` VARCHAR(64) NULL AFTER `criado_por`')
 end
 
 local function rowMatch(r)
@@ -239,7 +241,7 @@ end
 
 --- Lê o torneio mais recente (o que ainda não terminou, se houver) e os nomes dos jogadores no jogo.
 function Tournament.Reload()
-    local t = MySQL.single.await([[SELECT id, nome, formato, estado, rondas, mensagem_discord,
+    local t = MySQL.single.await([[SELECT id, nome, formato, estado, rondas, mensagem_discord, gerado_por,
         DATE_FORMAT(data_inicio, '%Y-%m-%d %H:%i') AS data_txt FROM pvp_tournaments
         ORDER BY (estado <> 'terminado') DESC, id DESC LIMIT 1]])
     loadedAt = os.time()
@@ -264,7 +266,7 @@ function Tournament.Reload()
         end
     end
     state = { id = t.id, nome = t.nome, formato = t.formato, estado = t.estado, rondas = t.rondas, data = t.data_txt,
-        mensagem = t.mensagem_discord, teams = teams, matches = matches, players = players }
+        mensagem = t.mensagem_discord, geradoPor = t.gerado_por, teams = teams, matches = matches, players = players }
     if #matches > 0 then Tournament.Resolve(matches, t.rondas) end
 end
 
@@ -400,11 +402,15 @@ function ACTIONS.teamEdit(data)
     return ok(('Equipa **%s** atualizada (%s).'):format(nome, table.concat(changes, '; ')))
 end
 
-function ACTIONS.generate()
+function ACTIONS.generate(data, by)
     local t = active()
     if not t then return fail('Não há nenhum torneio aberto.') end
     if t.estado ~= 'inscricoes' then return fail('O bracket já foi gerado.') end
     if #t.teams < 2 then return fail('São precisas pelo menos 2 equipas.') end
+    if data.confirmar ~= true then
+        return fail(('Gerar o bracket **fecha as inscrições** (%d equipas inscritas; depois já não se inscreve mais ninguém). '
+            .. 'Se é mesmo para gerar, usa `confirmar:True`.'):format(#t.teams))
+    end
     local ids = {}
     for _, tm in ipairs(t.teams) do ids[#ids + 1] = tm.id end
     for i = #ids, 2, -1 do
@@ -413,7 +419,8 @@ function ACTIONS.generate()
     end
     local list, rounds = Tournament.Build(ids)
     local queries = {
-        { query = "UPDATE pvp_tournaments SET estado = 'a_decorrer', rondas = ? WHERE id = ? AND estado = 'inscricoes'", values = { rounds, t.id } },
+        { query = "UPDATE pvp_tournaments SET estado = 'a_decorrer', rondas = ?, gerado_por = ? WHERE id = ? AND estado = 'inscricoes'",
+            values = { rounds, by, t.id } },
     }
     for seed, id in ipairs(ids) do
         queries[#queries + 1] = { query = 'UPDATE pvp_tournament_teams SET seed = ? WHERE id = ?', values = { seed, id } }
@@ -429,6 +436,42 @@ function ACTIONS.generate()
     local _, size = Tournament.Rounds(#ids)
     return ok(('Bracket gerado: %d equipas, %d rondas%s. Inscrições fechadas.'):format(#ids, rounds,
         size > #ids and (', %d bye(s) na 1.ª ronda'):format(size - #ids) or ''))
+end
+
+--- O que impede apagar o bracket: { live = partidas a decorrer, played = partidas com vencedor (sem contar byes) }.
+function Tournament.ReopenBlockers(list)
+    local out = { live = 0, played = 0 }
+    for _, m in ipairs(list) do
+        if m.estado == 'a_jogar' then out.live = out.live + 1
+        elseif m.estado == 'terminado' then out.played = out.played + 1 end
+    end
+    return out
+end
+
+--- Apaga o bracket e volta às inscrições. As equipas ficam todas (só perdem a seed). forcar: mesmo com jogos já jogados.
+function ACTIONS.reopen(data)
+    local t = active()
+    if not t then return fail('Não há nenhum torneio aberto.') end
+    if t.estado ~= 'a_decorrer' then return fail('O bracket ainda não foi gerado: as inscrições já estão abertas.') end
+    local block = Tournament.ReopenBlockers(t.matches)
+    for id in pairs(live) do
+        if matchById(id) then block.live = block.live + 1 end
+    end
+    if block.live > 0 then return fail('Há uma partida deste torneio a decorrer no servidor. Espera que acabe.') end
+    if block.played > 0 and data.forcar ~= true then
+        return fail(('Já há %d partida(s) com resultado. Reabrir apaga esses resultados; se é mesmo isso, usa `forcar:True`.')
+            :format(block.played))
+    end
+    local nTeams = #t.teams
+    local queries = {
+        { query = "UPDATE pvp_tournaments SET estado = 'inscricoes', rondas = 0, gerado_por = NULL WHERE id = ? AND estado = 'a_decorrer'", values = { t.id } },
+        { query = 'DELETE FROM pvp_tournament_matches WHERE tournament_id = ?', values = { t.id } },
+        { query = 'UPDATE pvp_tournament_teams SET seed = NULL WHERE tournament_id = ?', values = { t.id } },
+    }
+    if not MySQL.transaction.await(queries) then return fail('Não consegui reabrir as inscrições.') end
+    changed()
+    return ok(('Bracket apagado e inscrições reabertas. As %d equipas continuam inscritas; quando estiverem todas, '
+        .. '`/torneio brackets gerar confirmar:True`.'):format(nTeams))
 end
 
 --- Grava o vencedor de uma partida e faz avançar o bracket. points = { winner, loser } ou nil.
@@ -644,6 +687,7 @@ function Tournament.DiscordView()
     local podium = #state.matches > 0 and Tournament.Podium(state.matches, state.rondas) or nil
     return { id = state.id, name = state.nome, format = state.formato, state = state.estado, date = state.data or false,
         rounds = state.rondas, teams = teams, matches = matches, podium = podium or false, message = state.mensagem or false,
+        generatedBy = state.geradoPor or false,
         prizes = Tournament.Prizes }
 end
 
@@ -658,7 +702,7 @@ end)
 
 exports('tournamentState', function() return Tournament.DiscordView() end)
 
---- Ação pedida no Discord: create, teamAdd, teamRemove, teamEdit, generate, result, finish, start. Responde por cb(res).
+--- Ação pedida no Discord: create, teamAdd, teamRemove, teamEdit, generate, reopen, result, finish, start. Responde por cb(res).
 exports('tournamentCmd', function(action, data, by, cb)
     CreateThread(function()
         local fn = ACTIONS[action]
@@ -680,6 +724,27 @@ exports('tournamentSetMessage', function(id, message)
         if state and state.id == id then state.mensagem = message end
     end)
 end)
+
+--- Consola do servidor (só consola): pvptorneio reabrir [forcar] | pvptorneio recarregar
+RegisterCommand('pvptorneio', function(src, args)
+    if src ~= 0 then return end
+    local sub = tostring(args[1] or ''):lower()
+    CreateThread(function()
+        if sub == 'recarregar' then
+            Tournament.Reload()
+            TriggerClientEvent('pvp:tournament:changed', -1)
+            if not state then return print('[pvp] torneio: recarregado (não há nenhum torneio)') end
+            return print(('[pvp] torneio: recarregado — %s, estado %s, %d equipas, %d partidas'):format(state.nome, state.estado,
+                #state.teams, #state.matches))
+        elseif sub == 'reabrir' then
+            local okCall, res = pcall(ACTIONS.reopen, { forcar = tostring(args[2] or ''):lower() == 'forcar' })
+            if not okCall then return print('[pvp] erro no pvptorneio reabrir: ' .. tostring(res)) end
+            if res.ok then print('[pvp] torneio (consola): reopen') end
+            return print('[pvp] torneio: ' .. (res.ok and res.message or res.error))
+        end
+        print('[pvp] uso: pvptorneio reabrir [forcar] | pvptorneio recarregar')
+    end)
+end, true)
 
 CreateThread(function()
     while not PVP.dbReady do Wait(200) end
@@ -725,6 +790,14 @@ do
     local semi
     for _, m in ipairs(l4) do if m.ronda == 1 and m.posicao == 1 then semi = m end end
     assert(#Tournament.Dependents(l4, semi, r4) == 2)
+
+    -- Reabrir: os byes não contam; partidas com resultado e a decorrer contam.
+    local fresh, fr = Tournament.Build({ 1, 2, 3, 4, 5, 6, 7 })
+    Tournament.Resolve(fresh, fr)
+    local b0 = Tournament.ReopenBlockers(fresh)
+    assert(b0.played == 0 and b0.live == 0)
+    assert(Tournament.ReopenBlockers(l8).played == #l8)
+    assert(Tournament.ReopenBlockers({ { estado = 'a_jogar' }, { estado = 'bye' }, { estado = 'pronto' } }).live == 1)
 
     local now = os.time({ year = 2026, month = 12, day = 19, hour = 12 })
     assert(Tournament.ParseDate('21/12 18h', now) == '2026-12-21 18:00:00')

@@ -6,7 +6,7 @@
 //   /jogadores [lista:true]        → jogadores online / máximo, quantos no lobby, na fila, em partida e na Ruína
 //   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
 //   /staff aviso mensagem:<texto> | kick jogador:#N [motivo] | painel     (só staff, server/admin.lua; painel → server/screens.lua)
-//   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar/ver | resultado | terminar
+//   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar confirmar:True / ver / reabrir | resultado | terminar
 //            | partida iniciar                                            (só staff, server/tournament.lua)
 //   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
 // /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
@@ -96,9 +96,14 @@ const COMMANDS = [{
             ] },
         ] },
         { type: 1, name: 'equipas', description: 'Lista das equipas inscritas' },
-        { type: 2, name: 'brackets', description: 'Gerar ou ver o bracket', options: [
-            { type: 1, name: 'gerar', description: 'Sorteio aleatório do bracket (fecha as inscrições)' },
+        { type: 2, name: 'brackets', description: 'Gerar, ver ou apagar o bracket', options: [
+            { type: 1, name: 'gerar', description: 'Sorteio do bracket: FECHA as inscrições (já não se inscreve mais ninguém)', options: [
+                { type: 5, name: 'confirmar', description: 'True: gerar e fechar as inscrições agora', required: true },
+            ] },
             { type: 1, name: 'ver', description: 'Ver o bracket e os resultados' },
+            { type: 1, name: 'reabrir', description: 'Apagar o bracket e reabrir as inscrições (as equipas ficam todas)', options: [
+                { type: 5, name: 'forcar', description: 'Mesmo com partidas já jogadas (apaga esses resultados)', required: false },
+            ] },
         ] },
         { type: 1, name: 'resultado', description: 'Registar o vencedor de uma partida (avança no bracket)', options: [
             matchOption(),
@@ -516,7 +521,8 @@ function fieldText(lines) {
 
 function headerText(st) {
     const date = st.date ? String(st.date).replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}).*$/, '$3/$2/$1 às $4:$5') : '-';
-    return `**${clean(st.format || '2v2', 8)}** · ${date} · ${STATE_LABEL[st.state] || st.state} · ${arr(st.teams).length} equipas`;
+    const by = st.generatedBy && st.state !== 'inscricoes' ? `\nBracket gerado por **${clean(st.generatedBy, 64)}**` : '';
+    return `**${clean(st.format || '2v2', 8)}** · ${date} · ${STATE_LABEL[st.state] || st.state} · ${arr(st.teams).length} equipas${by}`;
 }
 
 function podiumLines(st, teams) {
@@ -591,7 +597,8 @@ const TOURNEY_ACTIONS = {
     'equipa registar': (o, it) => ['teamAdd', { nome: o.nome, p1: o.jogador1, p2: o.jogador2, n1: resolvedName(it, o.jogador1), n2: resolvedName(it, o.jogador2) }],
     'equipa remover': (o) => ['teamRemove', { equipa: o.equipa }],
     'equipa editar': (o, it) => ['teamEdit', { equipa: o.equipa, sair: o.sair, entrar: o.entrar, nentrar: o.entrar && resolvedName(it, o.entrar), nome: o.nome }],
-    'brackets gerar': () => ['generate', {}],
+    'brackets gerar': (o) => ['generate', { confirmar: o.confirmar === true }],
+    'brackets reabrir': (o) => ['reopen', { forcar: o.forcar === true }],
     'resultado': (o) => ['result', { partida: o.partida, vencedor: o.vencedor, pontos: o.pontos }],
     'terminar': (o) => ['finish', { forcar: o.forcar === true }],
     'partida iniciar': (o) => ['start', { partida: o.partida }],
