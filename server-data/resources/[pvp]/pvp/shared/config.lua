@@ -1006,7 +1006,7 @@ Config.Anticheat = {
         ptfx       = { action = 'log',  strikes = 5, label = 'Efeitos de partículas em rede' },
         heartbeat  = { action = 'kick', strikes = 1, label = 'Anti-batota parado no client' },
         -- Mira (19/12): heurísticas novas, só report (com clip) até serem validadas no servidor ao vivo.
-        magicbullet = { action = 'log', strikes = 4, label = 'Magic bullet (acertos sem linha de vista)' },
+        magicbullet = { action = 'log', strikes = 6, label = 'Magic bullet (acertos sem linha de vista)' }, -- 20/12: 4→6 e raios novos
         silentaim   = { action = 'log', strikes = 4, label = 'Silent aim (acertos para onde não está virado)' },
         aimbot      = { action = 'log', strikes = 1, label = 'Aimbot (percentagem de headshots anormal)' },
         resource   = { action = 'kick', strikes = 1, label = 'Recurso do servidor parado no client' },

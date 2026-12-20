@@ -104,6 +104,37 @@ local function facingAngle(ped, to)
     return math.deg(math.acos(cos))
 end
 
+-- Linha de vista a sério: o HasEntityClearLosToEntity só liga o centro de um ped ao do outro e contava objetos, por isso
+-- um tiro na cabeça por cima de um muro baixo, numa esquina ou através de uma rede dava "magic bullet" (20/12).
+-- Agora: raios só contra o mundo (paredes, chão), da cabeça e da mão da arma do atirador (e meio metro para cada lado,
+-- para quem espreita), até à cabeça, ao peito e à anca da vítima. Basta um raio livre para haver linha de vista.
+local HEAD, RIGHT_HAND, SPINE, PELVIS = 31086, 57005, 24818, 11816
+local LOS_WORLD = 1
+
+local function rayClear(a, b, ignore)
+    local handle = StartExpensiveSynchronousShapeTestLosProbe(a.x, a.y, a.z, b.x, b.y, b.z, LOS_WORLD, ignore, 4)
+    local _, hit = GetShapeTestResult(handle)
+    return not (hit == true or hit == 1)
+end
+
+local function canSee(attacker, victim)
+    local head, hand = GetPedBoneCoords(attacker, HEAD, 0.0, 0.0, 0.0), GetPedBoneCoords(attacker, RIGHT_HAND, 0.0, 0.0, 0.0)
+    local targets = {
+        GetPedBoneCoords(victim, HEAD, 0.0, 0.0, 0.0),
+        GetPedBoneCoords(victim, SPINE, 0.0, 0.0, 0.0),
+        GetPedBoneCoords(victim, PELVIS, 0.0, 0.0, 0.0),
+    }
+    local d = targets[1] - head
+    local len = math.sqrt(d.x * d.x + d.y * d.y)
+    local side = len > 0.01 and vector3(-d.y / len * 0.5, d.x / len * 0.5, 0.0) or vector3(0.0, 0.0, 0.0)
+    for _, from in ipairs({ head, hand, head + side, head - side }) do
+        for _, to in ipairs(targets) do
+            if rayClear(from, to, attacker) then return true end
+        end
+    end
+    return false
+end
+
 -- Quando levo um tiro de outro jogador: havia linha de vista? estava virado para mim? O servidor só aceita isto se
 -- também viu o acerto, e decide (server/anticheat.lua). Só se manda quando há algo estranho.
 AddEventHandler('gameEventTriggered', function(name, args)
@@ -117,13 +148,18 @@ AddEventHandler('gameEventTriggered', function(name, args)
     if player == -1 then return end
     local sid = GetPlayerServerId(player)
     local angle = facingAngle(attacker, GetEntityCoords(me))
-    local los = HasEntityClearLosToEntity(attacker, me, 17)
+    local close = #(GetEntityCoords(attacker) - GetEntityCoords(me)) < 6.0 -- encostados: os ossos atravessam paredes
+    local los = close or IsPedInAnyVehicle(me, false) or canSee(attacker, me)
     if los and (not angle or angle < A.SilentAngle) then return end
     CreateThread(function()
-        -- O atirador que espreita uma esquina ainda aparece atrás da parede uns ms (rede): volta a ver um pouco depois.
-        Wait(200)
-        if not DoesEntityExist(attacker) then return end
-        if not los then los = HasEntityClearLosToEntity(attacker, PlayerPedId(), 17) end
+        -- O atirador que espreita uma esquina ainda aparece atrás da parede uns ms (rede): volta a ver duas vezes.
+        -- Só é "sem linha de vista" se nunca o viu.
+        for _, wait in ipairs({ 150, 350 }) do
+            if los then break end
+            Wait(wait)
+            if not DoesEntityExist(attacker) then return end
+            los = canSee(attacker, PlayerPedId())
+        end
         TriggerServerEvent('pvp:ac:hit', sid, los == true, angle)
     end)
 end)
@@ -143,7 +179,7 @@ RegisterNetEvent('pvp:ac:record', function(seconds)
             local img = PVP.CaptureScreen and PVP.CaptureScreen(A.ClipWidth, A.ClipQuality)
             if img then frames[#frames + 1] = { at = started, img = img } end
             while frames[1] and started - frames[1].at > keep do table.remove(frames, 1) end
-            Wait(math.max(50, every - (GetGameTimer() - started)))
+            Wait(math.max(0, every - (GetGameTimer() - started)))
         end
         recording, frames = false, {}
     end)
@@ -158,7 +194,7 @@ RegisterNetEvent('pvp:ac:clip', function(reportId, seconds)
         for _, f in ipairs(frames) do
             if now - f.at <= span then out[#out + 1] = { t = f.at - now, img = f.img } end
         end
-        if #out > 0 then TriggerLatentServerEvent('pvp:ac:clip', 250000, reportId, out) end
+        if #out > 0 then TriggerLatentServerEvent('pvp:ac:clip', 600000, reportId, out) end
     end)
 end)
 
