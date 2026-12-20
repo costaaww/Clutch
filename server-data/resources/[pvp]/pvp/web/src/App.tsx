@@ -23,6 +23,7 @@ import { MapManager, type MapManagerState } from './components/MapManager'
 import { FfaSpawnManager, type FfaSpawnState } from './components/FfaSpawnManager'
 import { processClothingPhoto } from './clothingPhoto'
 import { shrinkScreen } from './screenShrink'
+import { screenRtc } from './screenStream'
 import { PlayPage } from './pages/PlayPage'
 import { LoadoutPage } from './pages/LoadoutPage'
 import { PassPage } from './pages/PassPage'
@@ -151,6 +152,7 @@ export default function App() {
   useNuiEvent<MatchDrop[]>('game:drops', d => { if (Array.isArray(d) && d.length) setDrops(d) }) // /pvpdrop (admin)
   useNuiEvent('clothing:photo', processClothingPhoto) // /pvpfotos (admin)
   useNuiEvent('screens:shrink', shrinkScreen) // painel da staff (client/screens.lua)
+  useNuiEvent('screens:rtc', screenRtc) // ecrã ao vivo por vídeo (WebRTC) para o painel de administração
   const [mapsState, setMapsState] = useState<MapManagerState | null>(null) // gestor de mapas (/pvpmapas)
   useNuiEvent<MapManagerState | null>('maps:open', data => setMapsState(data && Array.isArray(data.maps) ? data : (isBrowser ? (MOCK_MAPS as MapManagerState) : null)))
   useNuiEvent('maps:close', () => setMapsState(null))

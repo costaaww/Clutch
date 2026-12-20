@@ -34,8 +34,30 @@ end
 -- O anti-batota grava o ecrã de suspeitos com esta mesma captura (client/anticheat.lua).
 PVP.CaptureScreen = capture
 
+-- Vídeo ao vivo por WebRTC (web/src/screenStream.ts): o servidor só passa a oferta e a resposta.
+local rtcSid = nil
+RegisterNetEvent('pvp:screens:rtc', function(kind, sid, a)
+    if type(sid) ~= 'string' then return end
+    if kind == 'start' then
+        rtcSid = sid
+        SendNUIMessage({ action = 'screens:rtc', data = { kind = 'start', sid = sid, cfg = a } })
+    elseif kind == 'answer' and sid == rtcSid then
+        SendNUIMessage({ action = 'screens:rtc', data = { kind = 'answer', sid = sid, sdp = a } })
+    elseif kind == 'stop' then
+        if sid == rtcSid or sid == '*' then rtcSid = nil end
+        SendNUIMessage({ action = 'screens:rtc', data = { kind = 'stop', sid = sid } })
+    end
+end)
+
+RegisterNUICallback('screens:rtcOut', function(data, cb)
+    cb({})
+    if type(data) ~= 'table' or data.sid ~= rtcSid then return end
+    if data.kind == 'fail' then rtcSid = nil end
+    TriggerLatentServerEvent('pvp:screens:rtcOut', 100000, tostring(data.kind), data.sid, data.data)
+end)
+
 RegisterNetEvent('pvp:screens:thumb', function(width, quality)
-    if busy or liveOn then return end
+    if busy or liveOn or rtcSid then return end
     busy = true
     local img = capture(width, quality)
     busy = false

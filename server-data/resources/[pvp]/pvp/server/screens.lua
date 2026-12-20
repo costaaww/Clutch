@@ -15,6 +15,13 @@ local RES = GetCurrentResourceName()
 
 local thumbs = {}   -- [src] = { img, at, seq }
 local live = {}     -- [src] = { seen (último pedido do browser), img, seq }
+local rtc = {} -- [src] = { sid, seen, offer, w, h, error, parts = {}, by }
+local function liveCount()
+    local n = 0
+    for _ in pairs(live) do n = n + 1 end
+    for id in pairs(rtc) do if not live[id] then n = n + 1 end end
+    return n
+end
 local asked = {}    -- [src] = { thumb = os.clock() do pedido, live = bool }
 local seq = 0
 local lastViewer = 0
@@ -218,9 +225,7 @@ routes['GET /api/live'] = function(req, res, _, query)
     if not id or not PVP.Players[id] then return reply(res, 404, { error = 'O jogador já não está ligado.' }) end
     local l = live[id]
     if not l then
-        local count = 0
-        for _ in pairs(live) do count = count + 1 end
-        if count >= C.MaxLive then return reply(res, 429, { error = ('Já há %d jogadores em direto. Fecha um primeiro.'):format(C.MaxLive) }) end
+        if liveCount() >= C.MaxLive then return reply(res, 429, { error = ('Já há %d jogadores em direto. Fecha um primeiro.'):format(C.MaxLive) }) end
         l = { seq = 0 }
         live[id] = l
         TriggerClientEvent('pvp:screens:live', id, true, C.LiveWidth, C.LiveQuality, C.LiveMaxFps)
@@ -231,6 +236,84 @@ routes['GET /api/live'] = function(req, res, _, query)
     if query.chunked == '1' then return reply(res, 200, { seq = l.seq, parts = l.seq > after and partsOf(l.img) or nil }) end
     reply(res, 200, { seq = l.seq, img = l.seq > after and l.img or nil })
 end
+
+-- Ao vivo por WebRTC (painel de administração). O browser pede start, recebe a oferta do jogador em poll, manda a
+-- resposta aos bocados (o SDP não cabe bem num só URL) e continua a fazer poll enquanto vê; 8 s sem poll fecha.
+local function rtcStop(id, why)
+    local r = rtc[id]
+    if not r then return end
+    rtc[id] = nil
+    TriggerClientEvent('pvp:screens:rtc', id, 'stop', r.sid)
+end
+Screens.RtcStop = rtcStop
+
+routes['GET /api/rtc/start'] = function(req, res, _, query)
+    local s, why = auth(req, query)
+    if not s then return reply(res, 401, { error = 'Sem acesso.', why = why }) end
+    local id = math.tointeger(tonumber(query.id))
+    if not id or not PVP.Players[id] then return reply(res, 404, { error = 'O jogador já não está ligado.' }) end
+    if rtc[id] then rtcStop(id) end
+    if liveCount() >= C.MaxLive then return reply(res, 429, { error = ('Já há %d jogadores em direto. Fecha um primeiro.'):format(C.MaxLive) }) end
+    local sid = newKey():sub(1, 16)
+    rtc[id] = { sid = sid, seen = now(), by = s.name }
+    TriggerClientEvent('pvp:screens:rtc', id, 'start', sid, { width = C.RtcWidth or 1280, fps = C.RtcFps or 30, kbps = C.RtcKbps or 3000, ice = C.RtcIce or {} })
+    print(('[pvp] painel: %s está a ver o ecrã de %s [%d] em vídeo'):format(s.name, GetPlayerName(id) or '?', id))
+    reply(res, 200, { sid = sid, ice = C.RtcIce or {} })
+end
+
+routes['GET /api/rtc/poll'] = function(req, res, _, query)
+    local s = auth(req, query)
+    if not s then return reply(res, 401, { error = 'Sem acesso.' }) end
+    local id = math.tointeger(tonumber(query.id))
+    local r = id and rtc[id]
+    if not r or r.sid ~= query.sid then return reply(res, 404, { error = 'O vídeo já fechou.' }) end
+    r.seen = now()
+    if r.error then
+        local e = r.error
+        rtc[id] = nil
+        return reply(res, 200, { error = e })
+    end
+    -- A oferta só vai uma vez (pode ter uns KB); depois o poll é só para manter o vídeo aberto.
+    if r.offer and query.want == '1' then return reply(res, 200, { offer = r.offer, w = r.w, h = r.h }) end
+    reply(res, 200, { ok = true, ready = r.offer ~= nil })
+end
+
+routes['GET /api/rtc/answer'] = function(req, res, _, query)
+    local s = auth(req, query)
+    if not s then return reply(res, 401, { error = 'Sem acesso.' }) end
+    local id = math.tointeger(tonumber(query.id))
+    local r = id and rtc[id]
+    if not r or r.sid ~= query.sid then return reply(res, 404, { error = 'O vídeo já fechou.' }) end
+    local i, n = math.tointeger(tonumber(query.i)), math.tointeger(tonumber(query.n))
+    if not i or not n or n < 1 or n > 40 or i < 0 or i >= n or #(query.d or '') > 4000 then return reply(res, 400, { error = 'Parte inválida.' }) end
+    r.seen = now()
+    r.parts = r.parts or {}
+    r.parts[i + 1] = query.d
+    for k = 1, n do if not r.parts[k] then return reply(res, 200, { ok = true }) end end
+    local sdp = table.concat(r.parts, '', 1, n)
+    r.parts = {}
+    TriggerClientEvent('pvp:screens:rtc', id, 'answer', r.sid, sdp)
+    reply(res, 200, { ok = true, sent = true })
+end
+
+routes['GET /api/rtc/stop'] = function(req, res, _, query)
+    local s = auth(req, query)
+    if not s then return reply(res, 401, { error = 'Sem acesso.' }) end
+    local id = math.tointeger(tonumber(query.id))
+    if id and rtc[id] and rtc[id].sid == query.sid then rtcStop(id) end
+    reply(res, 200, { ok = true })
+end
+
+RegisterNetEvent('pvp:screens:rtcOut', function(kind, sid, data)
+    local src = source
+    local r = rtc[src]
+    if not r or r.sid ~= sid then return end
+    if kind == 'offer' and type(data) == 'table' and type(data.sdp) == 'string' and #data.sdp < 11000 and data.sdp:find('^v=0') then
+        r.offer, r.w, r.h = data.sdp, tonumber(data.w), tonumber(data.h)
+    elseif kind == 'fail' then
+        r.error = type(data) == 'string' and data:sub(1, 200) or 'O vídeo falhou no jogo.'
+    end
+end)
 
 -- Uma parte (texto) de uma imagem: ?kind=thumb|live&id=&seq=&i= (a imagem atual ou a anterior, pelo seq).
 routes['GET /api/img'] = function(req, res, _, query)
@@ -306,7 +389,7 @@ end)
 
 AddEventHandler('playerDropped', function()
     local src = source
-    thumbs[src], live[src], asked[src] = nil, nil, nil
+    thumbs[src], live[src], asked[src], rtc[src] = nil, nil, nil, nil
 end)
 
 local function command(src)
@@ -327,6 +410,9 @@ CreateThread(function()
     while true do
         Wait(250)
         local t = now()
+        for id, r in pairs(rtc) do
+            if not PVP.Players[id] or t - (r.seen or 0) > 8 then rtcStop(id) end
+        end
         for id, l in pairs(live) do
             if not PVP.Players[id] or t - (l.seen or 0) > 6 then
                 live[id] = nil
@@ -341,7 +427,7 @@ CreateThread(function()
             -- Cada jogador num "quarto de segundo" próprio do ciclo, para não chegarem todas as capturas de uma vez.
             local slots = math.max(1, C.ThumbEvery * 4)
             for i, id in ipairs(ids) do
-                if (i + turn) % slots == 0 and not live[id] then
+                if (i + turn) % slots == 0 and not live[id] and not rtc[id] then
                     local a = asked[id] or {}
                     asked[id] = a
                     a.thumb = t
