@@ -126,7 +126,6 @@ function toast(text, err) {
   document.body.appendChild(t); setTimeout(() => t.remove(), err ? 5000 : 3000);
 }
 
-// Pedido à API. Pedidos encravados (o servidor engasga-se com jogadores ligados) desistem aos 5 s e repetem.
 async function fetchJson(path, params = {}, tries = 0) {
   const u = new URL(BASE + 'api/admin/' + path, location.origin);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) u.searchParams.set(k, v);
@@ -144,30 +143,6 @@ async function fetchJson(path, params = {}, tries = 0) {
   if (status === 401 && j.relogin && tries < 2) { if (await login()) return fetchJson(path, params, tries + 1); }
   if (status < 200 || status > 299) throw new Error(j.error || ('Erro ' + status));
   return j;
-}
-async function fetchT(u, ms) {
-  const c = new AbortController(), to = setTimeout(() => c.abort(), ms);
-  try { return await fetch(u, { cache: 'no-store', signal: c.signal }); } finally { clearTimeout(to); }
-}
-// Resposta grande vem aos bocados (o servidor não acaba respostas grandes com jogadores ligados).
-async function getBlob(b) {
-  const one = async (i) => {
-    for (let t = 0; t < 6; t++) {
-      try {
-        const u = new URL(BASE + 'api/admin/blob', location.origin);
-        for (const [k, v] of Object.entries({ id: b.blob, i, s: S })) u.searchParams.set(k, v);
-        const r = await fetchT(u, 3000 + t * 1000);
-        if (r.ok) return new Uint8Array(await r.arrayBuffer());
-        if (r.status === 404) break;
-      } catch (e) {}
-      await sleep(100 * (t + 1));
-    }
-    throw new Error('Não deu para carregar. Tenta outra vez.');
-  };
-  const parts = await Promise.all(Array.from({ length: b.parts }, (_, i) => one(i)));
-  const all = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); let o = 0;
-  for (const x of parts) { all.set(x, o); o += x.length; }
-  return JSON.parse(new TextDecoder().decode(all));
 }
 
 // Leituras: mostra logo o último resultado que já tinha e atualiza por trás (se mudar, volta a desenhar a vista).
@@ -199,6 +174,30 @@ function prefetch() {
   for (const [p, q] of [['overview', {}], ['metrics', { range: '24h' }], ['meta', {}], ['players', {}], ['retention', {}], ['tebex', {}], ['staff', {}], ['log', {}], ['discord', {}], ['users', { q: '' }]]) {
     call(p, q).catch(() => {});
   }
+}
+async function fetchT(u, ms) {
+  const c = new AbortController(), to = setTimeout(() => c.abort(), ms);
+  try { return await fetch(u, { cache: 'no-store', signal: c.signal }); } finally { clearTimeout(to); }
+}
+// Resposta grande vem aos bocados (o servidor não acaba respostas grandes com jogadores ligados).
+async function getBlob(b) {
+  const one = async (i) => {
+    for (let t = 0; t < 6; t++) {
+      try {
+        const u = new URL(BASE + 'api/admin/blob', location.origin);
+        for (const [k, v] of Object.entries({ id: b.blob, i, s: S })) u.searchParams.set(k, v);
+        const r = await fetchT(u, 3000 + t * 1000);
+        if (r.ok) return new Uint8Array(await r.arrayBuffer());
+        if (r.status === 404) break;
+      } catch (e) {}
+      await sleep(100 * (t + 1));
+    }
+    throw new Error('Não deu para carregar. Tenta outra vez.');
+  };
+  const parts = await Promise.all(Array.from({ length: b.parts }, (_, i) => one(i)));
+  const all = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); let o = 0;
+  for (const x of parts) { all.set(x, o); o += x.length; }
+  return JSON.parse(new TextDecoder().decode(all));
 }
 
 async function act(name, params = {}, quiet) {
