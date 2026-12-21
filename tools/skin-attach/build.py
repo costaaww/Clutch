@@ -69,8 +69,8 @@ VAN = os.path.normpath(os.path.join(HERE, '..', 'van'))  # GTA models extracted 
 # (vanbones.json: GTA bones and surfaces in the skin frame, from vb.py). New names when the shape changes (cache).
 VB = json.load(open(os.path.join(HERE, 'vanbones.json')))
 VANILLA = {
-    'drum4_pdw': ('w_sb_pdw_boxmag', 'w_sb_pdw_mag1', ['combatpdw']),
-    'drum4_sc': ('w_ar_specialcarbine_boxmag', 'w_ar_specialcarbine_mag1', ['specialcarbine']),
+    'drum5_pdw': ('w_sb_pdw_boxmag', 'w_sb_pdw_mag1', ['combatpdw']),
+    'drum5_sc': ('w_ar_specialcarbine_boxmag', 'w_ar_specialcarbine_mag1', ['specialcarbine']),
     'gripv': ('w_at_ar_afgrip', None, ['combatpdw', 'specialcarbine', 'bullpuprifle']),
     'gripv2': ('w_at_afgrip_2', None, ['bullpuprifle_mk2', 'specialcarbine_mk2']),
 }
@@ -111,6 +111,9 @@ def vanilla_part(bm, part):
                 sl = [v.co.y for v in tmp.verts if abs(v.co.z - z) < 0.003]
                 if sl and max(sl) - min(sl) > max(ny * 1.8, 0.05):
                     top = z
+                    # centre of the drum body (in GTA it is centred under the magazine, not under its feed tower)
+                    body = [v.co.x for v in tmp.verts if top - 0.03 < v.co.z < top]
+                    nx = (min(body) + max(body)) / 2
                     break
                 z -= 0.002
             off = Vector((nx, 0, top - 0.004))
