@@ -57,7 +57,7 @@ local FRAMING = {
     glasses_1 = { bone = 31086, z = 0.03,  dist = 0.55 },
     chain_1   = { bone = 39317, z = -0.12, dist = 0.80 }, -- SKEL_Neck_1
     -- Luvas: só a mão direita, de perto (mãos no ar; a câmara roda 180º para os dedos ficarem para baixo, como nas lojas).
-    gloves    = { bone = 57005, z = 0.07,  dist = 0.65, roll = 180.0, crop = 0.5 }, -- SKEL_R_Hand
+    gloves    = { bone = 57005, z = 0.07,  dist = 0.85, roll = 180.0, crop = 0.45 }, -- SKEL_R_Hand (mais longe: o polegar não fica cortado)
 }
 -- Pose das fotos das luvas: mãos no ar (a mão fica longe do corpo, com o fundo verde atrás). A primeira que existir.
 local HANDS_UP = { { 'missminuteman_1ah', 'handsup_base' }, { 'random@mugging3', 'handsup_standing_base' } }
