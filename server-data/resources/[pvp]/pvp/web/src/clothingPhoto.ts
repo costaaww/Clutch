@@ -39,6 +39,21 @@ export function processClothingPhoto({ token, image, crop }: { token: number; im
       if (y > maxY) maxY = y
     }
     if (maxX < 0) return done('')
+    // Bordas: os píxeis colados ao fundo ficam com reflexo verde do chroma. Nesses (só na borda, para não estragar
+    // peças verdes), o verde desce ao nível do vermelho/azul e ficam meio transparentes.
+    const W = src.width, H = src.height
+    const edge: number[] = []
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = (y * W + x) * 4
+        if (px[i + 3] === 0) continue
+        if (px[i + 3 - 4] === 0 || px[i + 3 + 4] === 0 || px[i + 3 - W * 4] === 0 || px[i + 3 + W * 4] === 0) edge.push(i)
+      }
+    }
+    for (const i of edge) {
+      const m = Math.max(px[i], px[i + 2])
+      if (px[i + 1] > m) { px[i + 1] = m; px[i + 3] = 150 }
+    }
     ctx.putImageData(data, 0, 0)
     const w = maxX - minX + 1, h = maxY - minY + 1
     const scale = Math.min(SIZE / w, SIZE / h) * 0.92
