@@ -256,9 +256,12 @@ routes['GET /api/rtc/start'] = function(req, res, _, query)
     if liveCount() >= C.MaxLive then return reply(res, 429, { error = ('Já há %d jogadores em direto. Fecha um primeiro.'):format(C.MaxLive) }) end
     local sid = newKey():sub(1, 16)
     rtc[id] = { sid = sid, seen = now(), by = s.name }
-    TriggerClientEvent('pvp:screens:rtc', id, 'start', sid, { width = C.RtcWidth or 1280, fps = C.RtcFps or 30, kbps = C.RtcKbps or 3000, ice = C.RtcIce or {} })
-    print(('[pvp] painel: %s está a ver o ecrã de %s [%d] em vídeo'):format(s.name, GetPlayerName(id) or '?', id))
-    reply(res, 200, { sid = sid, ice = C.RtcIce or {} })
+    local presets = C.RtcPresets or {}
+    local qname = presets[query.q or ''] and query.q or C.RtcDefault or 'media'
+    local q = presets[qname] or { width = 960, fps = 30, kbps = 2200 }
+    TriggerClientEvent('pvp:screens:rtc', id, 'start', sid, { width = q.width, fps = q.fps, kbps = q.kbps, ice = C.RtcIce or {} })
+    print(('[pvp] painel: %s está a ver o ecrã de %s [%d] em vídeo (%s)'):format(s.name, GetPlayerName(id) or '?', id, qname))
+    reply(res, 200, { sid = sid, ice = C.RtcIce or {}, q = qname, kbps = q.kbps })
 end
 
 routes['GET /api/rtc/poll'] = function(req, res, _, query)

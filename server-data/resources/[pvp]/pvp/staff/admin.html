@@ -440,7 +440,7 @@ async function openScreen(id) {
   const p = shots.get(id);
   liveId = id;
   const o = document.createElement('div'); o.className = 'live';
-  o.innerHTML = `<header><b>${esc(p ? p.name + ' #' + p.pid : '')}</b><span class="mute" id="lf">A ligar o vídeo…</span><button class="btn sm" id="lv" title="Se a imagem aparecer de pernas para o ar" hidden>Virar</button><button class="btn" data-acc="${p ? p.pid : ''}">Conta</button><button class="btn p" id="lx">Fechar</button></header><img id="li" alt="" ${p && p.img ? `src="${p.img}"` : ''}>`;
+  o.innerHTML = `<header><b>${esc(p ? p.name + ' #' + p.pid : '')}</b><span class="mute" id="lf">A ligar o vídeo…</span><select id="lq" title="Qualidade do vídeo. Mais alta = mais peso no PC do jogador."><option value="leve">Leve · 640p</option><option value="media">Média · 960p</option><option value="alta">Alta · 1280p</option></select><button class="btn sm" id="lv" title="Se a imagem aparecer de pernas para o ar" hidden>Virar</button><button class="btn" data-acc="${p ? p.pid : ''}">Conta</button><button class="btn p" id="lx">Fechar</button></header><img id="li" alt="" ${p && p.img ? `src="${p.img}"` : ''}>`;
   document.body.appendChild(o);
   let rtc = null;
   const close = () => {
@@ -449,6 +449,8 @@ async function openScreen(id) {
   };
   $('#lx').onclick = close;
   o.querySelector('[data-acc]').onclick = () => { close(); if (p) openUser(p.pid); };
+  const qs = o.querySelector('#lq'); qs.value = localStorage.getItem('clutch-live-q') || 'media';
+  qs.onchange = () => { localStorage.setItem('clutch-live-q', qs.value); close(); setTimeout(() => openScreen(id), 300); };
   const alive = () => liveId === id && document.body.contains(o);
   const label = (t) => { const el = o.querySelector('#lf'); if (el) el.textContent = t; };
   // 1) Vídeo por WebRTC (30 fps, direto do jogador). 2) Se não ligar, imagens soltas pelo servidor (o modo antigo).
@@ -470,8 +472,8 @@ async function openScreen(id) {
   }
 }
 // O WebRTC começa devagar (pouca resolução) e só sobe aos poucos: diz ao jogo para começar já com bom débito.
-function fastStart(sdp) {
-  const nl = sdp.includes('\r\n') ? '\r\n' : '\n', lines = sdp.split(nl), add = 'x-google-start-bitrate=2000;x-google-min-bitrate=800;x-google-max-bitrate=3000';
+function fastStart(sdp, kbps) {
+  const max = kbps || 2200, nl = sdp.includes('\r\n') ? '\r\n' : '\n', lines = sdp.split(nl), add = `x-google-start-bitrate=${Math.round(max * 0.7)};x-google-min-bitrate=${Math.round(max * 0.3)};x-google-max-bitrate=${max}`;
   const pts = new Set(); for (const l of lines) { const m = l.match(/^a=rtpmap:(\d+) (VP8|VP9|H264|AV1)\/90000/i); if (m) pts.add(m[1]); }
   const has = new Set();
   const out = lines.map((l) => { const m = l.match(/^a=fmtp:(\d+) (.*)$/); if (m && pts.has(m[1])) { has.add(m[1]); return l + ';' + add; } return l; });
@@ -481,7 +483,7 @@ function fastStart(sdp) {
 }
 async function openRtc(id, o, alive, label) {
   if (!window.RTCPeerConnection) throw new Error('Este browser não tem WebRTC.');
-  const st = await raw('rtc/start', { id });
+  const st = await raw('rtc/start', { id, q: localStorage.getItem('clutch-live-q') || 'media' });
   const sid = st.sid;
   const me = { sid, pc: null };
   const fail = (msg) => { try { me.pc && me.pc.close(); } catch (e) {} raw('rtc/stop', { id, sid }).catch(() => {}); throw new Error(msg); };
@@ -507,7 +509,7 @@ async function openRtc(id, o, alive, label) {
     const to = setTimeout(done, 2500);
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(to); done(); } });
   });
-  const sdp = fastStart(pc.localDescription.sdp), size = 1200, n = Math.ceil(sdp.length / size);
+  const sdp = fastStart(pc.localDescription.sdp, st.kbps), size = 1200, n = Math.ceil(sdp.length / size);
   await Promise.all(Array.from({ length: n }, (_, i) => raw('rtc/answer', { id, sid, i, n, d: sdp.slice(i * size, (i + 1) * size) })));
   // Espera pela ligação (até 12 s). Sem ela, volta às imagens.
   const ok = await new Promise((done) => {

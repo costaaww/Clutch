@@ -1079,9 +1079,15 @@ Config.Screens = {
     MaxLive = 2,           -- jogadores em vídeo ao vivo ao mesmo tempo (no servidor todo)
     -- Ao vivo no painel de administração: vídeo por WebRTC, direto do jogador para o browser (não passa pelo servidor).
     -- Se não ligar em ~12 s, o painel volta às imagens de cima (LiveWidth/LiveMaxFps).
-    RtcWidth = 1280,       -- largura do vídeo (no máximo a do ecrã do jogador)
-    RtcFps = 30,
-    RtcKbps = 3000,        -- teto do débito; o browser do jogo baixa resolução/fps se o PC ou a internet não aguentarem
+    -- Qualidades que se escolhem no painel (largura em px, fps, teto do débito em kb/s). Cada imagem do vídeo obriga o
+    -- jogo do jogador a copiar o ecrã da placa gráfica e a codificá-lo: quanto maior a largura, mais quebras de fps
+    -- (a 1280 px houve quebras a 21/12). O browser do jogo ainda baixa sozinho se a internet não aguentar.
+    RtcPresets = {
+        alta  = { width = 1280, fps = 30, kbps = 3500 },
+        media = { width = 960,  fps = 30, kbps = 2200 },
+        leve  = { width = 640,  fps = 30, kbps = 1200 },
+    },
+    RtcDefault = 'media',
     RtcIce = { 'stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478' },
     Roles = { '1582440647976288366', '1582530441448263802' }, -- Owner, Staff (cargos do Discord; usados pelo /staff do bot)
     StaffGroups = { 'admin', 'moderator' }, -- grupos do ESX (users.group) que contam como staff
