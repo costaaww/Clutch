@@ -126,7 +126,8 @@ RegisterNUICallback('wardrobe:weaponPreview', function(data, cb)
         local a = Loadout.ById[data.weapon][id] -- só acessórios desta arma
         if a then components[#components + 1] = a.hash end
     end
-    Lobby.PreviewWeapon(hash, data.layout == 'center' and 'center' or 'side', skin, components)
+    local layout = (data.layout == 'center' or data.layout == 'tour') and data.layout or 'side'
+    Lobby.PreviewWeapon(hash, layout, skin, components)
 end)
 
 -- Arrastar com o botão esquerdo na NUI: data = { yaw, pitch } em graus.

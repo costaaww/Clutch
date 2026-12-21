@@ -177,7 +177,7 @@ function WeaponDetail({ weapon, maxLevel, skinList, skin, run, tournament, onBac
 
   return (
     <>
-      <WeaponStage weapon={weapon.id} skin={skinItem?.model} attachments={Object.values(preview)} layout="side" />
+      <WeaponStage weapon={weapon.id} skin={skinItem?.model} attachments={Object.values(preview)} layout={tournament ? 'tour' : 'side'} />
       <aside className="lo-side">
         <button className="lo-back" onClick={onBack}>‹ {t(tournament ? 'Loadout do torneio' : 'Loadout')}</button>
 

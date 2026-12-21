@@ -10,7 +10,7 @@ interface Props {
   /** Acessórios equipados (ids de shared/loadout.lua), montados na arma pelo jogo. */
   attachments?: string[]
   /** side: à direita do painel do Loadout; center: grande ao centro (Loja). */
-  layout: 'side' | 'center'
+  layout: 'side' | 'center' | 'tour'
 }
 
 /** Fundo do cartão de uma skin: ícone sobre a cor da raridade. */

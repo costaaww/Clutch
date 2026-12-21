@@ -180,6 +180,9 @@ local BACKDROP = { 22, 27, 36 }        -- #161b24, o centro do gradiente da Loja
 local LAYOUTS = {
     side = { base = 0.49, fit = 2.28, right = 0.19 },
     center = { base = 0.32, fit = 1.49, right = 0.0 },
+    -- Loadout do torneio (aba Torneio > Loadout): tamanho do Loadout normal, mas ao meio do ecrã (o painel do torneio
+    -- fica mais para dentro do que o do Loadout e tapava a arma com o 'side').
+    tour = { base = 0.49, fit = 2.28, right = 0.0 },
 }
 local weaponParts -- acessórios do clone (hashes separados por vírgulas)
 local weaponObj, weaponHash, weaponLayout, weaponCam, weaponYaw
