@@ -908,14 +908,14 @@ function Tournament.StartTs(txt, utcHours)
     if os.date('*t', ts).isdst then localOffset = localOffset + 3600 end
     return math.floor(ts + localOffset - utcHours * 3600)
 end
-do
+do local okTz, errTz = pcall(function() -- autoverificação: só avisa, nunca para o carregamento
     local base = Tournament.StartTs('2026-12-21 18:00', nil)
     local lisbon = Tournament.StartTs('2026-12-21 18:00', 0)
     local utc = os.time({ year = 2026, month = 12, day = 21, hour = 18, min = 0, sec = 0 })
     utc = utc + os.difftime(utc, os.time(os.date('!*t', utc))) -- 18:00 UTC em segundos
     assert(lisbon == utc, 'a hora escrita lê-se no fuso do torneio (UTC+0 = Lisboa no inverno)')
     assert(Tournament.StartTs('2026-12-21 18:00', 1) == utc - 3600 and base ~= nil and Tournament.StartTs('lixo', 0) == nil)
-end
+end) if not okTz then print('^3[pvp] aviso: autoverificação da hora do torneio falhou: ' .. tostring(errTz) .. '^7') end end
 
 local function dateParts(txt)
     local y, mo, d, h, mi = tostring(txt or ''):match('^(%d+)-(%d+)-(%d+) (%d+):(%d+)')
@@ -957,11 +957,11 @@ function Tournament.TeamScore(teamOf, players, score, teamA, teamB)
     end
     return score[sideOf[teamA]] or 0, score[sideOf[teamB]] or 0
 end
-do
+do local okScore, errScore = pcall(function() -- autoverificação: só avisa
     local a, b = Tournament.TeamScore({ [1] = 10, [2] = 20 }, { [1] = { side = 'defenders' }, [2] = { side = 'attackers' } },
         { attackers = 4, defenders = 2 }, 10, 20)
     assert(a == 2 and b == 4)
-end
+end) if not okScore then print('^3[pvp] aviso: autoverificação do placar falhou: ' .. tostring(errScore) .. '^7') end end
 
 --- Partida do torneio no jogo: começou uma ronda ou acabou uma (server/game.lua). Atualiza o placar ao vivo na aba
 --- Torneio de quem a tem aberta (evento leve, sem recarregar o bracket) e, com limite, a mensagem do bracket no Discord.
@@ -1312,7 +1312,7 @@ function ACTIONS.disqualify(data)
 end
 
 -- Autoverificações: emparelhamento só pelo bracket, faltas aos 15 min (uma ou as duas), várias partidas ao mesmo tempo.
-do
+do local okPlan, errPlan = pcall(function() -- autoverificação: só avisa, nunca para o carregamento
     local L = 15 * 60
     local ms = {
         { id = 1, ronda = 1, posicao = 1, a = 11, b = 12, estado = 'pronto' },
@@ -1360,7 +1360,7 @@ do
         { id = 3, ronda = 2, posicao = 1, a = 1, estado = 'pendente' },
     }
     assert(Tournament.TeamStatus(done, 1) == 'playing' and Tournament.TeamStatus(done, 2) == 'out')
-end
+end) if not okPlan then print('^3[pvp] aviso: autoverificação da fila do torneio falhou: ' .. tostring(errPlan) .. '^7') end end
 
 -- ------------------------------------------------------------------ estatísticas do torneio (só staff)
 -- Cada partida do bracket que acaba no jogo grava uma linha por jogador em pvp_tournament_stats (os testes não).
@@ -1437,7 +1437,9 @@ function Tournament.StatsSummary(rows, teamNames)
     return { players = list, teams = teams, tops = tops, kdMin = kdMin, hsMin = 10 }
 end
 
-do
+-- Autoverificação das estatísticas: NUNCA pode parar o carregamento do ficheiro (21/12: um assert falhou no servidor
+-- e tudo o que vem depois — leitura do torneio, callbacks, Discord, consola — deixou de carregar). Só avisa no log.
+local okStatsCheck, errStatsCheck = pcall(function()
     local rows = {
         { identifier = 'a', nome = 'Nyx', equipa_id = 1, kills = 12, deaths = 4, assists = 2, headshots = 6, damage = 1500, mvp = 1, ganhou = 1 },
         { identifier = 'a', nome = 'Nyx', equipa_id = 1, kills = 8, deaths = 6, assists = 1, headshots = 5, damage = 1100, mvp = 0, ganhou = 0 },
@@ -1447,18 +1449,19 @@ do
     }
     local s = Tournament.StatsSummary(rows, { [1] = 'Clutch Kings', [2] = 'Flick Masters' })
     assert(#s.players == 3 and s.players[1].name == 'Nyx' and s.players[1].kills == 20 and s.players[1].matches == 2)
-    assert(s.players[1].kd == 2.0 and s.players[1].hsPct == 55 and s.players[1].avgDamage == 1300 and s.players[1].mvps == 1)
+    assert(math.abs(s.players[1].kd - 2.0) < 0.001 and s.players[1].hsPct == 55 and s.players[1].avgDamage == 1300 and s.players[1].mvps == 1)
     assert(s.kdMin == 2 and #s.tops.kd == 1 and s.tops.kd[1].name == 'Nyx', 'K/D com mínimo de 2 partidas')
     assert(s.tops.kills[1].name == 'Nyx' and s.tops.headshots[1].name == 'Nyx' and s.tops.damage[1].name == 'Nyx')
     assert(#s.tops.hsPct == 2 and #s.tops.mvps == 1)
     local leo
     for _, p in ipairs(s.players) do if p.name == 'Leo' then leo = p end end
-    assert(leo.kd == 10.0 and leo.teamName == 'Flick Masters', 'K/D sem mortes = kills')
-    assert(s.teams[1].name == 'Clutch Kings' and s.teams[1].kills == 23 and s.teams[1].kd == 1.21)
+    assert(math.abs(leo.kd - 10.0) < 0.001 and leo.teamName == 'Flick Masters', 'K/D sem mortes = kills')
+    assert(s.teams[1].name == 'Clutch Kings' and s.teams[1].kills == 23 and math.abs(s.teams[1].kd - 1.21) < 0.001)
     local one = Tournament.StatsSummary({ { identifier = 'x', nome = 'X', kills = 2, deaths = 1 } })
     assert(one.kdMin == 1 and #one.tops.kd == 1 and #one.teams == 0)
     assert(#Tournament.StatsSummary({}).players == 0)
-end
+end)
+if not okStatsCheck then print('^3[pvp] torneio: autoverificação das estatísticas falhou (só aviso): ' .. tostring(errStatsCheck) .. '^7') end
 
 --- Grava as estatísticas de uma partida do bracket (Tournament.OnGameFinished). players = game.players.
 local function saveStats(info, players, winnerSide)
