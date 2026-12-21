@@ -82,7 +82,7 @@ end
 
 local function destroy(o)
     if not o then return end
-    for _, h in ipairs(o.fx or {}) do StopParticleFxLooped(h, false) end
+    for _, h in ipairs(o.fx or {}) do if h then StopParticleFxLooped(h, false) end end -- false = efeito em pausa (pulse)
     for _, p in ipairs(o.spins) do if DoesEntityExist(p.ent) then DeleteEntity(p.ent) end end
     if DoesEntityExist(o.body) then DeleteEntity(o.body) end
 end
