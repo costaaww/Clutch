@@ -70,7 +70,7 @@ VAN = os.path.normpath(os.path.join(HERE, '..', 'van'))  # GTA models extracted 
 VB = json.load(open(os.path.join(HERE, 'vanbones.json')))
 VANILLA = {
     'drum8_pdw': ('w_sb_pdw_boxmag', 'w_sb_pdw_mag1', ['combatpdw']),
-    'drum7_sc': ('w_ar_specialcarbine_boxmag', 'w_ar_specialcarbine_mag1', ['specialcarbine']),
+    'drum10_sc': ('w_ar_specialcarbine_boxmag', 'w_ar_specialcarbine_mag1', ['specialcarbine']),
     'gripv': ('w_at_ar_afgrip', None, ['combatpdw', 'specialcarbine', 'bullpuprifle']),
     'gripv2': ('w_at_afgrip_2', None, ['bullpuprifle_mk2', 'specialcarbine_mk2']),
 }
@@ -118,6 +118,8 @@ def vanilla_part(bm, part):
                         nx = (min(c.x for c in neck) + max(c.x for c in neck)) / 2
                     break
                 z -= 0.002
+            if '_sc' in part:  # Special Carbine: 1.8 cm further forward, asked by Antonio (21/12)
+                nx -= 0.018
             off = Vector((nx, 0, top - 0.004))
         else:  # grip: origin at the bottom of the GTA handguard, above the grip bone
             hs = [VB[w]['hg_bottom_at_grip_s'] - VB[w]['grip_s'][2] for w in weapons]
