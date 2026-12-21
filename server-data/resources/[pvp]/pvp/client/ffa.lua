@@ -228,6 +228,50 @@ AddEventHandler('gameEventTriggered', function(name, args)
     if id and id > 0 then lastHit = { id = id, at = GetGameTimer() } end
 end)
 
+-- "Mataste X" no momento do abate (pedido do Antonio, 21/12): o jogo de quem mata vê logo a morte do outro e mostra
+-- o aviso sem esperar pela volta vítima -> servidor -> eu. O aviso do servidor chega depois e só corrige o nome/headshot.
+local names = {}       -- [id do servidor] = nome do PVP (o servidor manda ao entrar no FFA)
+local shownKill = {}   -- [id da vítima] = GetGameTimer() do aviso local
+local watching = {}    -- [ped] = true enquanto se espera que a vida a 0 do antitank chegue
+local KILL_DEDUP_MS = 4000
+
+RegisterNetEvent('pvp:ffa:names', function(list)
+    if type(list) ~= 'table' then return end
+    for id, n in pairs(list) do names[tonumber(id)] = n or nil end
+end)
+
+local function localKill(ped)
+    local idx = NetworkGetPlayerIndexFromPed(ped)
+    local id = idx and idx ~= -1 and GetPlayerServerId(idx) or 0
+    if not id or id <= 0 then return end
+    local now = GetGameTimer()
+    if shownKill[id] and now - shownKill[id] < KILL_DEDUP_MS then return end
+    shownKill[id] = now
+    local hit, bone = GetPedLastDamageBone(ped)
+    PVP.SendUI('ffa:kill', { victim = names[id] or GetPlayerName(idx), headshot = hit and AT_HEAD[bone] == true or false })
+end
+
+AddEventHandler('gameEventTriggered', function(name, args)
+    if not Ffa.active or name ~= 'CEventNetworkEntityDamage' then return end
+    local victim, attacker, fatal = args[1], args[2], args[6]
+    local me = PlayerPedId()
+    if attacker ~= me or victim == me or not victim or not DoesEntityExist(victim) then return end
+    if not IsEntityAPed(victim) or not IsPedAPlayer(victim) then return end
+    if fatal == 1 or IsPedFatallyInjured(victim) then return localKill(victim) end
+    -- Tiro na cabeça: o antitank mata no jogo da vítima e a vida a 0 chega cá um pouco depois.
+    local hit, bone = GetPedLastDamageBone(victim)
+    if not hit or not AT_HEAD[bone] or watching[victim] then return end
+    watching[victim] = true
+    CreateThread(function()
+        local untilAt = GetGameTimer() + 800
+        while Ffa.active and GetGameTimer() < untilAt and DoesEntityExist(victim) do
+            if IsPedFatallyInjured(victim) then localKill(victim) break end
+            Wait(0)
+        end
+        watching[victim] = nil
+    end)
+end)
+
 --- Quem me matou (id do servidor) ou 0: o antitank guarda-o (o GTA pode não saber, fui eu a pôr a vida a 0);
 --- senão o GTA; senão quem me acertou nos últimos segundos.
 local function killerOf(ped)
@@ -360,7 +404,14 @@ RegisterNetEvent('pvp:ffa:killedBy', function(data)
 end)
 
 RegisterNetEvent('pvp:ffa:kill', function(data)
-    if Ffa.active and type(data) == 'table' then PVP.SendUI('ffa:kill', data) end
+    if not Ffa.active or type(data) ~= 'table' then return end
+    local id = tonumber(data.id)
+    if id and shownKill[id] and GetGameTimer() - shownKill[id] < KILL_DEDUP_MS then
+        -- Já mostrado no momento do abate: só acerta o nome e o headshot, sem repetir nem contar outra vez.
+        shownKill[id] = nil
+        return PVP.SendUI('ffa:kill', { victim = data.victim, headshot = data.headshot, update = true })
+    end
+    PVP.SendUI('ffa:kill', data)
 end)
 
 RegisterNetEvent('pvp:ffa:respawn', function(spawn)

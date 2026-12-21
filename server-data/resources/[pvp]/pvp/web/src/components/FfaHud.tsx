@@ -98,7 +98,9 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
     respawn: d.respawn ?? prev?.respawn ?? 3, at: prev?.at ?? Date.now(),
   })))
   useNuiEvent('ffa:alive', () => setDeath(null))
-  useNuiEvent<{ victim: string; headshot?: boolean }>('ffa:kill', k => {
+  useNuiEvent<{ victim: string; headshot?: boolean; update?: boolean }>('ffa:kill', k => {
+    // update: o aviso já apareceu no momento do abate; o servidor só confirma o nome e o headshot.
+    if (k.update) { setKill(prev => prev && { ...prev, victim: k.victim || prev.victim, headshot: prev.headshot || k.headshot }); return }
     setKill({ victim: k.victim, headshot: k.headshot, at: Date.now() })
     setStats(st => ({ ...st, kills: st.kills + 1 }))
     setStreak(n => n + 1)

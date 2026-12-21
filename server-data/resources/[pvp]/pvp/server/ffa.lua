@@ -116,9 +116,22 @@ local function giveWeapons(src, armour)
     if armour then SetPedArmour(ped, F.Armour or 0) end
 end
 
+local function pvpName(id) local p = PVP.Players[id] return p and p.name or GetPlayerName(id) or ('#' .. id) end
+
+-- Nomes de quem está no FFA, para o client de quem mata mostrar logo o "Mataste X" (sem esperar pelo servidor).
+local function shareNames(src, gone)
+    local mine = { [src] = gone and false or pvpName(src) }
+    for id in pairs(players) do if id ~= src then TriggerClientEvent('pvp:ffa:names', id, mine) end end
+    if gone then return end
+    local all = {}
+    for id in pairs(players) do all[id] = pvpName(id) end
+    TriggerClientEvent('pvp:ffa:names', src, all)
+end
+
 local function enter(src)
     local p = PVP.Players[src]
     players[src] = { joinedAt = os.time() }
+    shareNames(src)
     SetPlayerRoutingBucket(src, F.Bucket)
     TriggerClientEvent('pvp:ffa:start', src, { spawn = Ffa.Spawn(Ffa.Count(), src), skin = PVP.WithDefaultClothes(p and p.skin),
         bounds = Ffa.Bounds(), center = F.Center, respawn = F.RespawnSeconds })
@@ -160,6 +173,7 @@ local function leave(src, dropped)
     local st = players[src]
     if not st then return end
     players[src] = nil
+    shareNames(src, true)
     if dropped then return end
     -- Sai da rádio do FFA (numa partida a seguir, o Game.Start põe a da equipa).
     if st.radio and st.radio ~= 0 and voiceReady() and not Game.PlayerState(src) then exports['pma-voice']:setPlayerRadio(src, 0) end
@@ -233,7 +247,7 @@ RegisterNetEvent('pvp:ffa:died', function(killer, headshot, zone)
     if killer == src or not players[killer] then return TriggerClientEvent('pvp:ffa:killedBy', src, { cause = 'other' }) end
     headshot = headshot == true
     TriggerClientEvent('pvp:ffa:killedBy', src, { cause = 'player', killer = name(killer), headshot = headshot })
-    TriggerClientEvent('pvp:ffa:kill', killer, { victim = name(src), headshot = headshot })
+    TriggerClientEvent('pvp:ffa:kill', killer, { id = src, victim = name(src), headshot = headshot })
 end)
 
 AddEventHandler('playerDropped', function() leave(source, true) end)
