@@ -37,7 +37,7 @@ function Belt({ items, reverse, speed }: { items: { src: string; color: string; 
   )
 }
 
-/** Oferta grande do Acesso All: aparece sempre que se abre o Inventário (menos a quem já o tem ativo).
+/** Oferta grande do Acesso All: aparece sempre que se abre a Loja (menos a quem já o tem ativo).
  *  Preço, dias e compra vêm do servidor (pvp:vip:offer / pvp:vip:buy). */
 export function VipOffer({ coins, run, onCoins, onBuyCoins, onShop, onClose }: Props) {
   const [vip, setVip] = useState<VipData | null>(null)

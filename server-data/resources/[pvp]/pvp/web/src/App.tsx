@@ -78,7 +78,7 @@ export default function App() {
   const [friendsOpen, setFriendsOpen] = useState(false)
   const [counts, setCounts] = useState<Counts>({})
   const [coinsOpen, setCoinsOpen] = useState(false)
-  // Oferta do Acesso All: abre sempre que se clica no Inventário. shopVip = a Loja abre na aba VIPs.
+  // Oferta do Acesso All: abre sempre que se clica na Loja. shopVip = a Loja abre na aba VIPs.
   const [vipOffer, setVipOffer] = useState(0)
   const [shopVip, setShopVip] = useState(false)
   const [match, setMatch] = useState<Match | null>(null)
@@ -321,7 +321,7 @@ export default function App() {
     <div className={`lobby ${sceneVisible ? 'scene' : 'covered'} ${editorView ? 'editor-view' : ''} tab-${tab}`}>
       <div className="vignette" />
       {!sceneVisible && <div className="watermark" aria-hidden="true"><img src="./logo.webp" alt="" /></div>}
-      <TopBar tab={tab} onTab={id => { setShopVip(false); setTab(id); if (id === 'inventory') setVipOffer(Date.now()) }} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} admin={lobby.admin || lobby.staff}
+      <TopBar tab={tab} onTab={id => { setShopVip(false); setTab(id); if (id === 'shop') setVipOffer(Date.now()) }} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} admin={lobby.admin || lobby.staff}
         avatar={party.members.find(m => m.id === lobby.selfId)?.avatar} onCoins={() => setCoinsOpen(true)} navStyle={lobby.navStyle} />
 
       {sceneVisible && !editorView && (
@@ -360,6 +360,7 @@ export default function App() {
         )}
         {tab === 'shop' && (
           <ShopPage
+            key={shopVip ? 'vip' : 'base'}
             startTab={shopVip ? 'vip' : undefined}
             coins={lobby.profile.coins}
             run={run}
@@ -392,7 +393,7 @@ export default function App() {
 
       {coinsOpen && <CoinsModal packages={Array.isArray(lobby.coinPackages) ? lobby.coinPackages : []} onClose={() => setCoinsOpen(false)} run={run}
         onCoins={coins => setLobby(l => (l ? { ...l, profile: { ...l.profile, coins } } : l))} />}
-      {vipOffer > 0 && tab === 'inventory' && !match && (
+      {vipOffer > 0 && tab === 'shop' && !match && (
         <VipOffer key={vipOffer} coins={lobby.profile.coins} run={run} onClose={() => setVipOffer(0)}
           onCoins={coins => setLobby(l => (l ? { ...l, profile: { ...l.profile, coins } } : l))}
           onBuyCoins={() => setCoinsOpen(true)} onShop={() => { setShopVip(true); setTab('shop') }} />
