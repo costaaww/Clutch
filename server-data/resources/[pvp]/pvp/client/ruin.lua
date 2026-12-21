@@ -25,7 +25,6 @@ local lastOther        -- último stash/mala mandado à NUI (vai na resposta de 
 local lastMoveAt = 0
 local lastShot = -100000
 local healing, busy, looting = false, false, false
-local deathCam
 local npcOverrides = {}  -- [zona] = { [papel] = { x, y, z, h } } posições mudadas pela staff (/ruina npc)
 local zoneNpcs = {}      -- [zona] = { { role, label, ped, x, y, z } }
 local farmNpc
@@ -399,7 +398,7 @@ end)
 RegisterNUICallback('ruin:page', function(data, cb)
     cb({})
     page = type(data) == 'table' and data.page or 'inventory'
-    if screen == 'main' then loadPage(page) end
+    if screen == 'main' or screen == 'squad' then loadPage(page) end
 end)
 
 -- Arrastar itens (inventário, contentor protegido, atalhos, stash e malas). A NUI já mostra a jogada e manda uma de
@@ -486,7 +485,7 @@ end)
 -- Crew (aba Crew do inventário): criar, convidar, aceitar, sair, expulsar, mudar cargos e passar a liderança. As crews
 -- ficam gravadas no servidor e não mexem no dano nem nos blips (isso é das squads).
 local function refreshCrew()
-    if screen == 'main' and page == 'crew' then loadPage('crew') end
+    if (screen == 'main' or screen == 'squad') and page == 'crew' then loadPage('crew') end
 end
 RegisterNUICallback('ruin:crew:create', function(data, cb)
     local res = call('pvp:ruin:crew:create', data)
@@ -1153,14 +1152,6 @@ end
 
 -- ------------------------------------------------------------------ mortes
 
-local function stopDeathCam()
-    if not deathCam then return end
-    PVP.SendUI('ruin:deathcam', false)
-    DestroyCam(deathCam, false)
-    RenderScriptCams(false, false, 0, true, true)
-    deathCam = nil
-end
-
 local function onDeath(attacker, weaponHash)
     if dead then return end
     if Ruin.CloseCars then Ruin.CloseCars() end
@@ -1181,7 +1172,6 @@ end)
 
 RegisterNetEvent('pvp:ruin:respawn', function(spawn)
     if not Ruin.active or type(spawn) ~= 'table' then return end
-    stopDeathCam()
     local ped = moveTo(spawn, true)
     setupPed(ped)
     RemoveAllPedWeapons(ped, true)
@@ -1316,7 +1306,6 @@ local function slowLoop()
             falseDeadAt = falseDeadAt or GetGameTimer()
             if GetGameTimer() - falseDeadAt > 3000 then
                 dead, falseDeadAt = false, nil
-                stopDeathCam()
             end
         else
             falseDeadAt = nil
@@ -1393,7 +1382,6 @@ function Ruin.Stop()
     if Ruin.StaffStop then Ruin.StaffStop() end -- noclip e espectar da staff (client/ruin_staff.lua)
     if Ruin.CloseCars then Ruin.CloseCars() end -- stand e test drive (client/ruin_cars.lua)
     closeScreen()
-    stopDeathCam()
     removeAllZombies()
     removeFarmNpc()
     removeZoneNpcs()
@@ -1445,7 +1433,6 @@ end)
 AddEventHandler('onResourceStop', function(resource)
     if resource ~= GetCurrentResourceName() or not Ruin.active then return end
     SetNuiFocus(false, false)
-    stopDeathCam()
     for _, zb in ipairs(zombies) do
         if zb.object and DoesEntityExist(zb.object) then DeleteEntity(zb.object) end
         if DoesEntityExist(zb.entity) then DeleteEntity(zb.entity) end

@@ -48,7 +48,6 @@ export type Profile = { points: number; kills: number; deaths: number; kd: strin
 export type ShopItem = { name: string; label: string; price: number; count?: number }
 export type Shop = { type: string; items: ShopItem[]; sell: ShopItem[] | null }
 export type Place = { id: string; label: string; x: number; y: number }
-export type DeathCam = { name: string; health: number; armor: number; weapon: string; hits: number; damage: number; distance: number }
 export type Progress = { text: string; time: number; key: number }
 export type Other = { kind: 'stash' | 'bag'; id: number; items: RuinItem[] }
 /** Um colega da squad no HUD: id = o ID do jogador; sem vida/colete quando está longe (o jogo não o tem por perto). */
@@ -197,7 +196,6 @@ export function useRuin() {
   const [shop, setShop] = useState<Shop | null>(null)
   const [places, setPlaces] = useState<Place[]>([])
   const [map, setMap] = useState<RuinMap | null>(null) // fica entre entradas: o terreno não muda
-  const [death, setDeath] = useState<DeathCam | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [squad, setSquad] = useState<SquadMate[]>([])
   const [chat, setChat] = useState<ChatMsg[]>([])
@@ -219,7 +217,7 @@ export function useRuin() {
   useNuiEvent('ruin:stop', () => {
     queue.current = []; serverInv.current = null; serverOther.current = null; setPending([])
     setState(null); setScreen(null); setInv(null); setOther(null); setOffers(null); setShop(null)
-    setDeath(null); setProgress(null); setSquad([]); setChat([]); setStaff(null); setStaffView(null); setSpectating(null)
+    setProgress(null); setSquad([]); setChat([]); setStaff(null); setStaffView(null); setSpectating(null)
   })
   useNuiEvent<{ page?: RuinPage }>('ruin:open', data => {
     setPageState(data?.page ?? 'inventory')
@@ -256,7 +254,6 @@ export function useRuin() {
   useNuiEvent<{ items: ShopItem[] }>('ruin:shopSell', data => setShop(s => (s ? { ...s, sell: Array.isArray(data?.items) ? data.items : [] } : s)))
   useNuiEvent<{ locations: Place[] }>('ruin:teleport', data => { setPlaces(Array.isArray(data?.locations) ? data.locations : []); setScreen('teleport') })
   useNuiEvent<RuinMap>('ruin:map', data => setMap(validMap(data)))
-  useNuiEvent<DeathCam | false>('ruin:deathcam', data => setDeath(data || null))
   useNuiEvent<{ players?: SquadMate[] } | false>('ruin:squad', data =>
     setSquad(data && Array.isArray(data.players) ? data.players.filter(m => m && typeof m.name === 'string') : []))
   useNuiEvent('ruin:squadOpen', () => setScreen('squad'))
@@ -318,14 +315,14 @@ export function useRuin() {
 
   return {
     state, screen, page, setPage, inv: shown.inv, other: shown.other, move, market, offers, setOffers, myOffers, crew, squadInfo,
-    profile, shop, places, map, death, progress, squad, chat, staff, staffView, spectating, close,
+    profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, close,
   }
 }
 export type RuinView = ReturnType<typeof useRuin>
 
 // ------------------------------------------------------------------ HUD (por cima do jogo)
 
-/** Squad, chat, barra de progresso (F1/F2) e ecrã de morte. Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
+/** Squad, chat e barra de progresso (F1/F2). Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
 export function RuinHud({ view }: { view: RuinView }) {
   return (
     <div className="rx-overlay">
@@ -335,7 +332,6 @@ export function RuinHud({ view }: { view: RuinView }) {
         <div className="rx-spec">{t('A ver {0}', view.spectating)} <kbd>Backspace</kbd> {t('para sair')}</div>
       )}
       {view.progress && <ProgressBar key={view.progress.key} progress={view.progress} />}
-      {view.death && <DeathCard death={view.death} />}
     </div>
   )
 }
@@ -374,31 +370,6 @@ function ProgressBar({ progress }: { progress: Progress }) {
     </div>
   )
 }
-
-function DeathCard({ death }: { death: DeathCam }) {
-  return (
-    <div className="rx-death">
-      <div className="rx-death-top">
-        <div className="rx-death-logo"><ClutchMark /></div>
-        <div className="rx-death-info">
-          <div className="rx-death-killer">
-            <small>{t('Morto por:')}</small>
-            <strong>{death.name}</strong>
-          </div>
-          <div className="rx-death-hp">
-            <span className="rx-death-bar health">{Math.round(death.health)}<HeartIcon /></span>
-            <span className="rx-death-bar armor">{Math.round(death.armor)}<ShieldIcon /></span>
-          </div>
-        </div>
-      </div>
-      <div className="rx-death-bottom">
-        {death.weapon} - {death.hits} {t('Tiro(s)')} - {Math.round(death.damage)} {t('Dano')} - {Math.round(death.distance * 100) / 100}m
-      </div>
-    </div>
-  )
-}
-
-// ------------------------------------------------------------------ ecrãs (com o rato)
 
 export function RuinPanel({ view }: { view: RuinView }) {
   const { screen } = view
@@ -1147,8 +1118,16 @@ function ChatInput() {
 
 /** Membros com a vida e o colete, convites, convidar pelo ID ou da lista de quem está na Ruína, sair, e para o líder
  *  expulsar e passar a líder. Anda-se com ele aberto (como o inventário). */
+type SquadTab = 'squad' | 'crew' | 'perfil'
+
+/** Painel J: abas Squad (grupo do lobby), Crew (gravada) e Perfil. */
 function SquadPanel({ view }: { view: RuinView }) {
   const info = view.squadInfo
+  const [tab, setTabState] = useState<SquadTab>('squad')
+  const setTab = (next: SquadTab) => {
+    setTabState(next)
+    if (next !== 'squad') call('ruin:page', { page: next }) // o Lua manda os dados da crew ou do perfil
+  }
   const [pid, setPid] = useState('')
   const vitals = useMemo(() => new Map(view.squad.map(m => [m.id, m])), [view.squad])
   useEffect(() => {
@@ -1168,8 +1147,33 @@ function SquadPanel({ view }: { view: RuinView }) {
   }
   const together = members.length > 1
 
+  const tabs = (
+    <div className="rx-sq-tabs">
+      {(['squad', 'crew', 'perfil'] as SquadTab[]).map(k => (
+        <button key={k} className={tab === k ? 'accent' : ''} onClick={() => setTab(k)}>
+          {t(k === 'squad' ? 'Squad' : k === 'crew' ? 'Crew' : 'Perfil')}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (tab !== 'squad') {
+    return (
+      <div className="rx-sq wide" onContextMenu={e => e.preventDefault()}>
+        {tabs}
+        <div className="rx-sq-page">
+          {tab === 'crew' ? <CrewPage crew={view.crew} /> : <ProfilePage profile={view.profile} />}
+        </div>
+        <div className="rx-sq-foot">
+          <button onClick={view.close}>{t('Fechar')} <kbd>J</kbd></button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="rx-sq" onContextMenu={e => e.preventDefault()}>
+      {tabs}
       <div className="rx-sq-head">
         <div className="rx-sq-title">
           <small>{t('Squad')}</small>
@@ -1385,20 +1389,7 @@ function StaffPanel({ view }: { view: RuinView }) {
 
 // ------------------------------------------------------------------ ícones
 
-/** Emblema do Clutch (o "C" com a mira do logo.svg). */
-function ClutchMark() {
-  return (
-    <svg viewBox="0 0 64 64" width={40} height={40}>
-      <path d="M48.85 17.86 A22 22 0 1 0 48.85 46.14" fill="none" stroke="#ece8e1" strokeWidth={7} />
-      <path d="M62 32 H44" stroke="#ff4f5e" strokeWidth={4} />
-      <path d="M32 25 L39 32 L32 39 L25 32 Z" fill="#ff4f5e" />
-    </svg>
-  )
-}
-
 const svg = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
-function HeartIcon() { return <svg {...svg} fill="currentColor" stroke="none"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.5 1.1 4.4 2.5.9-1.4 2.3-2.5 4.4-2.5 3.7 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z" /></svg> }
-function ShieldIcon() { return <svg {...svg} fill="currentColor" stroke="none"><path d="M12 2 4 5v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V5l-8-3z" /></svg> }
 function ChatIcon() { return <svg {...svg} width={26} height={26}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M9 11h.01M12 11h.01M15 11h.01" /></svg> }
 function CartIcon() { return <svg {...svg} width={24} height={24}><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6" /><circle cx="9" cy="20" r="1.4" /><circle cx="17" cy="20" r="1.4" /></svg> }
 function UsersIcon() { return <svg {...svg} width={30} height={30}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.7.8 2.8 2.5 3.1 5.2" /></svg> }

@@ -354,13 +354,7 @@ const BUTTONS: [string, () => void][] = [
   ['Stash', () => { otherOpen = stash; sendInv(); send('ruin:stash', stash); screen = 'stash' }],
   ['Mala', () => { otherOpen = bag; sendInv(); send('ruin:stash', bag); screen = 'stash' }],
   ['Loja armas', () => { shopType = 'weapons'; send('ruin:shop', { type: 'weapons', items: shopItems('weapons') }); screen = 'shop' }],
-  ['Loja carros', () => { shopType = 'vehicles'; send('ruin:shop', { type: 'vehicles', items: shopItems('vehicles') }); screen = 'shop' }],
   ['Teleporte', () => { send('ruin:teleport', { locations: PLACES }); screen = 'teleport' }],
-  ['Morte', () => {
-    handle('ruin:close', {})
-    send('ruin:deathcam', { name: 'Kira', health: 64, armor: 20, weapon: 'Carbine Rifle', hits: 4, damage: 236, distance: 32.4 })
-    setTimeout(() => send('ruin:deathcam', false), 4000)
-  }],
   ['Vida (F1)', () => {
     send('ruin:progress', { text: 'Vida...', time: 1200 })
     setTimeout(() => send('ruin:progress', false), 1250)
