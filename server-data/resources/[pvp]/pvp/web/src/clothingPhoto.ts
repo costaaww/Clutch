@@ -9,7 +9,7 @@ const isGreen = (r: number, g: number, b: number) => g > 90 && g - Math.max(r, b
  * /pvpfotos: recebe a captura do ecrã (data URI do screenshot-basic), tira o fundo verde, recorta à volta do que sobra
  * e devolve ao Lua um webp 256×256 em base64 (sem o prefixo data:). image vazio = falhou.
  */
-export function processClothingPhoto({ token, image }: { token: number; image: string }) {
+export function processClothingPhoto({ token, image, crop }: { token: number; image: string; crop?: number }) {
   const done = (out: string) => fetchNui('clothing:photoDone', { token, image: out })
   const img = new Image()
   img.onerror = () => done('')
@@ -31,6 +31,8 @@ export function processClothingPhoto({ token, image }: { token: number; image: s
       const x = p % src.width, y = (p - x) / src.width
       // Ignora as margens (contador de FPS, marca do FiveM): a peça está sempre ao centro.
       if (x < src.width * 0.06 || x > src.width * 0.94 || y < src.height * 0.05) continue
+      // crop (luvas): só conta o quadrado central (fração da altura); o resto do braço/cabeça fica de fora.
+      if (crop && (Math.abs(x - src.width / 2) > src.height * crop / 2 || Math.abs(y - src.height / 2) > src.height * crop / 2)) continue
       if (x < minX) minX = x
       if (x > maxX) maxX = x
       if (y < minY) minY = y
