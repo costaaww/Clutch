@@ -37,6 +37,8 @@ def export(drawable, directory):
 def piece(bm, faces, name, mw, stretch=None):
     """Export the given faces of bm as a drawable named name (geometry kept in the skin frame)."""
     b2 = bm.copy()
+    bm.faces.index_update()
+    b2.faces.index_update()
     keep = set(f.index for f in faces)
     b2.faces.ensure_lookup_table()
     bmesh.ops.delete(b2, geom=[f for f in b2.faces if f.index not in keep], context='FACES')
@@ -79,6 +81,48 @@ for model in models:
     rec = {'theme': a['theme']}
     remove = set()
 
+    # muzzle device: walk back from the tip while the profile is wider than the bare barrel
+    bz = a['bore']
+    tip = a['muzzle'][0]
+    xs, rs = [], []
+    x = tip - 0.001
+    while x > tip - 0.40:
+        h = ray((x, 0, bz + 0.3), (0, 0, -1))
+        xs.append(x)
+        rs.append((h.z - bz) if h else 0.0)
+        x -= 0.002
+    valid = [r for r in rs if r > 0.001]
+    rb = min(valid) if valid else 0
+    cut = None
+    if valid:
+        i = 0
+        while i < len(rs) and rs[i] > rb + 0.0025 and rs[i] < 0.03:
+            i += 1
+        if 3 <= i <= 45 and i < len(rs) and rs[i] <= rb + 0.0025:  # 6 mm to 9 cm: longer is the handguard, not a muzzle device
+            cut = xs[i]
+    # long bare barrels: with a suppressor or brake the barrel is cut 3 cm in front of the handguard
+    # (the handguard is where the profile stays thick for 4 cm)
+    for i in range(len(rs) - 20):
+        if all(r > 0.016 for r in rs[i:i + 20]):
+            hg = xs[i] + 0.03
+            if hg < (cut or tip) - 0.01:
+                rec['barrel_cut'] = round(hg, 4)
+                cut = hg
+            break
+    if cut:
+        # split the faces that cross the cut (a barrel is often one long cylinder)
+        near = [f for f in bm.faces if all(abs(v.co.y) < 0.045 and abs(v.co.z - bz) < 0.045 for v in f.verts)]
+        bmesh.ops.bisect_plane(bm, geom=list(set([e for f in near for e in f.edges] + near + [v for f in near for v in f.verts])), plane_co=(cut, 0, 0), plane_no=(1, 0, 0))
+        bm.faces.index_update()
+        bm.faces.ensure_lookup_table()
+        mz = [f for f in bm.faces if f.index not in remove and all(v.co.x > cut - 0.0005 and abs(v.co.y) < 0.045 and abs(v.co.z - bz) < 0.045 for v in f.verts)]
+        rec['muzzle_cut'] = round(cut, 4)
+        rec['muzzle_piece'] = 'w_vg_pc_mz_' + model[5:]
+        r, bb = piece(bm, mz, rec['muzzle_piece'], None)
+        rec['mzbb'] = bb
+        remove |= set(f.index for f in mz)
+        print("MUZZLE", model, "cut %.3f" % cut, len(mz), r, flush=True)
+
     # Bullpup MK2 and Advanced Rifle: the optic built into the skin goes away for good
     if a['weapon'] in ('bullpuprifle_mk2', 'advancedrifle'):
         if a['weapon'] == 'bullpuprifle_mk2':
@@ -94,34 +138,6 @@ for model in models:
                 remove.add(f.index)
         rec['sight_removed'] = len(remove)
 
-    # muzzle device: walk back from the tip while the profile is wider than the bare barrel
-    bz = a['bore']
-    tip = a['muzzle'][0]
-    xs, rs = [], []
-    x = tip - 0.001
-    while x > tip - 0.16:
-        h = ray((x, 0, bz + 0.3), (0, 0, -1))
-        xs.append(x)
-        rs.append((h.z - bz) if h else 0.0)
-        x -= 0.002
-    valid = [r for r in rs if r > 0.001]
-    rb = min(valid) if valid else 0
-    cut = None
-    if valid:
-        i = 0
-        while i < len(rs) and rs[i] > rb + 0.0025 and rs[i] < 0.03:
-            i += 1
-        if 3 <= i <= 45 and i < len(rs) and rs[i] <= rb + 0.0025:  # 6 mm to 9 cm: longer is the handguard, not a muzzle device
-            cut = xs[i]
-    if cut:
-        mz = [f for f in bm.faces if f.index not in remove and all(v.co.x > cut - 0.0005 and abs(v.co.y) < 0.045 and abs(v.co.z - bz) < 0.045 for v in f.verts)]
-        rec['muzzle_cut'] = round(cut, 4)
-        rec['muzzle_piece'] = 'w_vg_pc_mz_' + model[5:]
-        r, bb = piece(bm, mz, rec['muzzle_piece'], None)
-        rec['mzbb'] = bb
-        remove |= set(f.index for f in mz)
-        print("MUZZLE", model, "cut %.3f" % cut, len(mz), r, flush=True)
-
     # magazine (not on pistols: there the grip is the magazine and the extended one sticks out below)
     if a['kind'] == 'l' and a['weapon'] != 'microsmg':  # the Micro SMG magazine is inside the grip, like a pistol
         bx, bzm = a['mag'][0], a['mag'][2]
@@ -130,18 +146,23 @@ for model in models:
         zcut = None
         z = bzm + 0.01
         while z < bzm + 0.25:
-            cx = bx + k * (z - bzm)
-            hb = ray((cx - 0.15, 0, z), (1, 0, 0))
-            hf = ray((cx + 0.15, 0, z), (-1, 0, 0))
-            if not hb or not hf or (hf.x - hb.x) > L * 1.5 or hb.x < cx - L * 0.9 or hf.x > cx + L * 0.9:
+            def wide(z):
+                cx = bx + k * (z - bzm)
+                hb = ray((cx - 0.15, 0, z), (1, 0, 0))
+                hf = ray((cx + 0.15, 0, z), (-1, 0, 0))
+                return not hb or not hf or (hf.x - hb.x) > L * 1.5 or hb.x < cx - L * 0.9 or hf.x > cx + L * 0.9
+            # the receiver is tall: it must stay wide for 1.2 cm (a strap or sling crossing the mag is thin)
+            if wide(z) and wide(z + 0.006) and wide(z + 0.012):
                 zcut = z - 0.003
                 break
             z += 0.003
         if zcut is not None:
-            def in_mag(p):
+            def in_band(p):
                 cx = bx + k * (p.z - bzm)
-                return p.z < zcut + 0.002 and abs(p.x - cx) < L / 2 + 0.008 and abs(p.y) < 0.05
-            mf = [f for f in bm.faces if f.index not in remove and all(in_mag(v.co) for v in f.verts)]
+                return abs(p.x - cx) < L / 2 + 0.008 and abs(p.y) < 0.05 and p.z < zcut + 0.08
+            # by the face centre: long faces that go up into the receiver come with the mag (only their lower end stretches)
+            mf = [f for f in bm.faces if f.index not in remove and f.calc_center_median().z < zcut
+                  and all(in_band(v.co) for v in f.verts)]
             rec['zcut'] = round(zcut, 4)
             rec['magwell'] = [round(bx + k * (zcut - bzm), 4), 0, round(zcut, 4)]
             rec['mag_piece'] = 'w_vg_pc_mag_' + model[5:]

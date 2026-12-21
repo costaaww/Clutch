@@ -54,6 +54,13 @@ end
 --- Cria a skin (corpo, peças que rodam e fumo) junto a coords. Devolve nil se o modelo não carregar.
 --- far = true no clone da Loja/Vestuário, que fica longe do jogador: sem isso o jogo não desenha a skin
 --- (a distância de visualização dos modelos do pack é curta).
+-- Modelos das skins pré-carregados ao entrar (ver o fim do ficheiro): ficam na memória, para a skin aparecer logo
+-- em vez de se ver primeiro a arma normal.
+WS.pinned = {}
+local function release(hash)
+    if not WS.pinned[hash] then SetModelAsNoLongerNeeded(hash) end
+end
+
 local function build(model, coords, far)
     local s = Shop.SkinData[model]
     if not s then return end
@@ -68,7 +75,7 @@ local function build(model, coords, far)
         local e = CreateObjectNoOffset(joaat(name), coords.x, coords.y, coords.z, false, false, false)
         SetEntityCollision(e, false, false)
         SetEntityAsMissionEntity(e, true, true)
-        SetModelAsNoLongerNeeded(joaat(name))
+        release(joaat(name))
         if far then SetEntityLodDist(e, 10000) end
         return e
     end
@@ -105,7 +112,7 @@ local function placePart(part, a, barrel)
         return a.flash, (a.side == 1) and vec3(180.0, 0.0, 0.0) or ZERO
     elseif part == 'grip' then
         return a.grip, ZERO
-    elseif part == 'drum' and a.magwell then
+    elseif part:sub(1, 4) == 'drum' and a.magwell then
         return a.magwell, ZERO
     end
     return vec3(a.mag.x, a.mag.y, a.mag.z + 0.004), ZERO -- a inclinação do carregador já vem no modelo
@@ -135,7 +142,7 @@ local function layout(o, list)
         local kind = p:sub(1, 3)
         if kind == 'sup' or kind == 'mz_' or p == 'barrel' then muzzle = true end
         if p == 'barrel' then barrel = true end
-        if p == 'drum' or p:sub(1, 4) == 'mag_' then mag = true end
+        if p:sub(1, 4) == 'drum' or p:sub(1, 4) == 'mag_' then mag = true end
     end
     if a.mzp and not muzzle then out[#out + 1] = { a.mzp, ZERO, ZERO } end
     if a.magp and not mag then out[#out + 1] = { a.magp, ZERO, ZERO } end
@@ -176,7 +183,7 @@ local function setParts(o, list, far)
             local e = CreateObjectNoOffset(joaat(name), at.x, at.y, at.z, false, false, false)
             SetEntityCollision(e, false, false)
             SetEntityAsMissionEntity(e, true, true)
-            SetModelAsNoLongerNeeded(joaat(name))
+            release(joaat(name))
             if far then SetEntityLodDist(e, 10000) end
             AttachEntityToEntity(e, o.body, -1, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
             o.parts[#o.parts + 1] = e
@@ -242,9 +249,10 @@ function WS.Preview(obj, model)
     if not model or not obj or not DoesEntityExist(obj) then WS.previewToken = nil return end
     local token = {}
     WS.previewToken = token
+    hide(obj, true) -- escondida já: sem isto via-se a arma normal enquanto a skin carregava
     local o = build(model, GetEntityCoords(obj), true)
     if WS.previewToken ~= token or not DoesEntityExist(obj) then return destroy(o) end -- entretanto mudou
-    if not o then return end
+    if not o then return hide(obj, false) end
     attach(o, obj)
     hide(obj, true)
     setParts(o, partsFor(model, function(h) return HasWeaponGotWeaponComponent(obj, h) end), true)
@@ -284,6 +292,7 @@ local function tick()
                 local r = WS.rigs[n.ped]
                 if r and (r.gun ~= gun or r.model ~= model) then drop(n.ped) r = nil end
                 if not r then
+                    hide(gun, true) -- escondida já: sem isto via-se a arma normal enquanto a skin carregava
                     local obj = build(model, GetEntityCoords(n.ped))
                     -- carregar pode demorar: confirma que a mesma arma continua na mão
                     if obj and DoesEntityExist(gun) and GetCurrentPedWeaponEntityIndex(n.ped) == gun then
@@ -293,6 +302,7 @@ local function tick()
                         WS.why[n.ped] = 'criada'
                         r = WS.rigs[n.ped]
                     else
+                        if DoesEntityExist(gun) then hide(gun, false) end
                         WS.why[n.ped] = not obj and 'o modelo não criou' or ('a arma mudou durante o carregamento (%s → %s)'):format(gun, GetCurrentPedWeaponEntityIndex(n.ped))
                         destroy(obj)
                     end
@@ -358,9 +368,34 @@ end)
 --         tostring(IsEntityVisible(body)), tostring(GetEntityAlpha(body)), #(GetEntityCoords(body) - GetEntityCoords(r.gun))))
 -- end, false)
 
+-- Pré-carregamento: corpos e peças das skins, peças que rodam e acessórios do tema, uns de cada vez para não pesar.
+CreateThread(function()
+    Wait(3000)
+    local names, seen = {}, {}
+    local function add(n) if n and not seen[n] then seen[n] = true names[#names + 1] = n end end
+    for model, a in pairs(SkinAttach.Anchors) do add(a.core) add(a.mzp) add(a.magp) add(a.gripp) end
+    for _, s in pairs(Shop.SkinData) do for _, p in ipairs(s.sp or {}) do add('w_vg_p_' .. p.p) end end
+    for model, a in pairs(SkinAttach.Anchors) do
+        add(a.magx)
+        for _, part in pairs(SkinAttach.Parts[a.weapon] or {}) do
+            if part:sub(1, 4) ~= 'mag_' or not a.magx then add(('w_vg_at_%s_%s'):format(part, Shop.SkinData[model].t)) end
+        end
+    end
+    for _, n in ipairs(names) do
+        local h = joaat(n)
+        if IsModelInCdimage(h) then
+            WS.pinned[h] = true
+            RequestModel(h)
+            local untilT = GetGameTimer() + 5000
+            while not HasModelLoaded(h) and GetGameTimer() < untilT do Wait(0) end
+        end
+    end
+end)
+
 AddEventHandler('onResourceStop', function(name)
     if name ~= resource then return end
     for ped in pairs(WS.rigs) do drop(ped) end
     WS.Preview(nil, nil)
     for theme in pairs(WS.duis) do stopGlow(theme) end
+    for h in pairs(WS.pinned) do SetModelAsNoLongerNeeded(h) end
 end)

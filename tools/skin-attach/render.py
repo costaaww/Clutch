@@ -24,7 +24,7 @@ if mi.get('core'):
 else:
     bpy.ops.sollumz.import_assets(directory=STREAM, files=[{'name': MODEL + '.ydr'}])
 muzzle_on = any(p.startswith(('sup', 'mz_')) or p == 'barrel' for p in PARTS_ON)
-mag_on = any(p in ('mag_l', 'mag_m', 'drum') for p in PARTS_ON)
+mag_on = any(p in ('mag_l', 'mag_m') or p.startswith('drum') for p in PARTS_ON)
 extra = []
 if mi.get('muzzle_piece') and not muzzle_on: extra.append(mi['muzzle_piece'])
 if mi.get('mag_piece'): extra.append(mi['magx'] if any(p in ('mag_l', 'mag_m') for p in PARTS_ON) else (None if mag_on else mi['mag_piece']))

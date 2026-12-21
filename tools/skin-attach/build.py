@@ -12,7 +12,8 @@ args = sys.argv[sys.argv.index('--') + 1:]
 OUT, THEMES = args[0], args[1:]
 SPEC = json.load(open(os.path.join(HERE, 'spec.json')))
 ANCH = json.load(open(os.path.join(HERE, 'anchors.json')))
-TILE = 0.06  # metres per texture repeat
+TILE = 0.06
+_drum_cache = {}  # metres per texture repeat
 
 
 def clear():
@@ -23,6 +24,7 @@ def clear():
 
 
 def theme_materials(theme):
+    _drum_cache.clear()  # clear() below deletes the meshes
     """Import one skin of the theme; return its materials ordered by role (MAIN..DARK, GLOW)."""
     cands = sorted((m for m, a in ANCH.items() if a['theme'] == theme), key=lambda m: ANCH[m]['kind'] != 'l')
     for model in cands:
@@ -61,9 +63,48 @@ def uv_box(bm):
             l[uv].uv = (u / TILE, v / TILE)
 
 
+VAN = os.path.normpath(os.path.join(HERE, '..', 'van'))  # GTA models extracted by extract.py
+DRUMS = {'drum_pdw': 'w_sb_pdw_boxmag', 'drum_sc': 'w_ar_specialcarbine_boxmag'}  # the GTA drums, retextured with the theme
+_drum_cache = {}
+
+
+def vanilla_drum(bm, name):
+    """Copy the GTA drum geometry into bm: origin at the centre of its neck, 2 cm below the top (that part sits inside the gun)."""
+    if name not in _drum_cache:
+        before = set(bpy.data.objects)
+        bpy.ops.sollumz.import_assets(directory=VAN, files=[{'name': name + '.ydr'}])
+        new = [o for o in bpy.data.objects if o not in before]
+        meshes = [o for o in new if o.type == 'MESH']
+        ob = max(meshes, key=lambda o: len(o.data.vertices))
+        tmp = bmesh.new()
+        tmp.from_mesh(ob.data)
+        tmp.transform(ob.matrix_world)
+        area = collections.Counter()
+        for f in tmp.faces:
+            area[f.material_index] += f.calc_area()
+        rank = {mi: r for r, (mi, _) in enumerate(area.most_common())}
+        for f in tmp.faces:
+            f.material_index = [MAIN, SEC, ACC, DARK, TER][min(rank[f.material_index], 4)]
+        zmax = max(v.co.z for v in tmp.verts)
+        neck = [v.co for v in tmp.verts if v.co.z > zmax - 0.02]
+        nx = (min(c.x for c in neck) + max(c.x for c in neck)) / 2
+        for v in tmp.verts:
+            v.co -= Vector((nx, 0, zmax - 0.02))
+        me = bpy.data.meshes.new(name + '_geo')
+        tmp.to_mesh(me)
+        tmp.free()
+        for o in new:
+            bpy.data.objects.remove(o)
+        _drum_cache[name] = me
+    bm.from_mesh(_drum_cache[name])
+
+
 def make(part, theme, roles):
     bm = bmesh.new()
-    PARTS[part](bm, theme)
+    if part in DRUMS:
+        vanilla_drum(bm, DRUMS[part])
+    else:
+        PARTS[part](bm, theme)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00001)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
