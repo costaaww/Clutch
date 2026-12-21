@@ -176,6 +176,29 @@ local function radioRelease()
     if radioDown then radioDown = false; ExecuteCommand('-radiotalk') end
 end
 
+-- Antitank também no FFA (pedido do Antonio, 21/12): as mesmas regras das partidas (Config.Game.AntiTank) — um
+-- tiro na cabeça de outro jogador até à distância da arma mata logo e tira o colete (.50 sem limite). No FFA não
+-- há equipas: qualquer jogador conta. Aplicado no jogo de quem leva o tiro, como em client/game.lua.
+local AT = Config.Game.AntiTank or {}
+local AT_DIST, AT_HEAD = {}, {}
+for name, dist in pairs(AT.HeadshotDistance or {}) do AT_DIST[GetHashKey(name) & 0xFFFFFFFF] = dist end
+for _, b in ipairs(AT.Bones or { 31086, 12844 }) do AT_HEAD[b] = true end
+
+AddEventHandler('entityDamaged', function(victim, attacker, weapon)
+    if not Ffa.active or not AT.Enabled then return end
+    local me = PlayerPedId()
+    if victim ~= me or isDead(me) or not attacker or attacker == me or not DoesEntityExist(attacker) then return end
+    if IsEntityAVehicle(attacker) then attacker = GetPedInVehicleSeat(attacker, -1) end
+    if not attacker or attacker == 0 or not IsEntityAPed(attacker) or not IsPedAPlayer(attacker) then return end
+    local maxDist = AT_DIST[(tonumber(weapon) or 0) & 0xFFFFFFFF]
+    if not maxDist then return end
+    local hit, bone = GetPedLastDamageBone(victim)
+    if not hit or not AT_HEAD[bone] then return end
+    if #(GetPedBoneCoords(me, bone, 0.0, 0.0, 0.0) - GetEntityCoords(attacker)) > maxDist then return end
+    SetPedArmour(victim, 0)
+    SetEntityHealth(victim, 0)
+end)
+
 local function loop()
     local my = token
     local deadSince, outSent, ammoAt = nil, 0, 0
@@ -183,6 +206,11 @@ local function loop()
         local ped = PlayerPedId()
         promptKeys()
         radioKey()
+        if AT.Enabled and not isDead(ped) then
+            -- Capacetes não protegem da bala na cabeça (flag 438 = DisableHelmetArmor), como nas partidas.
+            SetPedConfigFlag(ped, 438, true)
+            SetPedSuffersCriticalHits(ped, true)
+        end
         SetPlayerCanDoDriveBy(PlayerId(), false)
         if GetGameTimer() - ammoAt > 250 then
             ammoAt = GetGameTimer()
