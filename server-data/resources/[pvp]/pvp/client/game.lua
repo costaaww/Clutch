@@ -1157,6 +1157,13 @@ local function wearOwnSkin(skin)
         end
     end
     Appearance.Apply(PlayerPedId(), skin)
+    -- Torneio: roupa por defeito com o casaco na cor da equipa (0/1). Se esse casaco não tiver a cor 1 neste modelo,
+    -- avisa na consola (F8) para se escolher outro casaco em Config.Clothing.Default.
+    if skin.tournamentOutfit then
+        local ped = PlayerPedId()
+        local n = GetNumberOfPedTextureVariations(ped, 11, math.tointeger(tonumber(skin.torso_1)) or 0)
+        if n < 2 then print(('^3[pvp] torneio: o casaco %s só tem %d cor(es) neste modelo^7'):format(tostring(skin.torso_1), n)) end
+    end
 end
 
 RegisterNetEvent('pvp:game:start', function(data)

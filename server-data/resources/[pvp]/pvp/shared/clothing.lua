@@ -362,3 +362,37 @@ for _, pack in ipairs(CFG.Packs or {}) do
         end
     end
 end
+
+--- Roupa das partidas do torneio (Antonio, 21/12): a roupa por defeito do servidor (Config.Clothing.Default) para
+--- todos, com o casaco na cor `color` (0 para uma equipa, 1 para a outra). Fica o corpo do jogador (sexo, cara,
+--- cabelo, barba...); toda a roupa e os acessórios dele saem. Braços e t-shirt vêm do ajuste do casaco (Clothing.FitFor).
+function Clothing.TournamentOutfit(skin, color)
+    local out = {}
+    for k, v in pairs(type(skin) == 'table' and skin or {}) do out[k] = v end
+    if out.sex ~= 0 and out.sex ~= 1 then out.sex = 0 end
+    local sex = out.sex == 1 and 'f' or 'm'
+    for _, slot in ipairs(Clothing.Slots) do
+        if slot.gloves then
+            out[slot.key] = nil
+        else
+            out[slot.key] = slot.prop and -1 or 0 -- prop -1 = nenhum; drawable 0 (o casaco, as calças... vêm a seguir)
+            if slot.texture then out[slot.texture] = 0 end
+        end
+    end
+    for key, n in pairs(CFG.Default[sex] or {}) do out[key] = n end
+    out.torso_2 = color == 1 and 1 or 0
+    local fit = Clothing.FitFor(sex, out.torso_1)
+    if fit.arms then out.arms = fit.arms end
+    if fit.tshirt then out.tshirt_1 = fit.tshirt end
+    out.tournamentOutfit = true -- o client confirma que a cor do casaco existe (GetNumberOfPedTextureVariations)
+    return out
+end
+do
+    local m = Clothing.TournamentOutfit({ sex = 0, face = 7, hair_1 = 12, torso_1 = 200, torso_2 = 5, mask_1 = 40, helmet_1 = 12, pants_1 = 99 }, 1)
+    assert(m.face == 7 and m.hair_1 == 12, 'o corpo do jogador fica')
+    assert(m.torso_1 == CFG.Default.m.torso_1 and m.torso_2 == 1 and m.pants_1 == CFG.Default.m.pants_1 and m.shoes_1 == CFG.Default.m.shoes_1)
+    assert(m.mask_1 == 0 and m.helmet_1 == -1, 'sem acessórios')
+    local f = Clothing.TournamentOutfit({ sex = 1 }, 0)
+    assert(f.torso_1 == CFG.Default.f.torso_1 and f.torso_2 == 0)
+    assert(Clothing.TournamentOutfit(nil, 7).torso_2 == 0 and Clothing.TournamentOutfit(nil, 7).sex == 0)
+end

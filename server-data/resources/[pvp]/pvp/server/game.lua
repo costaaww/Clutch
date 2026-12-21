@@ -1669,7 +1669,11 @@ function Game.Start(match)
     for _, src in ipairs(active(game)) do
         SetPlayerRoutingBucket(src, game.bucket)
         TriggerClientEvent('pvp:game:start', src, { center = STORM and Storm.Center(map) or map.center, radius = game.stormRadius or map.radius, map = map.label, storm = STORM,
-            skin = PVP.WithDefaultClothes(PVP.Players[src] and PVP.Players[src].skin) }) -- a roupa do lobby também em partida
+            -- Roupa do lobby em partida; no torneio (e no teste) a roupa por defeito, casaco cor 0 para quem começa a
+            -- atacar e cor 1 para quem começa a defender (a cor fica com a equipa: só se veste aqui, no início).
+            skin = match.tournament and Clothing.TournamentOutfit(PVP.Players[src] and PVP.Players[src].skin,
+                    game.players[src].side == 'attackers' and 0 or 1)
+                or PVP.WithDefaultClothes(PVP.Players[src] and PVP.Players[src].skin) })
     end
 
     startRadio(game)
