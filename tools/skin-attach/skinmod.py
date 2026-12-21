@@ -102,7 +102,8 @@ for model in models:
             cut = xs[i]
     # long bare barrels: with a suppressor or brake the barrel is cut 3 cm in front of the handguard
     # (the handguard is where the profile stays thick for 4 cm)
-    for i in range(len(rs) - 20):
+    # (not on the Bullpup Rifle: Antonio wants it with its long barrel, 21/12)
+    for i in (range(len(rs) - 20) if a['weapon'] != 'bullpuprifle' else []):
         if all(r > 0.016 for r in rs[i:i + 20]):
             hg = xs[i] + 0.03
             if hg < (cut or tip) - 0.01:
@@ -139,13 +140,16 @@ for model in models:
         rec['sight_removed'] = len(remove)
 
     # magazine (not on pistols: there the grip is the magazine and the extended one sticks out below)
-    if a['kind'] == 'l' and a['weapon'] != 'microsmg':  # the Micro SMG magazine is inside the grip, like a pistol
+    # pistols and the Micro SMG: the magazine is inside the grip, so the lower 3.5 cm of the grip is the mag (stretched down when extended)
+    grip_mag = a['kind'] == 'p' or a['weapon'] == 'microsmg'
+    stretch = 1.85 if grip_mag else STRETCH
+    if True:
         bx, bzm = a['mag'][0], a['mag'][2]
         k = math.tan(math.radians(a['mag_tilt']))
         L = a['mag_size'][0] or 0.05
-        zcut = None
+        zcut = bzm + 0.035 if grip_mag else None
         z = bzm + 0.01
-        while z < bzm + 0.25:
+        while zcut is None and z < bzm + 0.25:
             def wide(z):
                 cx = bx + k * (z - bzm)
                 hb = ray((cx - 0.15, 0, z), (1, 0, 0))
@@ -162,8 +166,13 @@ for model in models:
             cx = bx + k * (zcut - bzm)
             ups = [ray((cx + d, 0, zcut - 0.05), (0, 0, 1)) for d in (-(L / 2 + 0.006), L / 2 + 0.006)]
             ups = [h.z for h in ups if h and h.z < zcut + 0.06]  # higher than 6 cm is inside the receiver, not its underside
-            if ups and max(ups) > zcut:
+            if ups and max(ups) > zcut and not grip_mag:
                 zcut = max(ups) - 0.001
+            if grip_mag:  # the grip panels are long faces: split them at the cut so the lower part can move
+                near = [f for f in bm.faces if f.index not in remove and all(abs(v.co.x - (bx + k * (v.co.z - bzm))) < L / 2 + 0.012 and abs(v.co.y) < 0.05 and v.co.z < zcut + 0.08 for v in f.verts)]
+                bmesh.ops.bisect_plane(bm, geom=list(set([e for f in near for e in f.edges] + near + [v for f in near for v in f.verts])), plane_co=(0, 0, zcut), plane_no=(0, 0, 1))
+                bm.faces.index_update()
+                bm.faces.ensure_lookup_table()
             def in_band(p):
                 cx = bx + k * (p.z - bzm)
                 return abs(p.x - cx) < L / 2 + 0.008 and abs(p.y) < 0.05 and p.z < zcut + 0.08
@@ -179,7 +188,7 @@ for model in models:
                 d = zcut - co.z
                 if d <= 0:
                     return co
-                nz = zcut - d * STRETCH
+                nz = zcut - d * stretch
                 return Vector((co.x + k * (nz - co.z), co.y, nz))
             r2, rec['magxbb'] = piece(bm, mf, rec['magx'], None, stretch=st)
             remove |= set(f.index for f in mf)
