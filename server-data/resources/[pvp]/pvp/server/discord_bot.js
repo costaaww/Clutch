@@ -7,7 +7,7 @@
 //   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
 //   /staff aviso mensagem:<texto> | kick jogador:#N [motivo] | painel     (só staff, server/admin.lua; painel → server/screens.lua)
 //   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar confirmar:True / ver / reabrir | resultado | terminar
-//            | partida iniciar (uma de cada vez) | teste (1v1 do modo torneio) | caster adicionar/remover/lista   (só staff, server/tournament.lua)
+//            | partida iniciar (uma de cada vez) | teste (1v1 do modo torneio) | desclassificar | caster adicionar/remover/lista   (só staff, server/tournament.lua)
 //   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
 // /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
 // mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
@@ -115,6 +115,10 @@ const COMMANDS = [{
         ] },
         { type: 2, name: 'partida', description: 'Partidas no servidor', options: [
             { type: 1, name: 'iniciar', description: 'Meter as duas equipas numa partida 2v2 (uma de cada vez; o vencedor grava-se sozinho)', options: [matchOption()] },
+        ] },
+        { type: 1, name: 'desclassificar', description: 'Desclassificar por falta (anular: /torneio resultado antes do jogo seguinte)', options: [
+            matchOption(),
+            { type: 3, name: 'quem', description: 'Equipa que faltou (ou as duas)', required: true, autocomplete: true, max_length: 12 },
         ] },
         { type: 1, name: 'teste', description: 'Teste 1v1 do modo torneio (todas as regras; não conta para o bracket nem MMR)', options: [
             { type: 6, name: 'jogador1', description: 'Primeiro jogador (ligado e no lobby)', required: true },
@@ -521,7 +525,8 @@ function matchLine(m, teams) {
     if (m.state === 'bye') return `${MATCH_ICON.bye} \`P${m.id}\` ${teamText(a || b)} passa (sem adversário)`;
     const score = m.scoreA !== false && m.scoreA != null ? ` ${m.scoreA}–${m.scoreB} ` : ' vs ';
     const name = (tm, id) => (m.winner && m.winner === id ? `🏅${teamText(tm)}` : tm ? clean(tm.name, 24) : '*a definir*');
-    return `${MATCH_ICON[m.state] || '•'} \`P${m.id}\` ${name(a, m.a)}${score}${name(b, m.b)}`;
+    const dq = m.dq === 'ab' ? ' (faltaram as duas)' : m.dq === 'a' ? ` (${clean((a || {}).name || '?', 24)} faltou)` : m.dq === 'b' ? ` (${clean((b || {}).name || '?', 24)} faltou)` : '';
+    return `${MATCH_ICON[m.state] || '•'} \`P${m.id}\` ${name(a, m.a)}${m.dq ? ' vs ' : score}${name(b, m.b)}${dq}`;
 }
 
 function fieldText(lines) {
@@ -577,12 +582,14 @@ function bracketEmbed(st) {
     }
     const third = matches.find((m) => m.third);
     if (third) fields.push({ name: '3.º lugar', value: matchLine(third, teams), inline: false });
-    if (st.live) {
-        const L = st.live;
-        const score = L.scoreA !== undefined && L.scoreA !== null
-            ? ` **${L.scoreA} - ${L.scoreB}** · ${L.overtime ? `prolongamento, ronda ${L.otRound}` : `ronda ${L.round}`}` : '';
-        fields.unshift({ name: '🔴 Ao vivo', inline: false,
-            value: `\`P${L.id}\` **${clean(L.a, 24)}** vs **${clean(L.b, 24)}**${L.playing ? score : ' (a aceitar / a escolher o mapa)'}` });
+    const lives = arr(st.lives).length ? arr(st.lives) : st.live ? [st.live] : [];
+    if (lives.length) {
+        const lines = lives.map((L) => {
+            const score = L.scoreA !== undefined && L.scoreA !== null
+                ? ` **${L.scoreA} - ${L.scoreB}** · ${L.overtime ? `prolongamento, ronda ${L.otRound}` : `ronda ${L.round}`}` : '';
+            return `\`P${L.id}\` **${clean(L.a, 24)}** vs **${clean(L.b, 24)}**${L.playing ? score : ' (a aceitar / a escolher o mapa)'}`;
+        });
+        fields.unshift({ name: '🔴 Ao vivo', inline: false, value: fieldText(lines) });
     }
     const podium = podiumLines(st, teams);
     if (podium.length) fields.push({ name: st.state === 'terminado' ? 'Pódio' : 'Pódio (provisório)', value: podium.join('\n'), inline: false });
@@ -624,6 +631,14 @@ async function updateTourneyChannel() {
 
 // Placar ao vivo e resultado final (server/tournament.lua, TriggerEvent): edita a mensagem do bracket no canal no
 // máximo 1 vez a cada 20 s (a última atualização nunca se perde: fica marcada para o fim da espera).
+// Avisos do torneio (desclassificações, bracket por gerar à hora): mensagem nova no canal do torneio, se houver.
+on('pvp:tournament:notice', (text) => {
+    const channel = GetConvar('pvp_torneio_canal', '');
+    if (!/^\d{17,20}$/.test(channel) || typeof text !== 'string') return;
+    rest('POST', `/channels/${channel}/messages`, { content: text.slice(0, 1900), allowed_mentions: { parse: [] } })
+        .catch((e) => console.log(`${TAG} não consegui enviar o aviso do torneio: ${e.message}`));
+});
+
 let channelTimer = null;
 let channelLast = 0;
 on('pvp:tournament:channel', () => {
@@ -646,6 +661,7 @@ const TOURNEY_ACTIONS = {
     'resultado': (o) => ['result', { partida: o.partida, vencedor: o.vencedor, pontos: o.pontos }],
     'terminar': (o) => ['finish', { forcar: o.forcar === true }],
     'partida iniciar': (o) => ['start', { partida: o.partida }],
+    'desclassificar': (o) => ['disqualify', { partida: o.partida, equipa: o.quem }],
     'teste': (o) => ['test', { p1: o.jogador1, p2: o.jogador2, rondas: o.rondas }],
     'caster adicionar': (o, it) => ['casterAdd', { membro: o.membro, nome: resolvedName(it, o.membro) }],
     'caster remover': (o) => ['casterRemove', { membro: o.membro }],
@@ -686,12 +702,19 @@ function torneioChoices(it) {
             .map((tm) => ({ name: short(`${tm.name} · ${tm.name1} & ${tm.name2}`), value: String(tm.id) }));
     }
     if (focused.name === 'partida') {
-        const ok = path === 'partida iniciar' ? (m) => m.state === 'pronto' : (m) => (m.state === 'pronto' || m.state === 'terminado') && m.a && m.b;
+        const ok = path === 'partida iniciar' || path === 'desclassificar' ? (m) => m.state === 'pronto' : (m) => (m.state === 'pronto' || m.state === 'terminado') && m.a && m.b;
         return arr(st.matches).filter(ok)
             .map((m) => ({ m, label: `P${m.id} · ${m.third ? '3.º lugar' : `${m.label} #${m.position}`} · ${(teams[m.a] || {}).name || '?'} vs ${(teams[m.b] || {}).name || '?'}${m.state === 'terminado' ? ' (corrigir)' : ''}` }))
             .filter((x) => !q || x.label.toLowerCase().includes(q))
             .sort((x, y) => (x.m.state === 'pronto' ? 0 : 1) - (y.m.state === 'pronto' ? 0 : 1) || x.m.round - y.m.round || x.m.position - y.m.position)
             .slice(0, 25).map((x) => ({ name: short(x.label), value: String(x.m.id) }));
+    }
+    if (focused.name === 'quem') {
+        const m = arr(st.matches).find((x) => String(x.id) === String(opts.partida || '').replace(/^p/i, ''));
+        const ids = m ? [m.a, m.b].filter(Boolean) : [];
+        const list = ids.map((id) => teams[id]).filter(Boolean).map((tm) => ({ name: short(`${tm.name} · ${tm.name1} & ${tm.name2}`), value: String(tm.id) }));
+        if (ids.length === 2) list.push({ name: 'As duas equipas (faltaram as duas)', value: 'ambas' });
+        return list.filter((c) => !q || c.name.toLowerCase().includes(q));
     }
     if (focused.name === 'vencedor') {
         const m = arr(st.matches).find((x) => String(x.id) === String(opts.partida || '').replace(/^p/i, ''));

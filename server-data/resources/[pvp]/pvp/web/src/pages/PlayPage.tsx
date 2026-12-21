@@ -5,6 +5,7 @@ import { PartyChat } from '../components/PartyChat'
 import { PartyPanel } from '../components/PartyPanel'
 import { formatClock, useNow } from '../hooks/useNow'
 import type { ChatMessage, Counts, Mode, Party, Result } from '../types'
+import { TOURNAMENT_MODE, TournamentQueuePanel, useTournament } from '../components/TournamentQueue'
 
 interface Props {
   modes: Mode[]
@@ -18,8 +19,12 @@ interface Props {
   staff?: boolean
 }
 
-export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run, staff }: Props) {
-  const [modeId, setModeId] = useState(() => (modes.find(m => m.teamSize >= party.members.length) ?? modes[0]).id)
+export function PlayPage({ modes: baseModes, party, counts, selfId, messages, onInvite, run, staff }: Props) {
+  const [modeId, setModeId] = useState(() => (baseModes.find(m => m.teamSize >= party.members.length) ?? baseModes[0]).id)
+  // Modo "Torneio": aparece enquanto há um torneio aberto (só as equipas inscritas conseguem entrar na fila).
+  const tourPoll = modeId === TOURNAMENT_MODE.id || party.queue?.mode === TOURNAMENT_MODE.id
+  const { info: tour, at: tourAt } = useTournament(run, tourPoll)
+  const modes = tour ? [...baseModes, TOURNAMENT_MODE] : baseModes
   const [picking, setPicking] = useState(false)
   const pickRef = useRef<HTMLDivElement>(null)
 
@@ -34,12 +39,13 @@ export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run
   const [busy, setBusy] = useState(false)
 
   const queue = party.queue
-  const now = useNow(!!queue, 1000)
+  const now = useNow(!!queue || tourPoll, 1000)
 
   // Durante a procura, a seleção mostrada é a da fila (pode ter sido o líder a escolher).
   const activeModeId = queue?.mode ?? modeId
   const mode = modes.find(m => m.id === activeModeId) ?? modes[0]
   const searchingCount = counts[mode.id] ?? 0
+  const isTour = mode.id === TOURNAMENT_MODE.id
 
   const isLeader = party.leader === selfId
   const tooBig = party.members.length > mode.teamSize
@@ -99,15 +105,17 @@ export function PlayPage({ modes, party, counts, selfId, messages, onInvite, run
             </button>
           </div>
 
+          {isTour && tour && <TournamentQueuePanel info={tour} at={tourAt} now={now} searching={!!queue} />}
+
           {queue ? (
             <div className="searching">
               <div className="searching-main">
               <div className="searching-info">
                 <span className="searching-pulse" />
-                <span>{t('À procura de partida')}</span>
+                <span>{t(isTour ? 'Na fila do torneio' : 'À procura de partida')}</span>
                 <span className="mono">{formatClock(now - queue.startedAt)}</span>
               </div>
-              {searchingCount < mode.teamSize * 2 && (
+              {!isTour && searchingCount < mode.teamSize * 2 && (
                 <div className="searching-alt">
                   {t('{0}/{1} jogadores', searchingCount, mode.teamSize * 2)}
                   {queue.alt && <> · {t('se faltar gente, propomos outra combinação')}</>}

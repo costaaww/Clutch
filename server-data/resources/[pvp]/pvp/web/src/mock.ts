@@ -222,6 +222,10 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
   } else if (event === 'report') {
     return { ok: true, message: 'Report enviado. Obrigado!' }
   }
+  if (event === 'mm:start' && payload.mode === 'torneio') { // fila do torneio: fica à espera (quem emparelha é o bracket)
+    emitNui('party:update', { ...data.party, queue: { mode: 'torneio', elapsed: 0 } })
+    return { ok: true }
+  }
   if (event === 'mm:start') {
     emitNui('party:update', { ...data.party, queue: { mode: payload.mode, elapsed: 0 } })
     emitNui('mm:counts', { [payload.mode as string]: 3 })
@@ -670,7 +674,12 @@ function mockTournament() {
   }))
   const date = { year: 2026, month: 12, day: 21, hour: 18, min: 0, wday: 1, startsIn: 2 * 86400 + 3600 * 3 }
   const prizes = [{ place: 1, text: '50€' }, { place: 2, text: 'VIP ACCESS ALL para os dois jogadores' }, { place: 3, text: '1.500 Coins para cada jogador' }]
-  const base = { id: 1, name: 'Clutch PvP · Torneio Oficial 2v2', format: '2v2', date, prizes, teams, mine: 3, eliminated: false }
+  // Fila "Torneio" (aba Jogar): ?fila=antes (antes da hora) | espera (à espera do adversário, por omissão) | falta (fora da fila)
+  const fila = new URLSearchParams(window.location.search).get('fila') || 'espera'
+  const queue = fila === 'antes'
+    ? { startsIn: 3600 * 5 + 1234, bracket: true, registered: true, status: 'playing' }
+    : { startsIn: 0, bracket: true, registered: true, status: 'playing', match: 6, rival: 'Headhunters', rivalReady: fila === 'falta', deadlineIn: 9 * 60 + 12 }
+  const base = { id: 1, name: 'Clutch PvP · Torneio Oficial 2v2', format: '2v2', date, prizes, teams, mine: 3, eliminated: false, queue }
   if (mode === 'inscricoes') return { ok: true, tournament: { ...base, state: 'inscricoes', rounds: [], third: false, podium: false, next: false } }
   // Seeds 1v8, 4v5, 2v7, 3v6 (como o servidor).
   type M = { id: number; round: number; position: number; a?: number; b?: number; winner?: number; scoreA?: number; scoreB?: number; state: string; third: boolean }
@@ -685,13 +694,14 @@ function mockTournament() {
       { round: 1, label: 'Quartos de final', matches: r1 }, { round: 2, label: 'Meias-finais', matches: r2 }, { round: 3, label: 'Final', matches: r3 },
     ], third, podium: { first: 3, second: 1, third: 2 }, next: false } }
   }
-  const r1 = [m(1, 1, 1, 1, 8, 1, 13, 4, 'terminado'), m(2, 1, 2, 4, 5, 5, 11, 13, 'terminado'), m(3, 1, 3, 2, 7, 2, 13, 6, 'terminado'), m(4, 1, 4, 3, 6, 3, 13, 9, 'terminado')]
+  const r1 = [m(1, 1, 1, 1, 8, 1, 13, 4, 'terminado'), { ...m(2, 1, 2, 4, 5, 5, undefined, undefined, 'terminado'), dq: 'a' }, m(3, 1, 3, 2, 7, 2, 13, 6, 'terminado'), m(4, 1, 4, 3, 6, 3, 13, 9, 'terminado')]
   const r2 = [m(5, 2, 1, 1, 5, undefined, undefined, undefined, 'a_jogar'), m(6, 2, 2, 2, 3, undefined, undefined, undefined, 'pronto')]
   const r3 = [m(7, 3, 1)]
   return { ok: true, tournament: { ...base, state: 'a_decorrer', rounds: [
     { round: 1, label: 'Quartos de final', matches: r1 }, { round: 2, label: 'Meias-finais', matches: r2 }, { round: 3, label: 'Final', matches: r3 },
   ], third: m(8, 3, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: r2[1],
-  live: { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 }, canWatch: true } }
+  live: { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 },
+  lives: [{ id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 }], canWatch: true } }
 }
 
 /** Caster a assistir a P5 (botão "Assistir" na aba Torneio, ou ?espectar=1 / ?espectar=livre no browser). */

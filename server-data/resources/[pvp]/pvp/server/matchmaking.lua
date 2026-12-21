@@ -90,14 +90,31 @@ function Matchmaking.QueueInfo(partyId)
     return { mode = entry.mode, elapsed = os.time() - entry.joinedAt, alt = altQueues[entry.mode] == true }
 end
 
---- Jogadores à procura por modo: { ['5v5'] = n, ... }
+--- Jogadores à procura por modo: { ['5v5'] = n, ..., torneio = n }
 function Matchmaking.Counts()
     local counts = {}
     for id in pairs(modes) do counts[id] = 0 end
     for modeId, list in pairs(queues) do
-        for _, entry in ipairs(list) do counts[modeId] = counts[modeId] + entry.size end
+        for _, entry in ipairs(list) do counts[modeId] = (counts[modeId] or 0) + entry.size end
     end
     return counts
+end
+
+-- Fila "Torneio" (TOURNAMENT_KEY): não é um modo de Config.Modes nem passa pelo Matchmaker; quem emparelha é o
+-- bracket (server/tournament.lua, Tournament.QueueTick). Cada entrada tem entry.team = id da equipa do torneio.
+local TOURNAMENT_KEY = 'torneio'
+Matchmaking.TournamentKey = TOURNAMENT_KEY
+
+--- Entradas na fila "Torneio" (livres), por ordem de chegada.
+function Matchmaking.TournamentEntries()
+    return freeEntries(queues[TOURNAMENT_KEY] or {})
+end
+
+--- Tira entradas da fila (vão para uma partida: Matches.Create muda o estado dos jogadores).
+function Matchmaking.TakeEntries(list)
+    for _, entry in ipairs(list) do
+        if partyEntry[entry.partyId] == entry then removeEntry(entry) end
+    end
 end
 
 function Matchmaking.Cancel(partyId, text)
@@ -160,7 +177,8 @@ function Matchmaking.Requeue(entries)
             Party.Push(party)
             goto continue
         end
-        local valid = party and not partyEntry[entry.partyId] and modes[entry.mode] and (#party.members == entry.size or entry.split)
+        local valid = party and not partyEntry[entry.partyId] and (modes[entry.mode] or entry.mode == TOURNAMENT_KEY)
+            and (#party.members == entry.size or entry.split)
         if valid then
             for _, src in ipairs(entry.members) do
                 local p = PVP.Players[src]
@@ -324,6 +342,27 @@ lib.callback.register('pvp:mm:start', function(src, data)
     if not player or not party then return fail(T.NotLoaded) end
     data = type(data) == 'table' and data or {}
 
+    -- Fila "Torneio": só os 2 da equipa, juntos no grupo (server/tournament.lua valida).
+    if data.mode == TOURNAMENT_KEY then
+        if party.leader ~= src then return fail(T.NotLeader) end
+        if partyEntry[party.id] then return fail(T.AlreadySearching) end
+        if not Utils.Throttle(src, 'mm:start', Config.Matchmaking.StartCooldown) then return fail(T.TooFast) end
+        local teamId, err = Tournament.QueueCheck(party)
+        if not teamId then return fail(err) end
+        for _, member in ipairs(party.members) do
+            local p = PVP.Players[member]
+            if not p or p.status ~= PVP.Status.Available then return fail(T.MembersBusy) end
+            if not p.named then return fail(T.NameRequired) end
+            if Game.PlayerState(member) or Game.IsSpectating(member) then return fail(T.MembersBusy) end
+        end
+        local entry = { partyId = party.id, members = { table.unpack(party.members) }, size = #party.members, mmr = 0,
+            joinedAt = os.time(), mode = TOURNAMENT_KEY, key = TOURNAMENT_KEY, team = teamId }
+        insertOrdered(entry)
+        setStatus(entry.members, PVP.Status.Searching)
+        Party.Push(party)
+        return { ok = true }
+    end
+
     local mode = modes[data.mode]
     if not mode then return fail(T.InvalidMode) end
     if party.leader ~= src then return fail(T.NotLeader) end
@@ -390,8 +429,8 @@ CreateThread(function()
         for modeId, list in pairs(queues) do
             local mode = modes[modeId]
 
-            -- Procura normal (sem alterações), só com quem não está reservado.
-            while true do
+            -- Procura normal (sem alterações), só com quem não está reservado. A fila "Torneio" não tem modo aqui.
+            while mode do
                 local free = freeEntries(list)
                 local teamA, teamB = Matchmaker.Find(free, mode.teamSize, now)
                 if teamA then
@@ -406,7 +445,7 @@ CreateThread(function()
             end
 
             -- Faltam poucos para a partida normal: pede a jogadores de outras filas.
-            if #list > 0 then askFill(mode, list, now) end
+            if mode and #list > 0 then askFill(mode, list, now) end
         end
 
         -- Partidas alternativas: junta quem espera em todas as filas (por ordem de chegada) e propõe a maior combinação

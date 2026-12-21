@@ -672,6 +672,25 @@ export interface TournamentMatch {
   scoreB?: number
   state: TournamentMatchState
   third: boolean
+  /** Desclassificação por falta: 'a', 'b' ou 'ab' (as duas). */
+  dq?: 'a' | 'b' | 'ab'
+}
+
+/** Fila "Torneio" (aba Jogar) do ponto de vista de quem pede (Tournament.QueueView). */
+export interface TournamentQueue {
+  /** Segundos até ao início (0 = já começou). */
+  startsIn: number | false
+  /** O bracket já foi gerado. */
+  bracket: boolean
+  /** Quem pede está inscrito numa equipa. */
+  registered: boolean
+  status?: 'playing' | 'waiting' | 'out' | 'none'
+  match?: number
+  rival?: string
+  rivalReady?: boolean
+  playing?: boolean
+  /** Segundos até à desclassificação por falta (só com a partida pronta e o torneio a decorrer). */
+  deadlineIn?: number
 }
 
 export interface TournamentRound {
@@ -708,6 +727,9 @@ export interface TournamentInfo {
   eliminated: boolean
   /** Partida do torneio a decorrer no servidor (só há uma de cada vez). playing: já começou (dá para assistir). */
   live?: TournamentLive | false
+  /** Todas as partidas a decorrer (várias ao mesmo tempo). */
+  lives?: TournamentLive[]
+  queue?: TournamentQueue | false
   /** Caster do torneio ou staff: mostra o botão "Assistir". */
   canWatch?: boolean
 }

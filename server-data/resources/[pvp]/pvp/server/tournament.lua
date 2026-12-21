@@ -232,6 +232,9 @@ local function migrate()
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_pvp_tmatch` (`tournament_id`, `ronda`, `posicao`, `terceiro_lugar`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    -- Fila "Torneio": quem faltou (a, b ou ab) e quando a partida ficou pronta (segundos; conta os 15 min das faltas).
+    MySQL.query.await('ALTER TABLE `pvp_tournament_matches` ADD COLUMN IF NOT EXISTS `desclassificado` VARCHAR(4) NULL')
+    MySQL.query.await('ALTER TABLE `pvp_tournament_matches` ADD COLUMN IF NOT EXISTS `pronto_em` INT UNSIGNED NULL')
     -- Quem gerou o bracket (para se saber no Discord; volta a NULL ao reabrir as inscrições).
     MySQL.query.await('ALTER TABLE `pvp_tournaments` ADD COLUMN IF NOT EXISTS `gerado_por` VARCHAR(64) NULL AFTER `criado_por`')
     -- Casters (quem faz a live): assistem às partidas do torneio. Valem para todos os torneios.
@@ -270,7 +273,8 @@ end
 
 local function rowMatch(r)
     return { id = r.id, ronda = r.ronda, posicao = r.posicao, terceiro = r.terceiro_lugar == 1 or r.terceiro_lugar == true,
-        a = r.equipa_a, b = r.equipa_b, vencedor = r.vencedor, pa = r.pontos_a, pb = r.pontos_b, estado = r.estado }
+        a = r.equipa_a, b = r.equipa_b, vencedor = r.vencedor, pa = r.pontos_a, pb = r.pontos_b, estado = r.estado,
+        dq = r.desclassificado, readyAt = r.pronto_em }
 end
 
 --- Lê o torneio mais recente (o que ainda não terminou, se houver) e os nomes dos jogadores no jogo.
@@ -329,7 +333,8 @@ local function saveMatches(list)
     local queries = {}
     for _, m in ipairs(list) do
         queries[#queries + 1] = { query = [[UPDATE pvp_tournament_matches SET equipa_a = ?, equipa_b = ?, vencedor = ?,
-            pontos_a = ?, pontos_b = ?, estado = ? WHERE id = ?]], values = { m.a, m.b, m.vencedor, m.pa, m.pb, m.estado, m.id } }
+            pontos_a = ?, pontos_b = ?, estado = ?, desclassificado = ?, pronto_em = ? WHERE id = ?]],
+            values = { m.a, m.b, m.vencedor, m.pa, m.pb, m.estado, m.dq, m.readyAt, m.id } }
     end
     return #queries == 0 or MySQL.transaction.await(queries)
 end
@@ -509,7 +514,8 @@ function ACTIONS.reopen(data)
 end
 
 --- Grava o vencedor de uma partida e faz avançar o bracket. points = { winner, loser } ou nil.
-local function record(m, winnerId, points)
+--- dq = 'a' | 'b' | 'ab' quando é por falta (winnerId nil se faltaram as duas). Um resultado normal apaga a falta.
+local function record(m, winnerId, points, dq)
     local list = state.matches
     for _, d in ipairs(Tournament.Dependents(list, m, state.rondas)) do
         if d.estado == 'terminado' or d.estado == 'a_jogar' then
@@ -517,15 +523,28 @@ local function record(m, winnerId, points)
                 :format(Tournament.RoundLabel(d.ronda, state.rondas), d.posicao))
         end
     end
-    m.vencedor, m.estado = winnerId, 'terminado'
+    m.vencedor, m.estado, m.dq = winnerId, 'terminado', dq
     if points then
         if winnerId == m.a then m.pa, m.pb = points[1], points[2] else m.pa, m.pb = points[2], points[1] end
     else
         m.pa, m.pb = nil, nil
     end
+    local before = {}
+    for _, x in ipairs(list) do before[x] = tostring(x.a) .. ':' .. tostring(x.b) end
     Tournament.Resolve(list, state.rondas)
+    -- Partida seguinte com outras equipas (resultado corrigido): o relógio das faltas recomeça.
+    for _, x in ipairs(list) do
+        if before[x] ~= tostring(x.a) .. ':' .. tostring(x.b) then x.readyAt = nil end
+    end
     if not saveMatches(list) then return fail('Não consegui gravar o resultado.') end
     changed()
+    if dq then
+        local who = dq == 'ab' and ('**%s** e **%s**'):format(teamLabel(m.a), teamLabel(m.b))
+            or ('**%s**'):format(teamLabel(dq == 'a' and m.a or m.b))
+        return ok(('%s #%d: %s desclassificada%s por falta.%s'):format(Tournament.RoundLabel(m.ronda, state.rondas)
+            .. (m.terceiro and ' (3.º lugar)' or ''), m.posicao, who, dq == 'ab' and 's' or '',
+            winnerId and (' Passa **%s**.'):format(teamLabel(winnerId)) or ' Ninguém passa (o jogo seguinte fica sem adversário).'))
+    end
     local podium = Tournament.Podium(state.matches, state.rondas)
     local tail = ''
     if podium and (state.rondas < 2 or podium.third) then
@@ -604,12 +623,7 @@ function ACTIONS.start(data)
     if not t or t.estado ~= 'a_decorrer' then return fail('Não há nenhum torneio com o bracket gerado.') end
     local m = matchById(math.tointeger(tonumber(data.partida)))
     if not m then return fail('Essa partida não existe neste torneio.') end
-    -- Uma partida de cada vez (há uma live do torneio): a seguinte só depois de esta acabar.
-    local busy = liveMatch()
-    if busy and busy ~= m then
-        return fail(('Já está a decorrer a partida P%d (**%s** contra **%s**). Só pode haver uma partida do torneio de cada vez: '
-            .. 'espera que acabe.'):format(busy.id, teamLabel(busy.a), teamLabel(busy.b)))
-    end
+    -- Várias partidas do torneio podem decorrer ao mesmo tempo (Antonio, 21/12): sem a regra "uma de cada vez".
     if m.estado ~= 'pronto' then
         return fail(m.estado == 'a_jogar' and 'Essa partida já está a decorrer.' or m.estado == 'terminado' and 'Essa partida já tem resultado.'
             or 'Essa partida ainda não tem as duas equipas.')
@@ -731,8 +745,11 @@ end
 --- A partida do torneio começou no servidor (server/game.lua, Game.Start): os casters livres no lobby passam a assistir.
 --- Um caster que joga nesta partida (ou está na fila, noutra partida, na Ruína ou no FFA) fica de fora.
 function Tournament.OnGameStarted(matchId)
-    local m, match = liveMatch()
-    if not match or match.id ~= matchId then return end
+    local m
+    for id, match in pairs(live) do
+        if match.id == matchId then m = matchById(id) end
+    end
+    if not m then return end
     TriggerClientEvent('pvp:tournament:changed', -1) -- a aba mostra "Ao vivo" e o botão Assistir
     for src in pairs(PVP.Players) do
         if Tournament.IsCaster(src) and inLobby(src) then
@@ -751,10 +768,18 @@ local function canWatch(src)
     return Tournament.IsCaster(src) or (Admin and Admin.IsMod and Admin.IsMod(src)) == true
 end
 
---- Caster ou staff pede para assistir à partida do torneio que está a decorrer (/assistir ou botão na aba Torneio).
-function Tournament.Watch(src)
+--- Caster ou staff pede para assistir a uma partida do torneio (/assistir, botão Assistir ou clique no jogo do
+--- bracket). bracketId = a partida do bracket escolhida; sem ela, a primeira que já começou.
+function Tournament.Watch(src, bracketId)
     if not canWatch(src) then return fail('Só os casters do torneio e a staff podem assistir às partidas.') end
-    local m, match = liveMatch()
+    local m, match
+    if bracketId and live[bracketId] then
+        m, match = matchById(bracketId), live[bracketId]
+    else
+        for id, x in pairs(live) do
+            if matchById(id) and (not match or Game.IsRunning(x.id)) then m, match = matchById(id), x end
+        end
+    end
     if (not m or not match) and testMatch and Game.IsRunning(testMatch.id) then -- teste do modo torneio
         if Game.PlayerState(src) then return fail('Estás a jogar uma partida.') end
         local err = Game.Spectate(src, testMatch.id)
@@ -799,6 +824,9 @@ function Tournament.OnGameFinished(info, winnerSide, score, players)
     local res = record(m, winner, { score[sideOf[winner]] or 0, score[sideOf[loser]] or 0 })
     print(('[pvp] torneio: %s'):format(res.ok and res.message or res.error))
     TriggerEvent('pvp:tournament:channel') -- resultado final na mensagem do bracket no Discord
+    if res.ok and Tournament.TeamStatus(state.matches, winner) ~= 'out' then
+        Tournament.NotifyTeam(winner, 'success', 'Ganharam! Voltem à fila Torneio (os dois no mesmo grupo) para o próximo jogo.')
+    end
 end
 
 --- A partida de torneio fechou (server/matches.lua, Matches.Finish). Se não houve resultado, volta a "pronto".
@@ -812,6 +840,7 @@ function Tournament.OnMatchClosed(match)
     live[info.matchId] = nil
     liveScore[info.matchId] = nil
     if info.finished then return end -- acabou no jogo: o resultado grava-se em Tournament.OnGameFinished
+    if info.auto then Tournament.Grace(info.matchId) end -- veio da fila: mais uns minutos para voltarem à fila
     CreateThread(function()
         local m = state and matchById(info.matchId)
         if m and m.estado == 'a_jogar' then
@@ -834,14 +863,26 @@ end
 
 --- Partida do torneio ao vivo, para a aba (botão Assistir, placar no bracket) e o Discord:
 --- { id, a, b, playing, scoreA, scoreB, round, overtime, otRound } (o placar só depois da 1.ª ronda começar).
-local function liveView()
-    local m, match = liveMatch()
-    if not m then return nil end
+local function liveViewOf(m, match)
     local s = liveScore[m.id]
     return { id = m.id, a = teamLabel(m.a), b = teamLabel(m.b), playing = match ~= nil and Game.IsRunning(match.id),
         scoreA = s and s.a or nil, scoreB = s and s.b or nil, round = s and s.round or nil,
         overtime = s and s.overtime or nil, otRound = s and s.otRound or nil }
 end
+
+--- Todas as partidas do torneio a decorrer (várias ao mesmo tempo), pela ordem do bracket.
+local function liveViews()
+    local out = {}
+    for id, match in pairs(live) do
+        local m = matchById(id)
+        if m then out[#out + 1] = liveViewOf(m, match) end
+    end
+    table.sort(out, function(x, y) return x.id < y.id end)
+    return out
+end
+
+--- Compatível com quem só mostra uma: a primeira.
+local function liveView() return liveViews()[1] end
 
 --- Rondas ganhas por cada equipa do bracket (a, b) a partir do score por lado (o score acompanha a equipa nas trocas).
 function Tournament.TeamScore(teamOf, players, score, teamA, teamB)
@@ -866,7 +907,7 @@ function Tournament.OnRoundUpdate(info, score, players, round, rules)
     if not m or live[m.id] == nil then return end
     local a, b = Tournament.TeamScore(info.teamOf, players, score, m.a, m.b)
     liveScore[m.id] = { a = a, b = b, round = round, overtime = rules and rules.overtime or false, otRound = rules and rules.otRound or false }
-    TriggerClientEvent('pvp:tournament:live', -1, liveView() or false)
+    TriggerClientEvent('pvp:tournament:live', -1, liveViewOf(m, live[m.id]))
     TriggerEvent('pvp:tournament:channel') -- server/discord_bot.js edita a mensagem do bracket (no máximo 1 vez a cada 20 s)
 end
 
@@ -889,7 +930,7 @@ function Tournament.View(selfDiscord, src)
     for r = 1, state.rondas do rounds[r] = { round = r, label = Tournament.RoundLabel(r, state.rondas), matches = {} } end
     for _, m in ipairs(state.matches) do
         local v = { id = m.id, round = m.ronda, position = m.posicao, a = m.a, b = m.b, winner = m.vencedor,
-            scoreA = m.pa, scoreB = m.pb, state = m.estado, third = m.terceiro }
+            scoreA = m.pa, scoreB = m.pb, state = m.estado, third = m.terceiro, dq = m.dq }
         if m.terceiro then third = v else rounds[m.ronda].matches[#rounds[m.ronda].matches + 1] = v end
         if mine and (m.a == mine or m.b == mine) and (m.estado == 'pronto' or m.estado == 'a_jogar' or m.estado == 'pendente') then
             if not nextMatch or m.ronda < nextMatch.round then nextMatch = v end
@@ -903,7 +944,8 @@ function Tournament.View(selfDiscord, src)
         id = state.id, name = state.nome, format = state.formato, state = state.estado, date = dateParts(state.data) or false,
         prizes = prizes, teams = teams, rounds = rounds, third = third, podium = podium or false,
         mine = mine or false, next = nextMatch or false, eliminated = out == true,
-        live = liveView() or false, canWatch = src ~= nil and canWatch(src) or false,
+        live = liveView() or false, lives = liveViews(), canWatch = src ~= nil and canWatch(src) or false,
+        queue = Tournament.QueueView(mine, src),
     } }
 end
 
@@ -924,14 +966,336 @@ function Tournament.DiscordView()
     local matches = {}
     for _, m in ipairs(state.matches) do
         matches[#matches + 1] = { id = m.id, round = m.ronda, position = m.posicao, third = m.terceiro, a = m.a or false, b = m.b or false,
-            winner = m.vencedor or false, scoreA = m.pa or false, scoreB = m.pb or false, state = m.estado,
+            winner = m.vencedor or false, scoreA = m.pa or false, scoreB = m.pb or false, state = m.estado, dq = m.dq or false,
             label = Tournament.RoundLabel(m.ronda, state.rondas) }
     end
     local podium = #state.matches > 0 and Tournament.Podium(state.matches, state.rondas) or nil
     return { id = state.id, name = state.nome, format = state.formato, state = state.estado, date = state.data or false,
         rounds = state.rondas, teams = teams, matches = matches, podium = podium or false, message = state.mensagem or false,
-        generatedBy = state.geradoPor or false, live = liveView() or false, casters = castersView(),
+        generatedBy = state.geradoPor or false, live = liveView() or false, lives = liveViews(), casters = castersView(),
         prizes = Tournament.Prizes }
+end
+
+-- ------------------------------------------------------------------ fila "Torneio" (aba Jogar)
+-- Os jogadores inscritos entram na fila "Torneio" com o colega de equipa no mesmo grupo (server/matchmaking.lua guarda
+-- a entrada com entry.team). Antes da hora (data_inicio) ficam à espera. A partir da hora, com o bracket gerado, uma
+-- partida "pronto" arranca sozinha quando as duas equipas estão na fila (aceitar → veto → regras do torneio →
+-- resultado no bracket). Várias partidas podem decorrer ao mesmo tempo.
+-- Faltas: uma equipa que não esteja na fila até DQ_MINUTES depois de a partida poder começar é desclassificada.
+-- "Poder começar" = a hora do torneio (1.ª ronda) ou o momento em que a partida ficou "pronto" (rondas seguintes:
+-- pronto_em), o que for mais tarde. Sair da fila não reinicia o relógio. Se uma partida automática não arrancar
+-- (alguém recusou / não aceitou), as equipas têm mais GRACE_SECONDS para voltar à fila.
+local DQ_MINUTES = 15
+local GRACE_SECONDS = 300
+local grace = {}      -- [id da partida do bracket] = os.time() até onde vai o prazo extra
+local lastWarn = {}   -- [id da partida do bracket] = os.time() do último aviso de falta
+local warnedNoBracket = false
+
+--- Hora de início do torneio (segundos) a partir de state.data ('AAAA-MM-DD HH:MM'), ou nil.
+local function startTime(t)
+    local y, mo, d, h, mi = tostring(t and t.data or ''):match('^(%d+)-(%d+)-(%d+) (%d+):(%d+)')
+    if not y then return nil end
+    return os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = 0 })
+end
+
+--- O que fazer com as partidas "pronto" (pura, testada no fim). present[teamId] = algo (a equipa está na fila).
+--- Devolve { start = { m }, dq = { { m, absent = { teamId } } }, waiting = { { m, deadline, absent } } }.
+function Tournament.Plan(matches, present, now, start, limitSeconds, extra)
+    local out = { start = {}, dq = {}, waiting = {} }
+    if not start or now < start then return out end
+    for _, m in ipairs(matches) do
+        if m.estado == 'pronto' and m.a and m.b then
+            local pa, pb = present[m.a] ~= nil, present[m.b] ~= nil
+            if pa and pb then
+                out.start[#out.start + 1] = m
+            else
+                local deadline = math.max(start, m.readyAt or start) + limitSeconds
+                if extra and extra[m.id] and extra[m.id] > deadline then deadline = extra[m.id] end
+                local absent = {}
+                if not pa then absent[#absent + 1] = m.a end
+                if not pb then absent[#absent + 1] = m.b end
+                if now >= deadline then out.dq[#out.dq + 1] = { m = m, absent = absent }
+                else out.waiting[#out.waiting + 1] = { m = m, deadline = deadline, absent = absent } end
+            end
+        end
+    end
+    return out
+end
+
+--- Situação de uma equipa no bracket: 'playing' (tem uma partida por jogar), 'waiting' (ganhou e espera o adversário
+--- seguinte), 'out' (eliminada/desclassificada ou já acabou) ou 'none' (bracket ainda não gerado).
+function Tournament.TeamStatus(matches, teamId)
+    if #matches == 0 then return 'none' end
+    for _, m in ipairs(matches) do
+        if (m.a == teamId or m.b == teamId) and (m.estado == 'pronto' or m.estado == 'a_jogar' or m.estado == 'pendente') then
+            return 'playing'
+        end
+    end
+    -- Ganhou o último jogo e o seguinte ainda não tem as duas equipas (está "pendente" sem ela): espera.
+    local lastWin
+    for _, m in ipairs(matches) do
+        if (m.estado == 'terminado' or m.estado == 'bye') and m.vencedor == teamId and (not lastWin or m.ronda > lastWin.ronda) then lastWin = m end
+    end
+    if lastWin then
+        for _, m in ipairs(matches) do
+            if m.ronda == lastWin.ronda + 1 and m.estado == 'pendente' and not m.terceiro
+                and m.posicao == (lastWin.posicao + 1) // 2 and not lastWin.terceiro then
+                return 'waiting'
+            end
+        end
+    end
+    return 'out'
+end
+
+--- Equipa do jogador (pelo Discord ligado à FiveM) no torneio aberto, ou nil.
+local function teamOfSource(src)
+    local d = GetPlayerIdentifierByType(src, 'discord')
+    d = d and d:gsub('^discord:', '')
+    if not d or not state then return nil end
+    for _, tm in ipairs(state.teams) do
+        if tm.discord1 == d or tm.discord2 == d then return tm end
+    end
+end
+
+--- Pode este grupo entrar na fila "Torneio"? Devolve teamId ou nil, erro. Só os 2 da equipa, juntos no mesmo grupo.
+function Tournament.QueueCheck(party)
+    local t = active()
+    if not t then return nil, 'Não há nenhum torneio aberto.' end
+    local tm = teamOfSource(party.leader)
+    if not tm then return nil, 'Só os jogadores inscritos no torneio podem entrar nesta fila (inscrição por ticket no Discord).' end
+    local mates = {}
+    for i, d in ipairs({ tm.discord1, tm.discord2 }) do mates[i] = { discord = d, src = sourceOfDiscord(d), name = playerName(d, tm['nome' .. i]) } end
+    local other
+    for _, m in ipairs(mates) do if m.src ~= party.leader then other = m end end
+    if not other or not other.src then
+        return nil, ('O teu colega %s não está ligado ao servidor (ou não tem o Discord ligado à FiveM).'):format(other and other.name or '?')
+    end
+    local inParty = {}
+    for _, src in ipairs(party.members) do inParty[src] = true end
+    if not inParty[other.src] then return nil, ('Junta-te ao teu colega %s no mesmo grupo para entrar na fila do torneio.'):format(other.name) end
+    if #party.members ~= TEAM_SIZE then return nil, ('No grupo só podem estar tu e o teu colega %s.'):format(other.name) end
+    if t.estado == 'a_decorrer' and Tournament.TeamStatus(t.matches, tm.id) == 'out' then
+        return nil, 'A tua equipa já não tem jogos neste torneio.'
+    end
+    return tm.id
+end
+
+--- Na fila e no grupo: a fila mostra isto por baixo do botão (aba Jogar). mine = id da equipa de quem pede.
+function Tournament.QueueView(mine, src)
+    local t = active()
+    if not t then return false end
+    local start = startTime(t)
+    local now = os.time()
+    local view = { startsIn = start and math.max(0, start - now) or false, bracket = t.estado == 'a_decorrer', registered = mine ~= nil }
+    if not mine or t.estado ~= 'a_decorrer' then return view end
+    view.status = Tournament.TeamStatus(t.matches, mine)
+    local present = {}
+    for _, e in ipairs(Matchmaking.TournamentEntries()) do present[e.team] = e end
+    for _, m in ipairs(t.matches) do
+        if (m.a == mine or m.b == mine) and (m.estado == 'pronto' or m.estado == 'a_jogar') then
+            local rival = m.a == mine and m.b or m.a
+            view.match = m.id
+            view.rival = teamLabel(rival)
+            view.rivalReady = present[rival] ~= nil
+            view.playing = m.estado == 'a_jogar'
+            if m.estado == 'pronto' and start and now >= start then
+                local deadline = math.max(start, m.readyAt or start) + DQ_MINUTES * 60
+                if grace[m.id] and grace[m.id] > deadline then deadline = grace[m.id] end
+                view.deadlineIn = math.max(0, deadline - now)
+            end
+        end
+    end
+    return view
+end
+
+function Tournament.NotifyTeam(teamId, kind, text)
+    local tm = teamById(teamId)
+    if not tm then return end
+    for _, d in ipairs({ tm.discord1, tm.discord2 }) do
+        local src = sourceOfDiscord(d)
+        if src then PVP.Notify(src, kind, text) end
+    end
+end
+
+--- Arranca uma partida do bracket com as duas equipas que estão na fila "Torneio".
+local function startFromQueue(m, ea, eb)
+    local mode = modeDef()
+    if not mode then return end
+    Matchmaking.TakeEntries({ ea, eb })
+    local teamOf = {}
+    for _, src in ipairs(ea.members) do teamOf[src] = m.a end
+    for _, src in ipairs(eb.members) do teamOf[src] = m.b end
+    local names = { [m.a] = teamLabel(m.a), [m.b] = teamLabel(m.b) }
+    local match = Matches.Create(mode, { ea }, { eb }, { tournament = { matchId = m.id, teamOf = teamOf, names = names, auto = true } })
+    live[m.id] = match
+    m.estado = 'a_jogar'
+    grace[m.id], lastWarn[m.id] = nil, nil
+    saveMatches({ m })
+    print(('[pvp] torneio: P%d arrancou pela fila (%s contra %s)'):format(m.id, names[m.a], names[m.b]))
+end
+
+local function notice(text)
+    print('[pvp] torneio: ' .. text:gsub('%*%*', ''))
+    TriggerEvent('pvp:tournament:notice', text) -- server/discord_bot.js: mensagem no canal do torneio (se houver)
+end
+
+--- Ciclo da fila do torneio (a cada 3 s).
+function Tournament.QueueTick(now)
+    local t = active()
+    if not t then return end
+    local start = startTime(t)
+    if not start or now < start then return end
+    if t.estado ~= 'a_decorrer' then
+        if not warnedNoBracket then
+            warnedNoBracket = true
+            notice(('⚠️ O torneio **%s** já devia ter começado, mas o bracket ainda não foi gerado. A fila Torneio fica à espera '
+                .. 'até alguém usar `/torneio brackets gerar confirmar:True`.'):format(t.nome))
+        end
+        return
+    end
+    warnedNoBracket = false
+
+    -- Quando ficou pronta (rondas seguintes): grava-se uma vez; um restart não reinicia o relógio.
+    local stamp = {}
+    for _, m in ipairs(t.matches) do
+        if m.estado == 'pronto' and not m.readyAt then m.readyAt = m.ronda == 1 and start or now stamp[#stamp + 1] = m end
+    end
+    if #stamp > 0 then saveMatches(stamp) end
+
+    local present = {}
+    for _, e in ipairs(Matchmaking.TournamentEntries()) do
+        if e.team and not present[e.team] then present[e.team] = e end
+    end
+    local plan = Tournament.Plan(t.matches, present, now, start, DQ_MINUTES * 60, grace)
+    local touched = false
+    for _, m in ipairs(plan.start) do
+        startFromQueue(m, present[m.a], present[m.b])
+        touched = true
+    end
+    for _, d in ipairs(plan.dq) do
+        local m = d.m
+        local dq = #d.absent == 2 and 'ab' or (d.absent[1] == m.a and 'a' or 'b')
+        local winner = dq == 'a' and m.b or dq == 'b' and m.a or nil
+        local res = record(m, winner, nil, dq)
+        grace[m.id], lastWarn[m.id] = nil, nil
+        if res.ok then
+            notice(res.message)
+            for _, teamId in ipairs(d.absent) do
+                Tournament.NotifyTeam(teamId, 'error', ('A tua equipa foi desclassificada do torneio: não entrou na fila Torneio a tempo (%d min).'):format(DQ_MINUTES))
+            end
+            if winner then
+                Tournament.NotifyTeam(winner, 'success', ('%s não apareceu: passas à fase seguinte. Volta à fila Torneio para o próximo jogo.'):format(teamLabel(dq == 'a' and m.a or m.b)))
+            end
+        else
+            print('[pvp] torneio: desclassificação falhou: ' .. tostring(res.error))
+        end
+        touched = true
+    end
+    -- Avisos de 60 em 60 s enquanto se espera por uma equipa.
+    for _, w in ipairs(plan.waiting) do
+        local m = w.m
+        if now - (lastWarn[m.id] or 0) >= 60 then
+            lastWarn[m.id] = now
+            local mins = math.max(1, math.ceil((w.deadline - now) / 60))
+            local missing = {}
+            for _, teamId in ipairs(w.absent) do missing[teamId] = true end
+            for _, teamId in ipairs({ m.a, m.b }) do
+                local rival = teamId == m.a and m.b or m.a
+                if missing[teamId] then
+                    Tournament.NotifyTeam(teamId, 'error', ('Torneio: a tua equipa tem %d min para entrar na fila Torneio (com o colega no grupo) ou é desclassificada.'):format(mins))
+                else
+                    Tournament.NotifyTeam(teamId, 'info', ('Torneio: à espera de %s. Tem %d min para aparecer.'):format(teamLabel(rival), mins))
+                end
+            end
+        end
+    end
+    if touched then
+        changed()
+        TriggerEvent('pvp:tournament:channel')
+    end
+end
+
+CreateThread(function()
+    while true do
+        Wait(3000)
+        local ok, err = pcall(Tournament.QueueTick, os.time())
+        if not ok then print('^1[pvp] torneio: erro na fila: ' .. tostring(err) .. '^7') end
+    end
+end)
+
+--- Partida automática que não arrancou (Tournament.OnMatchClosed): mais uns minutos para as equipas voltarem à fila.
+function Tournament.Grace(bracketId)
+    grace[bracketId] = os.time() + GRACE_SECONDS
+end
+
+--- /torneio desclassificar partida:<Pn> equipa:<equipa | ambas> (staff). Anular: /torneio resultado (antes do jogo seguinte).
+function ACTIONS.disqualify(data)
+    local t = active()
+    if not t or t.estado ~= 'a_decorrer' then return fail('Não há nenhum torneio com o bracket gerado.') end
+    local m = matchById(math.tointeger(tonumber(tostring(data.partida or ''):gsub('^[pP]', ''), 10)))
+    if not m then return fail('Essa partida não existe neste torneio.') end
+    if not m.a or not m.b then return fail('Essa partida ainda não tem as duas equipas.') end
+    if m.estado == 'a_jogar' then return fail('Essa partida está a decorrer no servidor.') end
+    local which = tostring(data.equipa or '')
+    local dq
+    if which == 'ambas' then dq = 'ab'
+    elseif math.tointeger(tonumber(which)) == m.a then dq = 'a'
+    elseif math.tointeger(tonumber(which)) == m.b then dq = 'b'
+    else return fail('Escolhe uma das duas equipas desta partida (ou "ambas").') end
+    local res = record(m, dq == 'a' and m.b or dq == 'b' and m.a or nil, nil, dq)
+    if res.ok then TriggerEvent('pvp:tournament:channel') end
+    return res
+end
+
+-- Autoverificações: emparelhamento só pelo bracket, faltas aos 15 min (uma ou as duas), várias partidas ao mesmo tempo.
+do
+    local L = 15 * 60
+    local ms = {
+        { id = 1, ronda = 1, posicao = 1, a = 11, b = 12, estado = 'pronto' },
+        { id = 2, ronda = 1, posicao = 2, a = 13, b = 14, estado = 'pronto' },
+        { id = 3, ronda = 1, posicao = 3, a = 15, b = 16, estado = 'pronto' },
+        { id = 4, ronda = 2, posicao = 1, estado = 'pendente' },
+    }
+    -- antes da hora: nada
+    local p = Tournament.Plan(ms, { [11] = 1, [12] = 1 }, 999, 1000, L)
+    assert(#p.start == 0 and #p.dq == 0)
+    -- à hora: só arranca quem está emparelhado no bracket (11 com 12; 13 e 15 estão na fila mas não jogam um contra o outro)
+    p = Tournament.Plan(ms, { [11] = 1, [12] = 1, [13] = 1, [15] = 1 }, 1000, 1000, L)
+    assert(#p.start == 1 and p.start[1].id == 1 and #p.waiting == 2 and #p.dq == 0)
+    -- várias ao mesmo tempo
+    p = Tournament.Plan(ms, { [11] = 1, [12] = 1, [13] = 1, [14] = 1 }, 1000, 1000, L)
+    assert(#p.start == 2)
+    -- 15 min depois: falta de uma (14) e das duas (15 e 16)
+    p = Tournament.Plan(ms, { [11] = 1, [13] = 1 }, 1000 + L, 1000, L)
+    assert(#p.dq == 3)
+    local by = {}
+    for _, d in ipairs(p.dq) do by[d.m.id] = d.absent end
+    assert(#by[1] == 1 and by[1][1] == 12 and #by[2] == 1 and by[2][1] == 14 and #by[3] == 2)
+    -- ronda seguinte: o prazo conta de quando ficou pronta; o prazo extra (partida que não arrancou) estende-o
+    local m2 = { id = 9, ronda = 2, posicao = 1, a = 11, b = 13, estado = 'pronto', readyAt = 5000 }
+    p = Tournament.Plan({ m2 }, { [11] = 1 }, 5000 + L - 1, 1000, L)
+    assert(#p.dq == 0 and p.waiting[1].deadline == 5000 + L)
+    p = Tournament.Plan({ m2 }, { [11] = 1 }, 5000 + L, 1000, L, { [9] = 5000 + L + 300 })
+    assert(#p.dq == 0)
+    -- dupla falta → o jogo seguinte fica com bye para a outra equipa (Tournament.Resolve)
+    local list = {
+        { id = 1, ronda = 1, posicao = 1, terceiro = false, a = 1, b = 2, estado = 'terminado', vencedor = nil, dq = 'ab' },
+        { id = 2, ronda = 1, posicao = 2, terceiro = false, a = 3, b = 4, estado = 'terminado', vencedor = 3 },
+        { id = 3, ronda = 2, posicao = 1, terceiro = false, estado = 'pendente' },
+    }
+    Tournament.Resolve(list, 2)
+    local final
+    for _, x in ipairs(list) do if x.id == 3 then final = x end end
+    assert(final.estado == 'bye' and final.vencedor == 3, 'dupla falta: o adversário seguinte passa sem jogar')
+    -- situação de cada equipa
+    assert(Tournament.TeamStatus({}, 1) == 'none')
+    assert(Tournament.TeamStatus(ms, 11) == 'playing')
+    local done = {
+        { id = 1, ronda = 1, posicao = 1, a = 1, b = 2, estado = 'terminado', vencedor = 1 },
+        { id = 2, ronda = 1, posicao = 2, a = 3, b = 4, estado = 'pronto' },
+        { id = 3, ronda = 2, posicao = 1, a = 1, estado = 'pendente' },
+    }
+    assert(Tournament.TeamStatus(done, 1) == 'playing' and Tournament.TeamStatus(done, 2) == 'out')
 end
 
 -- ------------------------------------------------------------------ ligações
@@ -944,9 +1308,9 @@ lib.callback.register('pvp:tournament:get', function(src)
 end)
 
 -- Caster ou staff: assistir à partida do torneio a decorrer (botão "Assistir" na aba Torneio e /assistir no jogo).
-lib.callback.register('pvp:tournament:watch', function(src)
+lib.callback.register('pvp:tournament:watch', function(src, data)
     if not Utils.Throttle(src, 'tournament:watch', 1000) then return fail(Config.Text.TooFast) end
-    return Tournament.Watch(src)
+    return Tournament.Watch(src, type(data) == 'table' and math.tointeger(tonumber(data.match)) or nil)
 end)
 
 exports('tournamentState', function() return Tournament.DiscordView() end)

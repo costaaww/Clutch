@@ -174,7 +174,9 @@ end
 
 --- declinedBy: quem carregou em recusar/esperar. Sem ele (tempo esgotado), contam como recusa todos os que não aceitaram.
 local function cancelAccept(match, declinedBy)
-    if match.tournament then -- partida de torneio lançada pela staff: ninguém volta à fila
+    -- Partida de torneio lançada pela staff (ou teste): ninguém volta à fila. As que vieram da fila "Torneio" (auto)
+    -- seguem o caminho normal: quem aceitou (o grupo todo) volta à fila no mesmo lugar.
+    if match.tournament and not match.tournament.auto then
         Matches.Finish(match)
         eachPlayer(match, function(src) PVP.Notify(src, 'error', T.MatchNotAccepted) end)
         return

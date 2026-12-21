@@ -42,16 +42,16 @@ function normalize(info: TournamentInfo): TournamentInfo {
 export function TournamentPage({ run }: Props) {
   const [data, setData] = useState<TournamentInfo | false | null>(null)
   const [view, setView] = useState<View | null>(null)
-  // Placar ao vivo (evento tournament:live a cada ronda): substitui o "live" do último pvp:tournament:get.
-  const [liveNow, setLiveNow] = useState<TournamentLive | false | undefined>(undefined)
-  useNuiEvent<TournamentLive | false>('tournament:live', v => setLiveNow(v || false))
+  // Placar ao vivo (evento tournament:live a cada ronda, uma partida de cada vez): por cima do último pvp:tournament:get.
+  const [liveNow, setLiveNow] = useState<Record<number, TournamentLive>>({})
+  useNuiEvent<TournamentLive | false>('tournament:live', v => { if (v && v.id) setLiveNow(map => ({ ...map, [v.id]: v })) })
 
   const load = useCallback(() => {
     run('tournament:get').then(res => {
       if (!res.ok) return
       const tour = (res as TournamentData).tournament
       setData(tour ? normalize(tour) : false)
-      setLiveNow(undefined) // os dados acabados de chegar já trazem o placar
+      setLiveNow({}) // os dados acabados de chegar já trazem o placar
     })
   }, [run])
 
@@ -66,13 +66,14 @@ export function TournamentPage({ run }: Props) {
   const hasBracket = data.rounds.length > 0
   const podium = data.state === 'terminado' && data.podium ? data.podium : null
   const current: View = view ?? (podium ? 'podium' : hasBracket ? 'bracket' : 'teams')
-  const live = liveNow !== undefined ? liveNow : data.live || false
+  // Várias partidas ao mesmo tempo (Antonio, 21/12).
+  const lives = (data.lives && data.lives.length ? data.lives : data.live ? [data.live] : []).map(l => liveNow[l.id] ?? l)
   const canWatch = data.canWatch === true
 
   return (
     <div className="tn">
       <Header info={data} teams={teams} />
-      {live && <LiveStrip live={live} canWatch={canWatch} run={run} />}
+      {lives.map(l => <LiveStrip key={l.id} live={l} canWatch={canWatch} run={run} />)}
 
       <section className={`tn-card tn-body ${current === 'loadout' ? 'tn-body-clear' : ''}`}>
         <header className="tn-body-head">
@@ -87,7 +88,7 @@ export function TournamentPage({ run }: Props) {
 
         {current === 'podium' && podium && <Podium podium={podium} teams={teams} prizes={data.prizes} />}
         {current === 'bracket' && (hasBracket
-          ? <Bracket info={data} teams={teams} live={live} canWatch={canWatch} run={run} />
+          ? <Bracket info={data} teams={teams} lives={lives} canWatch={canWatch} run={run} />
           : <div className="tn-empty-inline">
               <b>{t('O bracket ainda não foi sorteado.')}</b>
               <span>{t('É sorteado pela staff quando fecharem as inscrições.')}</span>
@@ -102,14 +103,14 @@ export function TournamentPage({ run }: Props) {
 
 /** Partida do torneio ao vivo (só há uma de cada vez). Casters e staff têm o botão "Assistir". */
 /** Pedir para assistir à partida ao vivo (casters e staff): o mesmo que /assistir. */
-function useWatch(run: Props['run']) {
+function useWatch(run: Props['run'], match?: number) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const watch = () => {
     if (busy) return
     setBusy(true)
     setError('')
-    run('tournament:watch').then(res => {
+    run('tournament:watch', match ? { match } : undefined).then(res => {
       setBusy(false)
       if (!res.ok) setError(res.error ?? t('Não foi possível assistir.'))
     })
@@ -125,7 +126,7 @@ function liveRound(live: TournamentLive) {
 const hasScore = (live: TournamentLive) => typeof live.scoreA === 'number' && typeof live.scoreB === 'number'
 
 function LiveStrip({ live, canWatch, run }: { live: TournamentLive; canWatch: boolean; run: Props['run'] }) {
-  const { busy, error, watch } = useWatch(run)
+  const { busy, error, watch } = useWatch(run, live.id)
   return (
     <section className="tn-card tn-live">
       <span className="tn-live-dot" />
@@ -230,12 +231,12 @@ function Legend() {
 }
 
 interface LiveProps {
-  live: TournamentLive | false
+  lives: TournamentLive[]
   canWatch: boolean
   run: Props['run']
 }
 
-function Bracket({ info, teams, live, canWatch, run }: { info: TournamentInfo; teams: Record<number, TournamentTeam> } & LiveProps) {
+function Bracket({ info, teams, lives, canWatch, run }: { info: TournamentInfo; teams: Record<number, TournamentTeam> } & LiveProps) {
   const total = info.rounds.length
   // Altura de cada "fatia" da primeira ronda: as rondas seguintes ocupam o dobro, para os jogos ficarem a meio dos dois de onde vêm.
   const first = info.rounds[0]?.matches.length ?? 1
@@ -251,7 +252,7 @@ function Bracket({ info, teams, live, canWatch, run }: { info: TournamentInfo; t
                 <div key={m.id} className={`tn-slot ${r.round < total ? 'feeds' : ''} ${m.position % 2 ? 'top' : 'bottom'}`}
                   style={{ height: slot * 2 ** (r.round - 1) }}>
                   {r.round > 1 && <i className="tn-in" />}
-                  <MatchCard match={m} teams={teams} live={live} canWatch={canWatch} run={run} />
+                  <MatchCard match={m} teams={teams} lives={lives} canWatch={canWatch} run={run} />
                 </div>
               ))}
             </div>
@@ -262,7 +263,7 @@ function Bracket({ info, teams, live, canWatch, run }: { info: TournamentInfo; t
             <div className="tn-round-head">{t('3.º lugar')}</div>
             <div className="tn-round-body">
               <div className="tn-slot" style={{ height: slot * 2 ** (total - 1) }}>
-                <MatchCard match={info.third} teams={teams} live={live} canWatch={canWatch} run={run} />
+                <MatchCard match={info.third} teams={teams} lives={lives} canWatch={canWatch} run={run} />
               </div>
             </div>
           </div>
@@ -272,21 +273,23 @@ function Bracket({ info, teams, live, canWatch, run }: { info: TournamentInfo; t
   )
 }
 
-function MatchCard({ match: m, teams, live, canWatch, run }: { match: TournamentMatch; teams: Record<number, TournamentTeam> } & LiveProps) {
+function MatchCard({ match: m, teams, lives, canWatch, run }: { match: TournamentMatch; teams: Record<number, TournamentTeam> } & LiveProps) {
   const done = m.state === 'terminado' || m.state === 'bye'
   // Partida a decorrer: placar ao vivo; casters e staff clicam no cartão para assistir (como /assistir).
-  const now = live && live.id === m.id && m.state === 'a_jogar' ? live : null
+  const now = m.state === 'a_jogar' ? lives.find(l => l.id === m.id) ?? null : null
   const scored = !!now && hasScore(now)
   const watchable = !!now && now.playing && canWatch
-  const { busy, error, watch } = useWatch(run)
+  const { busy, error, watch } = useWatch(run, m.id)
   const row = (id: number | undefined, score: number | undefined) => {
     const tm = id ? teams[id] : undefined
     const won = done && m.winner !== undefined && m.winner === id
     const lost = m.state === 'terminado' && id !== undefined && !won
+    const absent = !!m.dq && id !== undefined && (m.dq === 'ab' || (m.dq === 'a' ? id === m.a : id === m.b))
     return (
       <div className={`tn-team ${won ? 'won' : ''} ${lost ? 'lost' : ''} ${tm?.self ? 'self' : ''} ${tm ? '' : 'tbd'}`}>
         {tm?.seed !== undefined && <span className="tn-seed mono">{tm.seed}</span>}
         <span className="tn-team-name">{tm ? tm.name : m.state === 'bye' ? t('Sem adversário') : t('A definir')}</span>
+        {absent && <em className="tn-dq">{t('Faltou')}</em>}
         <span className={`tn-score mono ${scored ? 'live' : ''}`} key={scored ? `${score}` : undefined}>
           {(m.state === 'terminado' || scored) && score !== undefined ? score : ''}
         </span>
