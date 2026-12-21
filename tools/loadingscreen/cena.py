@@ -1,12 +1,12 @@
 # Clutch PvP - animação da loading screen (Blender 5.3, Eevee).
-# Constrói a logo (C aberto + mira + CLUTCH/PVP) em 3D e renderiza um loop de 8 s a 30 fps.
+# Vetoriza a logo oficial (clutch-logo.webp), extrude-a em 3D e renderiza um loop de 8 s a 30 fps.
 #
 # Uso (a partir da raiz do repo):
 #   blender -b --factory-startup -P tools/loadingscreen/cena.py -- <pasta_frames> [inicio fim] [escala%]
 # Depois: blender -b --factory-startup -P tools/loadingscreen/codificar.py -- <pasta_frames> <saida.webm>
 #
 # O loop não salta: tudo o que se mexe é função periódica de t = frame/240
-# (rotações seno, gema a rodar 180°, que é simétrica) e o brilho que passa entra e sai fora da logo.
+# (rotações seno, pulsar do néon) e o brilho que passa entra e sai fora da logo.
 import bpy, bmesh, math, sys, os
 from mathutils import Vector
 
@@ -17,8 +17,8 @@ F1 = int(argv[2]) if len(argv) > 2 else 240
 PCT = int(argv[3]) if len(argv) > 3 else 100
 
 FRAMES = 240
-S = 0.1  # 1 unidade do SVG = 0.1 m
-FONT = 'C:/Windows/Fonts/seguibl.ttf'
+LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clutch-logo.webp')  # cópia de _marca/clutch-logo.webp
+PXM = 0.0145  # metros por píxel da webp (logo com ~21 m de largura)
 
 def srgb(h):
     h = h.lstrip('#')
@@ -26,7 +26,7 @@ def srgb(h):
     return tuple(((x + 0.055) / 1.055) ** 2.4 if x > 0.04045 else x / 12.92 for x in c) + (1.0,)
 
 WHITE = srgb('#ece8e1')
-RED = srgb('#ff4f5e')
+RED = srgb('#ff2d3a')
 
 import warnings; warnings.filterwarnings('ignore')
 for o in list(bpy.data.objects):
@@ -99,88 +99,112 @@ def bevel(obj, w, seg=3):
     b.width = w; b.segments = seg; b.limit_method = 'ANGLE'
     obj.modifiers.new('ws', 'WEIGHTED_NORMAL')
 
-# ---------- logo ----------
+# ---------- logo (vetorizada a partir da logo oficial, _marca/clutch-logo.webp) ----------
+# A webp tem alpha: separa-se o vermelho (lâmina, traço da mira e PVP) do branco (C e CLUTCH),
+# seguem-se os contornos dos píxeis, suavizam-se e simplificam-se, e cada cor vira uma curva 2D
+# com enchimento (os furos das letras saem sozinhos) extrudida e com bisel.
+import numpy as np
+
 root = bpy.data.objects.new('logo', None)
 col.objects.link(root)
 
-def P(x, y):  # coordenadas do SVG -> metros (y para cima)
-    return Vector(((x) * S, -(y) * S, 0))
+img = bpy.data.images.load(LOGO)
+W, H = img.size
+px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, 4)  # linha 0 = baixo
+alpha = px[..., 3] > 0.5
+red_mask = alpha & ((px[..., 0] - px[..., 1]) > 0.4)
+white_mask = alpha & ~red_mask
+ys, xs = np.nonzero(alpha)
+CX, CY = (xs.min() + xs.max() + 1) / 2, (ys.min() + ys.max() + 1) / 2
+print('LOGO px', xs.min(), xs.max(), ys.min(), ys.max())
 
-# C aberto: arco do SVG, centro (48,48) já com translate(16,16), raio 22, traço 7.
-def ring_sector(name, cx, cy, r, w, a0, a1, depth, seg=96):
-    bm = bmesh.new()
-    vi, vo = [], []
-    for i in range(seg + 1):
-        a = math.radians(a0 + (a1 - a0) * i / seg)
-        for rr, lst in ((r - w / 2, vi), (r + w / 2, vo)):
-            lst.append(bm.verts.new((cx + rr * math.cos(a), cy + rr * math.sin(a), 0)))
-    for i in range(seg):
-        bm.faces.new((vi[i], vi[i + 1], vo[i + 1], vo[i]))
-    ext = bmesh.ops.extrude_face_region(bm, geom=bm.faces[:])
-    for v in [g for g in ext['geom'] if isinstance(g, bmesh.types.BMVert)]:
-        v.co.z += depth
-    bmesh.ops.translate(bm, verts=bm.verts[:], vec=(0, 0, -depth / 2))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    return bpy.data.objects.new(name, me)
+def trace(mask):
+    """Contornos fechados (em cantos de píxel) de uma máscara binária."""
+    m = np.pad(mask, 1)
+    inside = m[1:-1, 1:-1]
+    edges = {}
+    def add(a, b):
+        edges.setdefault(a, []).append(b)
+    yy, xx = np.nonzero(inside & ~m[:-2, 1:-1])   # vizinho de baixo fora
+    for y, x in zip(yy, xx): add((x, y), (x + 1, y))
+    yy, xx = np.nonzero(inside & ~m[1:-1, 2:])    # direita
+    for y, x in zip(yy, xx): add((x + 1, y), (x + 1, y + 1))
+    yy, xx = np.nonzero(inside & ~m[2:, 1:-1])    # cima
+    for y, x in zip(yy, xx): add((x + 1, y + 1), (x, y + 1))
+    yy, xx = np.nonzero(inside & ~m[1:-1, :-2])   # esquerda
+    for y, x in zip(yy, xx): add((x, y + 1), (x, y))
+    loops = []
+    while edges:
+        start = next(iter(edges))
+        loop = [start]
+        cur = start
+        while True:
+            nxt = edges[cur].pop()
+            if not edges[cur]:
+                del edges[cur]
+            if nxt == start:
+                break
+            loop.append(nxt)
+            cur = nxt
+            if cur not in edges:
+                break
+        if len(loop) > 8:
+            loops.append(np.array(loop, dtype=np.float64))
+    return loops
 
-c = ring_sector('C', 48 * S, -48 * S, 22 * S, 7 * S, 40, 320, 0.9)
-link(c, M_WHITE, root); bevel(c, 0.06)
+def area(p):
+    x, y = p[:, 0], p[:, 1]
+    return 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
 
-# Traço da mira (x 60..78, y 46..50) e gema (losango de meia-diagonal 7 em (48,48)).
-def box(name, x0, x1, y0, y1, d):
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1)
-    for v in bm.verts:
-        v.co.x = (x0 + x1) / 2 * S + v.co.x * (x1 - x0) * S
-        v.co.y = -(y0 + y1) / 2 * S + v.co.y * (y1 - y0) * S
-        v.co.z *= d
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    return bpy.data.objects.new(name, me)
+def smooth(p, k=3, it=2):
+    for _ in range(it):
+        acc = np.zeros_like(p)
+        for d in range(-k, k + 1):
+            acc += np.roll(p, d, axis=0)
+        p = acc / (2 * k + 1)
+    return p
 
-bar = box('mira', 60, 78, 46, 50, 0.4)
-link(bar, M_NEON, root); bevel(bar, 0.04)
+def rdp(p, eps):
+    if len(p) < 3:
+        return p
+    a, b = p[0], p[-1]
+    ab = b - a
+    n = np.hypot(*ab)
+    d = np.abs(np.cross(ab, p - a)) / n if n > 0 else np.hypot(*(p - a).T)
+    i = int(np.argmax(d))
+    if d[i] > eps:
+        return np.vstack([rdp(p[:i + 1], eps)[:-1], rdp(p[i:], eps)])
+    return np.vstack([a, b])
 
-bm = bmesh.new()
-h = 7 * S
-top = bm.verts.new((0, 0, h * 0.9)); bot = bm.verts.new((0, 0, -h * 0.9))
-eq = [bm.verts.new((h * math.cos(a), h * math.sin(a), 0)) for a in (0, math.pi / 2, math.pi, 3 * math.pi / 2)]
-for i in range(4):
-    bm.faces.new((eq[i], eq[(i + 1) % 4], top)); bm.faces.new((eq[(i + 1) % 4], eq[i], bot))
-me = bpy.data.meshes.new('gema'); bm.to_mesh(me); bm.free()
-gem_pivot = bpy.data.objects.new('gema_pivot', None)
-col.objects.link(gem_pivot); gem_pivot.parent = root
-gem_pivot.location = P(48, 48)
-gem = link(bpy.data.objects.new('gema', me), M_NEON, gem_pivot)
-gem.rotation_euler = (0, math.pi / 2, 0)  # bico para a câmara visto de lado -> losango de frente
+def simplify(p, eps=0.35):
+    i = len(p) // 2  # fecha o anel dividindo em duas metades
+    return np.vstack([rdp(p[:i + 1], eps)[:-1], rdp(np.vstack([p[i:], p[:1]]), eps)[:-1]])
 
-def text(name, body, x, y, size, spacing, mat, depth):
-    cu = bpy.data.curves.new(name, 'FONT')
-    cu.body = body
-    cu.font = bpy.data.fonts.load(FONT)
-    cu.size = size * S
-    cu.space_character = spacing
+def logo_curve(name, mask, mat, depth):
+    cu = bpy.data.curves.new(name, 'CURVE')
+    cu.dimensions = '2D'
+    cu.fill_mode = 'BOTH'
     cu.extrude = depth
-    cu.bevel_depth = 0.012
+    cu.bevel_depth = 0.02
     cu.bevel_resolution = 2
+    n = 0
+    for loop in trace(mask):
+        if area(loop) < 40:
+            continue
+        pts = simplify(smooth(loop))
+        sp = cu.splines.new('POLY')
+        sp.points.add(len(pts) - 1)
+        for q, (x, y) in zip(sp.points, pts):
+            q.co = ((x - CX) * PXM, (y - CY) * PXM, 0, 1)
+        sp.use_cyclic_u = True
+        n += 1
+    print(name, 'contornos', n)
     o = bpy.data.objects.new(name, cu)
-    o.location = P(x, y)
     return link(o, mat, root)
 
-t1 = text('CLUTCH', 'CLUTCH', 96, 52, 40, 1.18, M_WHITE, 0.35)
-t2 = text('PVP', 'PVP', 98, 76, 15, 2.3, M_NEON, 0.2)
-
-
-bpy.context.view_layer.update()
-pts = []
-for o in (c, bar, t1, t2):
-    pts += [o.matrix_world @ Vector(b) for b in o.bound_box]
-mn = Vector((min(p.x for p in pts), min(p.y for p in pts), 0))
-mx = Vector((max(p.x for p in pts), max(p.y for p in pts), 0))
-centre = (mn + mx) / 2
-for o in root.children:
-    o.location -= centre
-print('LOGO size', mx - mn)
+white_obj = logo_curve('branco', white_mask, M_WHITE, 0.32)
+red_obj = logo_curve('vermelho', red_mask, M_NEON, 0.26)
+red_obj.location.z = 0.04  # néon ligeiramente à frente
 
 # ---------- fundo, luz, câmara ----------
 world = bpy.data.worlds.new('mundo'); scene.world = world
@@ -217,7 +241,7 @@ def area(name, loc, rot, energy, size, color=(1, 1, 1)):
     o = bpy.data.objects.new(name, ld); o.location = loc; o.rotation_euler = rot
     col.objects.link(o); return o
 
-area('chave', (-6, 5, 9), (math.radians(-25), math.radians(-30), 0), 900, 6)
+area('chave', (-6, 5, 9), (math.radians(-25), math.radians(-30), 0), 600, 6)
 area('recorte', (8, -4, 6), (math.radians(35), math.radians(45), 0), 500, 4, (1, 0.75, 0.78))
 area('cima', (0, 8, 4), (math.radians(-60), 0, 0), 250, 10)
 
@@ -239,8 +263,6 @@ for f in range(1, FRAMES + 2):
     w = 2 * math.pi * t
     root.rotation_euler = (math.radians(5) * math.sin(w + 0.6), math.radians(9) * math.sin(w), math.radians(0.8) * math.sin(w * 2))
     root.keyframe_insert('rotation_euler', frame=f)
-    gem_pivot.rotation_euler = (2 * math.pi * t, 0, 0)  # gema dá uma volta completa
-    gem_pivot.keyframe_insert('rotation_euler', frame=f)
     # brilho: entra pela esquerda aos 2 s e sai pela direita aos 4.5 s; fora disso está longe.
     k = (t - 0.22) / 0.33
     pos = -30 + 60 * k if 0 <= k <= 1 else (-30 if k < 0 else 30)
@@ -250,7 +272,7 @@ for f in range(1, FRAMES + 2):
         n.outputs[0].default_value = pos
         n.outputs[0].keyframe_insert('default_value', frame=f)
     pulse = 0.5 + 0.5 * math.cos(w)
-    neon_bsdf.inputs['Emission Strength'].default_value = 2.2 + 1.3 * pulse
+    neon_bsdf.inputs['Emission Strength'].default_value = 1.3 + 0.8 * pulse
     neon_bsdf.inputs['Emission Strength'].keyframe_insert('default_value', frame=f)
     halo_n.inputs[1].default_value = 0.5 + 0.25 * pulse
     halo_n.inputs[1].keyframe_insert('default_value', frame=f)
