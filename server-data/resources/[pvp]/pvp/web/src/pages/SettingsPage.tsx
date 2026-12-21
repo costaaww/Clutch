@@ -1,8 +1,8 @@
 import { t } from '../i18n'
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Result, Settings } from '../types'
 import { keyFromCode, keyLabel, useBinds } from '../binds'
-import { fetchNui } from '../hooks/useNui'
+import { fetchNui, isBrowser } from '../hooks/useNui'
 import { playTick, playToggle } from '../sfx'
 
 interface Props {
@@ -144,7 +144,7 @@ export function SettingsPage({ initial, weathers, hours, languages, keyOptions, 
           <>
             {(weathers.length > 0 || hours.length > 0) && (
               <div className="cfg-scene-card">
-                <Scene weather={weather?.id ?? 'CLEAR'} hour={hour?.id ?? 12} />
+                <LiveSky weather={weather?.id ?? 'CLEAR'} hour={hour?.id ?? 12} label={`${weather ? t(weather.label) : ''} · ${hour ? `${String(hour.id).padStart(2, '0')}:00` : ''}`} />
                 <div className="cfg-scene-controls">
                   {weathers.length > 0 && (
                     <Stepper label={t('Clima')} value={t(weather.label)} onPrev={() => stepWeather(-1)} onNext={() => stepWeather(1)}
@@ -255,28 +255,50 @@ function Stepper({ label, value, onPrev, onNext, prevLabel, nextLabel }: { label
   )
 }
 
-/** Pré-visualização do clima e da hora escolhidos: céu, sol/lua no arco do dia, nuvens, chuva, neve ou nevoeiro.
- *  É só um desenho do que se escolheu (o efeito real é no GTA, nas partidas). */
-function Scene({ weather, hour }: { weather: string; hour: number }) {
-  const night = hour >= 21 || hour < 5
-  const dusk = hour === 19 || hour === 6
-  const sky = night ? 'night' : dusk ? 'dusk' : 'day'
-  // posição no arco: 5h à esquerda, 12h perto do topo, 20h à direita; de noite a lua faz o mesmo arco (21h → 5h).
-  const p = night ? ((hour + 24 - 21) % 24) / 8 : Math.min(1, Math.max(0, (hour - 5) / 15))
-  const x = 8 + p * 84
-  const y = 72 - Math.sin(p * Math.PI) * 52
-  const cloudy = ['CLOUDS', 'OVERCAST', 'RAIN', 'THUNDER', 'XMAS', 'FOGGY'].includes(weather)
-  const dark = ['OVERCAST', 'RAIN', 'THUNDER'].includes(weather)
+/**
+ * Pré-visualização AO VIVO do clima e da hora das partidas: o fundo da NUI abre um recorte do tamanho desta moldura
+ * (classe sky-view no body + variáveis --sky-*) e o jogo mostra por ele a cidade com o clima e a hora escolhidos,
+ * aplicados com os mesmos natives das partidas (client/settings.lua, callback settings:sky). Ao sair repõe o lobby.
+ */
+function LiveSky({ weather, hour, label }: { weather: string; hour: number; label: string }) {
+  const frame = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const body = document.body
+    body.classList.add('sky-view')
+    const place = () => {
+      const r = frame.current?.getBoundingClientRect()
+      if (!r) return
+      body.style.setProperty('--sky-x', `${r.left}px`)
+      body.style.setProperty('--sky-y', `${r.top}px`)
+      body.style.setProperty('--sky-w', `${r.width}px`)
+      body.style.setProperty('--sky-h', `${r.height}px`)
+    }
+    // A secção entra a deslizar: acompanha a moldura durante a animação e depois em cada mudança de tamanho.
+    let raf = 0
+    const until = performance.now() + 700
+    const follow = () => { place(); if (performance.now() < until) raf = requestAnimationFrame(follow) }
+    follow()
+    const ro = new ResizeObserver(place)
+    if (frame.current) ro.observe(frame.current)
+    window.addEventListener('resize', place)
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+      window.removeEventListener('resize', place)
+      body.classList.remove('sky-view')
+      ;['--sky-x', '--sky-y', '--sky-w', '--sky-h'].forEach(v => body.style.removeProperty(v))
+      fetchNui('settings:sky', {})
+    }
+  }, [])
+
+  useEffect(() => { fetchNui('settings:sky', { weather, hour }) }, [weather, hour])
+
   return (
-    <div className={`cfg-scene sky-${sky} w-${weather.toLowerCase()} ${dark ? 'dark' : ''}`}>
-      {night && <span className="cfg-stars" />}
-      <span className={`cfg-orb ${night ? 'moon' : 'sun'}`} style={{ left: `${x}%`, top: `${y}%` }} />
-      {cloudy && <><span className="cfg-cloud c1" /><span className="cfg-cloud c2" /><span className="cfg-cloud c3" /></>}
-      {(weather === 'RAIN' || weather === 'THUNDER') && <span className="cfg-rain" />}
-      {weather === 'THUNDER' && <span className="cfg-flash" />}
-      {weather === 'XMAS' && <span className="cfg-snow" />}
-      {weather === 'FOGGY' && <span className="cfg-fog" />}
-      <span className="cfg-city" />
+    <div className="cfg-live" ref={frame}>
+      <span className="cfg-live-badge"><i />{t('Ao vivo')}</span>
+      <span className="cfg-live-label">{label}</span>
+      {isBrowser && <span className="cfg-live-note">{t('A imagem do jogo aparece aqui dentro do FiveM.')}</span>}
     </div>
   )
 }

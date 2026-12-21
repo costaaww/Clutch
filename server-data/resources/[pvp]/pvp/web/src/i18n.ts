@@ -583,6 +583,7 @@ const en: Record<string, string> = {
   'As tuas teclas de jogo': 'Your game keys',
   'Gravado automaticamente.': 'Saved automatically.',
   'Clima e hora das partidas. Só mudam no teu ecrã.': 'Match weather and time. Only change on your screen.',
+  'A imagem do jogo aparece aqui dentro do FiveM.': 'The game image shows here inside FiveM.',
 
   // Passe, amigos, chat, reports
   'Convidar amigos': "Invite friends",

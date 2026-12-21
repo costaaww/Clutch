@@ -482,7 +482,7 @@ local function sceneLoop()
         DisableAllControlActions(0)
         EnableControlAction(0, 249, true)
         HideHudAndRadarThisFrame()
-        NetworkOverrideClockTime(cfg.Hour, 0, 0)
+        NetworkOverrideClockTime(Lobby.skyHour or cfg.Hour, 0, 0) -- skyHour: pré-visualização das Definições (client/settings.lua)
         if GetGameTimer() >= nextPlates then
             nextPlates = GetGameTimer() + 250
             sendNameplates()
@@ -548,6 +548,7 @@ function Lobby.Leave()
     if PVP.Setting('boostFps') then SetWindSpeed(0.0) else SetWind(-1.0) end
     Lobby.ClearWeapon()
     if Podium then Podium.Hide() end -- pódio da aba Ranking (client/podium.lua)
+    if Lobby.ClearSky then Lobby.ClearSky() end -- pré-visualização do clima/hora (client/settings.lua)
 
     for _, entry in pairs(peds) do
         if entry.ped and DoesEntityExist(entry.ped) then DeleteEntity(entry.ped) end

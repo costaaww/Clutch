@@ -135,3 +135,43 @@ CreateThread(function()
         end
     end
 end)
+-- Definições → Gameplay: pré-visualização AO VIVO do clima e da hora das partidas. Enquanto a secção está aberta, a NUI
+-- abre um recorte no fundo e o jogo mostra por ele a cidade vista do topo da Maze Bank com o clima e a hora escolhidos,
+-- aplicados com os mesmos natives das partidas (client/game.lua: SetWeatherTypeNowPersist + SetOverrideWeather e
+-- NetworkOverrideClockTime, este via Lobby.skyHour no ciclo do lobby). data = { weather, hour } ou {} para sair.
+local validWeather, validHour = {}, {}
+for _, w in ipairs(Config.Settings.Weathers) do validWeather[w.id] = true end
+for _, h in ipairs(Config.Settings.Hours) do validHour[h.id] = true end
+local skyCam
+
+function Lobby.ClearSky()
+    Lobby.skyHour = nil
+    if not skyCam then return end
+    SetCamActive(skyCam, false)
+    DestroyCam(skyCam, false)
+    skyCam = nil
+    local base = Config.Lobby.Weather
+    SetWeatherTypeNowPersist(base)
+    SetOverrideWeather(base)
+    Lobby.RestoreCamera() -- só se o lobby ainda estiver aberto
+end
+
+RegisterNUICallback('settings:sky', function(data, cb)
+    cb({})
+    local weather = type(data) == 'table' and data.weather
+    local hour = type(data) == 'table' and tonumber(data.hour)
+    if not Lobby.open or not validWeather[weather] or not validHour[hour] then return Lobby.ClearSky() end
+    if not skyCam then
+        -- Por cima do sítio da câmara do lobby (à frente dos PEDs), virada para o mesmo lado (norte: centro e
+        -- Vinewood), alta o suficiente para os PEDs ficarem fora do enquadramento.
+        local o = Config.Lobby.Origin
+        local h = math.rad(o.w)
+        local pos = vec3(o.x - math.sin(h) * 6.0, o.y + math.cos(h) * 6.0, o.z + 7.0)
+        skyCam = CreateCamWithParams('DEFAULT_SCRIPTED_CAMERA', pos.x, pos.y, pos.z, -6.0, 0.0, o.w + 180.0, 55.0, false, 2)
+        SetCamActive(skyCam, true)
+        RenderScriptCams(true, false, 0, true, true)
+    end
+    SetWeatherTypeNowPersist(weather)
+    SetOverrideWeather(weather)
+    Lobby.skyHour = math.tointeger(hour)
+end)
