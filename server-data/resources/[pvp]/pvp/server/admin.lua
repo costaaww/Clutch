@@ -757,6 +757,87 @@ do -- autoverificação (código de teste temporário: não depende do que está
     assert(#Store.BoxIds({}, 'amberforge', 5) == 5)
 end
 
+-- ---------------------------------------------------------------------------
+-- pvpcodigo (só na consola do servidor / do painel): códigos sem restart, guardados em pvp_codes e juntados a
+-- Config.Codes em memória. Os da config (shared/config.lua) continuam a valer e não se mexem por aqui.
+--   pvpcodigo add <codigo> <caixa> <qtd 1-100> [chaves 0-100] [AAAA-MM-DD último dia]
+--   pvpcodigo del <codigo>    |    pvpcodigo list
+
+--- Valida os argumentos de "add": devolve { code, crate, boxes, keys, ends } ou nil, erro.
+function Store.ParseCodeArgs(args)
+    local code = type(args[1]) == 'string' and args[1]:lower() or ''
+    if #code < 1 or #code > 32 or not code:match('^[%w_%-]+$') then return nil, 'código inválido (letras, números, _ ou -, até 32)' end
+    local crate = Store.Crate(args[2])
+    if not crate then
+        local ids = {}
+        for _, c in ipairs(Store.Crates) do ids[#ids + 1] = c.id end
+        return nil, 'caixa desconhecida (' .. table.concat(ids, ', ') .. ')'
+    end
+    local boxes, keys = math.tointeger(tonumber(args[3])), args[4] and math.tointeger(tonumber(args[4])) or 0
+    if not boxes or boxes < 1 or boxes > 100 then return nil, 'quantidade de caixas entre 1 e 100' end
+    if not keys or keys < 0 or keys > 100 then return nil, 'chaves entre 0 e 100' end
+    local ends
+    if args[5] then
+        if not tostring(args[5]):match('^%d%d%d%d%-%d%d%-%d%d$') or not codeTime(args[5] .. ' 23:59:59') then return nil, 'data AAAA-MM-DD' end
+        ends = args[5] .. ' 23:59:59'
+    end
+    return { code = code, crate = crate.id, boxes = boxes, keys = keys, ends = ends }
+end
+
+local function dbCode(row) return { crate = row.crate_id, boxes = math.tointeger(row.boxes), keys = math.tointeger(row.free_keys), ends = row.ends, db = true } end
+
+CreateThread(function()
+    while not PVP.dbReady do Wait(100) end
+    local n = 0
+    for _, row in ipairs(MySQL.query.await('SELECT code, crate_id, boxes, free_keys, ends FROM pvp_codes') or {}) do
+        if not Config.Codes[row.code] then Config.Codes[row.code] = dbCode(row) n = n + 1 end
+    end
+    if n > 0 then print(('[pvp] códigos da consola carregados: %d'):format(n)) end
+end)
+
+RegisterCommand('pvpcodigo', function(src, args)
+    if src ~= 0 then return end
+    local action = args[1]
+    if action == 'add' then
+        local c, err = Store.ParseCodeArgs({ args[2], args[3], args[4], args[5], args[6] })
+        if not c then return print('[pvp] pvpcodigo: ' .. err) end
+        local cur = Config.Codes[c.code]
+        if cur and not cur.db then return print('[pvp] pvpcodigo: ' .. c.code .. ' já existe na config (shared/config.lua)') end
+        MySQL.prepare.await([[INSERT INTO pvp_codes (code, crate_id, boxes, free_keys, ends) VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE crate_id = VALUES(crate_id), boxes = VALUES(boxes), free_keys = VALUES(free_keys), ends = VALUES(ends)]],
+            { c.code, c.crate, c.boxes, c.keys, c.ends })
+        Config.Codes[c.code] = dbCode({ crate_id = c.crate, boxes = c.boxes, free_keys = c.keys, ends = c.ends })
+        print(('[pvp] código %s ativo: %dx %s, %d chaves, %s (uma vez por jogador)'):format(c.code:upper(), c.boxes, c.crate, c.keys, c.ends and ('até ' .. c.ends) or 'sem data limite'))
+    elseif action == 'del' then
+        local code = type(args[2]) == 'string' and args[2]:lower() or ''
+        local cur = Config.Codes[code]
+        if not cur then return print('[pvp] pvpcodigo: código não existe') end
+        if not cur.db then return print('[pvp] pvpcodigo: ' .. code .. ' está na config (shared/config.lua); tira-o de lá') end
+        MySQL.prepare.await('DELETE FROM pvp_codes WHERE code = ?', { code })
+        Config.Codes[code] = nil
+        print('[pvp] código ' .. code:upper() .. ' apagado (quem já o usou fica com o que recebeu)')
+    elseif action == 'list' then
+        local lines = { '[pvp] códigos:' }
+        for code, d in pairs(Config.Codes) do
+            local used = MySQL.scalar.await('SELECT COUNT(*) FROM pvp_codes_used WHERE code = ?', { code }) or 0
+            lines[#lines + 1] = ('[pvp]   %s | %dx %s | %d chaves | %s | %s | usado %d vezes'):format(code:upper(), d.boxes or 0, tostring(d.crate),
+                d.keys or 0, d.ends and ('até ' .. d.ends) or 'sem data limite', d.db and 'consola' or 'config', used)
+        end
+        print(table.concat(lines, '\n'))
+    else
+        print('[pvp] uso: pvpcodigo add <codigo> <caixa> <qtd> [chaves] [AAAA-MM-DD fim] | pvpcodigo del <codigo> | pvpcodigo list')
+    end
+end, false)
+
+do -- autoverificação dos argumentos de pvpcodigo add
+    local ok = Store.ParseCodeArgs({ 'NATAL', 'amberforge', '3' })
+    assert(ok and ok.code == 'natal' and ok.boxes == 3 and ok.keys == 0 and ok.ends == nil)
+    ok = Store.ParseCodeArgs({ 'x', 'amberforge', '2', '1', '2026-12-31' })
+    assert(ok and ok.keys == 1 and ok.ends == '2026-12-31 23:59:59')
+    assert(not Store.ParseCodeArgs({ 'x', 'nada', '3' }) and not Store.ParseCodeArgs({ 'x', 'amberforge', '0' }))
+    assert(not Store.ParseCodeArgs({ 'a b', 'amberforge', '3' }) and not Store.ParseCodeArgs({ 'x', 'amberforge', '3', '0', '31-12-2026' }))
+end
+
 --- Usa um código do servidor (Config.Codes). Também chamado pelo resgate Tebex quando o código não é tbx-….
 function Store.RedeemCode(src, data)
     local p = PVP.Players[src]

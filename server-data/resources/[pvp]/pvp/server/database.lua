@@ -193,6 +193,16 @@ function DB.Migrate()
   `used_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`identifier`, `code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    -- Códigos criados na consola (pvpcodigo add): juntam-se a Config.Codes. Sem FK (MariaDB da VPS).
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_codes` (
+  `code` VARCHAR(32) NOT NULL,
+  `crate_id` VARCHAR(32) NOT NULL,
+  `boxes` SMALLINT UNSIGNED NOT NULL,
+  `free_keys` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `ends` VARCHAR(19) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
     -- Chaves grátis por caixa (dadas pelos códigos): abrir uma caixa dessas gasta uma chave antes de cobrar Coins.
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_crate_keys` (
   `identifier` VARCHAR(60) NOT NULL,

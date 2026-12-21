@@ -351,6 +351,9 @@ Config.Crates = {
 Config.Codes = {
     abertura = { starts = '2026-12-18 00:00:00', ends = '2026-12-18 23:59:59', crate = 'amberforge', boxes = 5, keys = 5 },
     samurai = { crate = 'candyrush', boxes = 3, keys = 0 }, -- sem datas = sempre ativo (uma vez por jogador)
+    justino = { crate = 'amberforge', boxes = 3, keys = 0 },
+    -- Sem restart: na consola do servidor, pvpcodigo add <codigo> <caixa> <qtd> [chaves] [AAAA-MM-DD fim] / del / list
+    -- (ficam na tabela pvp_codes e juntam-se a esta lista ao arrancar).
 }
 
 Config.Clothing = {
