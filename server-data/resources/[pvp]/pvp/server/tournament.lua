@@ -267,7 +267,6 @@ local function migrate()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
 end
 
-local MAX_CASTERS = 5
 local casters = {} -- { { discord, nome } } (pvp_tournament_casters)
 local casterSet = {} -- [discord] = true
 
@@ -738,7 +737,7 @@ function ACTIONS.casterAdd(data, by)
     local d = discordId(data.membro)
     if not d then return fail('Escolhe um membro do Discord.') end
     if casterSet[d] then return fail(('<@%s> já é caster.'):format(d)) end
-    if #casters >= MAX_CASTERS then return fail(('Já há %d casters (o máximo). Tira um com `/torneio caster remover`.'):format(MAX_CASTERS)) end
+    -- Sem limite de casters (Antonio, 21/12).
     MySQL.insert.await('INSERT IGNORE INTO pvp_tournament_casters (discord, nome, criado_por) VALUES (?, ?, ?)',
         { d, cleanName(data.nome, 1, 64), by })
     loadCasters()
