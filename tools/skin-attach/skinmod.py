@@ -165,7 +165,8 @@ for model in models:
             # (the rays above stop early when the grip or trigger guard is close behind the mag)
             cx = bx + k * (zcut - bzm)
             ups = [ray((cx + d, 0, zcut - 0.05), (0, 0, 1)) for d in (-(L / 2 + 0.006), L / 2 + 0.006)]
-            ups = [h.z for h in ups if h and h.z < zcut + 0.06]  # higher than 6 cm is inside the receiver, not its underside
+            reach = 0.09  # the whole visible magazine comes off: up to the underside of the gun
+            ups = [h.z for h in ups if h and h.z < zcut + reach]  # higher than that is inside the receiver, not its underside
             if ups and max(ups) > zcut and not grip_mag:
                 zcut = max(ups) - 0.001
             if grip_mag:  # the grip panels are long faces: split them at the cut so the lower part can move
@@ -187,6 +188,12 @@ for model in models:
             mf += [f for f in bm.faces if f.index not in remove and f.index not in got and all(low_band(v.co) for v in f.verts)]
             rec['zcut'] = round(zcut, 4)
             rec['magwell'] = [round(bx + k * (zcut - bzm), 4), 0, round(zcut, 4)]
+            # drums: the GTA drum's sides rise beside the magazine up to the underside of the gun, so they line up
+            # with the underside next to the mag (not with the bottom of a magwell sleeve)
+            mx_ = bx + k * (zcut - bzm)
+            sides = [ray((mx_ + dx, dy, zcut - 0.1), (0, 0, 1)) for dy in (-0.045, -0.035, 0.035, 0.045) for dx in (-0.01, 0.01)]
+            sides = [h.z for h in sides if h and zcut < h.z < zcut + 0.12]
+            rec['drumwell'] = [round(mx_, 4), 0, round(min(sides) if sides else zcut, 4)]
             rec['mag_piece'] = 'w_vg_pc_mag_' + model[5:]
             rec['magx'] = 'w_vg_at_magx_' + model[5:]
             r1, rec['magbb'] = piece(bm, mf, rec['mag_piece'], None)

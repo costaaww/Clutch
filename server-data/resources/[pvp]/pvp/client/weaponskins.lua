@@ -70,7 +70,7 @@ local function build(model, coords, far)
         print(('^3[pvp] skin %s não carregou (o modelo não está no jogo: faz refresh, restart pvp e volta a entrar)^7'):format(model))
         return
     end
-    local o = { skin = s, theme = s.t, model = model, spins = {}, parts = {} }
+    local o = { skin = s, theme = s.t, model = model, spins = {}, parts = {}, mags = {} }
     local function spawn(name)
         local e = CreateObjectNoOffset(joaat(name), coords.x, coords.y, coords.z, false, false, false)
         SetEntityCollision(e, false, false)
@@ -175,7 +175,7 @@ local function setParts(o, list, far)
     local key = table.concat(names, ',')
     if o.partsKey == key then return end
     for _, e in ipairs(o.parts) do if DoesEntityExist(e) then DeleteEntity(e) end end
-    o.parts, o.partsKey = {}, key
+    o.parts, o.partsKey, o.mags, o.clipOn = {}, key, {}, nil
     if not DoesEntityExist(o.body) then return end
     local at = GetEntityCoords(o.body)
     for _, w in ipairs(want) do
@@ -186,17 +186,10 @@ local function setParts(o, list, far)
             SetEntityAsMissionEntity(e, true, true)
             release(joaat(name))
             if far then SetEntityLodDist(e, 10000) end
-            -- o carregador vai preso ao osso do carregador da arma (WAPClip): assim sai da arma ao recarregar, como o normal
-            local clip = isMag and o.gun and DoesEntityExist(o.gun) and GetEntityBoneIndexByName(o.gun, 'WAPClip') or -1
-            if clip ~= -1 and o.goff then
-                local w = GetWorldPositionOfEntityBone(o.gun, clip)
-                local b = GetOffsetFromEntityGivenWorldCoords(o.gun, w.x, w.y, w.z)
-                local off = o.goff + pos - b
-                AttachEntityToEntity(e, o.gun, clip, off.x, off.y, off.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
-            else
-                AttachEntityToEntity(e, o.body, -1, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
-            end
+            AttachEntityToEntity(e, o.body, -1, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
             o.parts[#o.parts + 1] = e
+            -- carregadores: seguem o carregador do GTA (que sai da arma e vai para a mão ao recarregar), ver followClip
+            if isMag then o.mags[#o.mags + 1] = { ent = e, pos = pos, rot = rot } end
         end
     end
 end
@@ -352,6 +345,69 @@ end)
 -- Os carregadores e acessórios normais do GTA são objetos à parte, presos à arma (e à mão ao recarregar):
 -- escondem-se para não aparecerem ao lado das peças da skin (ex.: dois carregadores na mão ao recarregar).
 local lastScan = 0
+
+-- Modelos dos carregadores do GTA de cada arma (normal, alargado e tambor).
+local clipModels = {}
+local function clipsOf(weaponId)
+    local set = clipModels[weaponId]
+    if set then return set end
+    set = {}
+    local w = Weapons.ById[weaponId]
+    local comps = { ('COMPONENT_%s_CLIP_01'):format(w.hash:sub(8)) }
+    for _, a in ipairs(Loadout.Weapons[weaponId] or {}) do
+        if a.slot == 'mag' then comps[#comps + 1] = a.component end
+    end
+    for _, c in ipairs(comps) do
+        local m = GetWeaponComponentTypeModel(joaat(c))
+        if m and m ~= 0 then set[m] = true end
+    end
+    clipModels[weaponId] = set
+    return set
+end
+
+--- O carregador da skin vai atrás do carregador do GTA: na arma, na mão ao recarregar, ou fica escondido
+--- enquanto a mão ainda não tem o novo. Assim sai da arma na animação de recarregar.
+local function followClip(ped, r)
+    local o = r.obj
+    if not o.mags or #o.mags == 0 then return end
+    local a = SkinAttach.Anchors[r.model]
+    if not a or not o.goff then return end
+    local set = clipsOf(a.weapon)
+    local gunClip, handClip
+    for _, obj in ipairs(GetGamePool('CObject')) do
+        if set[GetEntityModel(obj)] then
+            local att = GetEntityAttachedTo(obj)
+            if att == r.gun then gunClip = obj elseif att == ped then handClip = obj end
+        end
+    end
+    local reloading = IsPedReloading(ped)
+    local target = reloading and handClip or gunClip
+    if gunClip and not reloading and not o.clipRel then
+        -- onde está o carregador do GTA na arma, para a peça da skin ficar no mesmo sítio em relação a ele
+        local c = GetEntityCoords(gunClip)
+        o.clipRel = GetOffsetFromEntityGivenWorldCoords(r.gun, c.x, c.y, c.z)
+    end
+    local key = target or (reloading and 'hidden') or 'body'
+    if o.clipOn == key then return end
+    o.clipOn = key
+    for _, m in ipairs(o.mags) do
+        if DoesEntityExist(m.ent) then
+            DetachEntity(m.ent, false, false)
+            if key == 'hidden' then
+                SetEntityAlpha(m.ent, 0, false)
+            else
+                ResetEntityAlpha(m.ent)
+                if target and o.clipRel then
+                    local off = o.goff + m.pos - o.clipRel
+                    AttachEntityToEntity(m.ent, target, -1, off.x, off.y, off.z, m.rot.x, m.rot.y, m.rot.z, false, false, false, false, 2, true)
+                else
+                    AttachEntityToEntity(m.ent, o.body, -1, m.pos.x, m.pos.y, m.pos.z, m.rot.x, m.rot.y, m.rot.z, false, false, false, false, 2, true)
+                end
+            end
+        end
+    end
+end
+
 local function hideExtras(ped, r)
     local ours = { [r.obj.body] = true }
     for _, e in ipairs(r.obj.parts) do ours[e] = true end
@@ -373,7 +429,8 @@ CreateThread(function()
             if DoesEntityExist(r.gun) and DoesEntityExist(r.obj.body) then
                 busy = true
                 hide(r.gun, true) -- o jogo volta a mostrar a arma em algumas ações
-                if scan or IsPedReloading(ped) then hideExtras(ped, r) end
+                if IsPedReloading(ped) then r.reloadUntil = GetGameTimer() + 1500 end
+                if scan or (r.reloadUntil or 0) > GetGameTimer() then hideExtras(ped, r) followClip(ped, r) end
                 animate(r.obj)
             end
         end
