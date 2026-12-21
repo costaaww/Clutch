@@ -890,10 +890,37 @@ end
 
 -- ------------------------------------------------------------------ vistas
 
+-- Fuso da hora do torneio (data_inicio é escrita pela staff na hora de Portugal). A VPS está noutro fuso (Berlim):
+-- sem isto, "18:00" era lido como 18:00 de Berlim = 17:00 de Lisboa (21/12). Convar pvp_torneio_utc = diferença para
+-- UTC em horas da hora escrita no torneio (Lisboa: 0 no inverno, 1 no verão). Vazio = hora local da VPS (como antes).
+--- Segundos (os.time) do instante 'AAAA-MM-DD HH:MM' lido no fuso do torneio, ou nil.
+function Tournament.StartTs(txt, utcHours)
+    local y, mo, d, h, mi = tostring(txt or ''):match('^(%d+)-(%d+)-(%d+) (%d+):(%d+)')
+    if not y then return nil end
+    local ts = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = 0 })
+    if utcHours == nil then
+        local raw = GetConvar and GetConvar('pvp_torneio_utc', '') or ''
+        utcHours = tonumber(raw)
+    end
+    if not utcHours then return ts end
+    -- os.time leu os campos como hora local da VPS: corrige pela diferença entre o fuso local (nesse dia) e o do torneio.
+    local localOffset = os.difftime(ts, os.time(os.date('!*t', ts)))
+    if os.date('*t', ts).isdst then localOffset = localOffset + 3600 end
+    return math.floor(ts + localOffset - utcHours * 3600)
+end
+do
+    local base = Tournament.StartTs('2026-12-21 18:00', nil)
+    local lisbon = Tournament.StartTs('2026-12-21 18:00', 0)
+    local utc = os.time({ year = 2026, month = 12, day = 21, hour = 18, min = 0, sec = 0 })
+    utc = utc + os.difftime(utc, os.time(os.date('!*t', utc))) -- 18:00 UTC em segundos
+    assert(lisbon == utc, 'a hora escrita lê-se no fuso do torneio (UTC+0 = Lisboa no inverno)')
+    assert(Tournament.StartTs('2026-12-21 18:00', 1) == utc - 3600 and base ~= nil and Tournament.StartTs('lixo', 0) == nil)
+end
+
 local function dateParts(txt)
     local y, mo, d, h, mi = tostring(txt or ''):match('^(%d+)-(%d+)-(%d+) (%d+):(%d+)')
     if not y then return nil end
-    local ts = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi) })
+    local ts = Tournament.StartTs(txt)
     return { year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi),
         wday = tonumber(os.date('%w', ts)), startsIn = ts - os.time() }
 end
@@ -1031,9 +1058,7 @@ local warnedNoBracket = false
 
 --- Hora de início do torneio (segundos) a partir de state.data ('AAAA-MM-DD HH:MM'), ou nil.
 local function startTime(t)
-    local y, mo, d, h, mi = tostring(t and t.data or ''):match('^(%d+)-(%d+)-(%d+) (%d+):(%d+)')
-    if not y then return nil end
-    return os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = 0 })
+    return Tournament.StartTs(t and t.data)
 end
 
 --- O que fazer com as partidas "pronto" (pura, testada no fim). present[teamId] = algo (a equipa está na fila).
