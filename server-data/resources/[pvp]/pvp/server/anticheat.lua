@@ -375,10 +375,26 @@ function requestClip(src, reportId)
     TriggerClientEvent('pvp:ac:clip', src, reportId, A.ClipSeconds)
 end
 
+local lastHitBy = {} -- [atirador] = GetGameTimer() do último acerto num jogador
+local snaps = {}     -- [atirador] = { at, angle } do último salto de mira (pvp:ac:snap)
+local SNAP_MATCH = 600 -- ms entre o salto de mira e o acerto para contarem juntos
+
+local function snapHit(attacker, angle)
+    record(attacker)
+    Anticheat.Detect(attacker, 'aimsnap', ('mira rodou %.0f° num instante e acertou'):format(angle))
+end
+
 --- Acerto de um jogador noutro, já validado em server/game.lua (weaponDamageEvent).
 function Anticheat.Hit(attacker, victim, headshot, matchId)
+    local now = GetGameTimer()
     lastHits[victim] = lastHits[victim] or {}
-    lastHits[victim][attacker] = GetGameTimer()
+    lastHits[victim][attacker] = now
+    lastHitBy[attacker] = now
+    local snap = snaps[attacker]
+    if snap and now - snap.at <= SNAP_MATCH then
+        snaps[attacker] = nil
+        snapHit(attacker, snap.angle)
+    end
     local s = aimStats[attacker]
     if not s or s.match ~= matchId then
         s = { match = matchId, hits = 0, heads = 0 }
@@ -418,6 +434,21 @@ RegisterNetEvent('pvp:ac:hit', function(attacker, los, angle)
     record(attacker)
     local victim = PVP.Players[src]
     Anticheat.Detect(attacker, kind, ('%s em %s'):format(detail, victim and victim.name or ('#' .. src)))
+end)
+
+-- O jogo do atirador diz que a mira saltou muitos graus mesmo antes de disparar. Só conta se acertou num jogador
+-- (agora ou nos ms seguintes): um salto de mira para o vazio não é aimbot.
+RegisterNetEvent('pvp:ac:snap', function(angle)
+    local src = source
+    angle = tonumber(angle)
+    if not angle or angle < A.SnapAngle or angle > 360 or not Utils.Throttle(src, 'ac:snap', 200) then return end
+    local game, pl = Game.PlayerState(src)
+    if not pl or pl.left or not pl.alive or game.phase ~= 'live' then return end
+    if lastHitBy[src] and GetGameTimer() - lastHitBy[src] <= SNAP_MATCH then
+        lastHitBy[src] = nil
+        return snapHit(src, angle)
+    end
+    snaps[src] = { at = GetGameTimer(), angle = angle }
 end)
 
 -- Clip pedido depois de um report: frames { t = ms antes do pedido (negativo), img = data URI } → pvp_report_clips.
@@ -528,6 +559,7 @@ AddEventHandler('playerDropped', function()
     local src = source
     strikes[src], punished[src], heartbeat[src] = nil, nil, nil
     aimStats[src], lastHits[src], recordUntil[src], clipWanted[src], culled[src] = nil, nil, nil, nil, nil
+    lastHitBy[src], snaps[src] = nil, nil
     for key in pairs(lastLog) do
         if key:match('^(%d+):') == tostring(src) then lastLog[key] = nil end
     end

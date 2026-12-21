@@ -7,7 +7,7 @@
 //   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
 //   /staff aviso mensagem:<texto> | kick jogador:#N [motivo] | painel     (só staff, server/admin.lua; painel → server/screens.lua)
 //   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar confirmar:True / ver / reabrir | resultado | terminar
-//            | partida iniciar (uma de cada vez) | teste (1v1 do modo torneio) | caster adicionar/remover/lista   (só staff, server/tournament.lua)
+//            | partida iniciar (uma de cada vez) | caster adicionar/remover/lista   (só staff, server/tournament.lua)
 //   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
 // /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
 // mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
@@ -115,11 +115,6 @@ const COMMANDS = [{
         ] },
         { type: 2, name: 'partida', description: 'Partidas no servidor', options: [
             { type: 1, name: 'iniciar', description: 'Meter as duas equipas numa partida 2v2 (uma de cada vez; o vencedor grava-se sozinho)', options: [matchOption()] },
-        ] },
-        { type: 1, name: 'teste', description: 'Teste 1v1 do modo torneio (todas as regras; não conta para o bracket nem MMR)', options: [
-            { type: 6, name: 'jogador1', description: 'Primeiro jogador (ligado e no lobby)', required: true },
-            { type: 6, name: 'jogador2', description: 'Segundo jogador (ligado e no lobby)', required: true },
-            { type: 4, name: 'rondas', description: 'Rondas de cada lado (1 a 5; por omissão 5)', required: false, min_value: 1, max_value: 5 },
         ] },
         { type: 2, name: 'caster', description: 'Quem faz a live: assiste às partidas do torneio no jogo', options: [
             { type: 1, name: 'adicionar', description: 'Dar acesso de caster (entra a assistir cada partida do torneio)', options: [
@@ -629,7 +624,6 @@ const TOURNEY_ACTIONS = {
     'resultado': (o) => ['result', { partida: o.partida, vencedor: o.vencedor, pontos: o.pontos }],
     'terminar': (o) => ['finish', { forcar: o.forcar === true }],
     'partida iniciar': (o) => ['start', { partida: o.partida }],
-    'teste': (o) => ['test', { p1: o.jogador1, p2: o.jogador2, rondas: o.rondas }],
     'caster adicionar': (o, it) => ['casterAdd', { membro: o.membro, nome: resolvedName(it, o.membro) }],
     'caster remover': (o) => ['casterRemove', { membro: o.membro }],
 };

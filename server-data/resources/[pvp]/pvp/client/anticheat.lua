@@ -164,6 +164,39 @@ AddEventHandler('gameEventTriggered', function(name, args)
     end)
 end)
 
+-- Aimbot de câmara: a mira roda muitos graus nos ms antes de um tiro. Lê-se a câmara a cada frame durante a ronda e,
+-- ao disparar, manda o maior salto dos últimos SnapWindow ms. O servidor só conta se o tiro acertou num jogador.
+local function angleDiff(a, b)
+    local d = (a - b) % 360.0
+    return d > 180.0 and 360.0 - d or d
+end
+
+CreateThread(function()
+    local hist, lastSent = {}, 0
+    while true do
+        if C.Enabled and live() then
+            local now, rot = GetGameTimer(), GetGameplayCamRot(2)
+            hist[#hist + 1] = { at = now, x = rot.x, z = rot.z }
+            while hist[1] and now - hist[1].at > (A.SnapWindow or 80) do table.remove(hist, 1) end
+            if IsPedShooting(PlayerPedId()) and now - lastSent > 250 then
+                local worst = 0.0
+                for _, h in ipairs(hist) do
+                    local dz, dx = angleDiff(rot.z, h.z), angleDiff(rot.x, h.x)
+                    worst = math.max(worst, math.sqrt(dz * dz + dx * dx))
+                end
+                if worst >= (A.SnapAngle or 35.0) then
+                    lastSent = now
+                    TriggerServerEvent('pvp:ac:snap', worst)
+                end
+            end
+            Wait(0)
+        else
+            hist = {}
+            Wait(500)
+        end
+    end
+end)
+
 -- Gravação do ecrã (só de quem o servidor marcou como suspeito): frames pequenos dos últimos segundos, em memória.
 local recordUntil, frames, recording = 0, {}, false
 

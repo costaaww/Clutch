@@ -1012,6 +1012,7 @@ Config.Anticheat = {
         magicbullet = { action = 'log', strikes = 6, label = 'Magic bullet (acertos sem linha de vista)' }, -- 20/12: 4→6 e raios novos
         silentaim   = { action = 'log', strikes = 4, label = 'Silent aim (acertos para onde não está virado)' },
         aimbot      = { action = 'log', strikes = 1, label = 'Aimbot (percentagem de headshots anormal)' },
+        aimsnap     = { action = 'log', strikes = 3, label = 'Aimbot (mira a saltar para o alvo antes de acertar)' },
         resource   = { action = 'kick', strikes = 1, label = 'Recurso do servidor parado no client' },
     },
     Limits = {
@@ -1028,11 +1029,15 @@ Config.Anticheat = {
     -- Mira e anti-ESP (server/anticheat.lua secção 4, client/anticheat.lua)
     Aim = {
         CullRadius = 250.0,     -- anti-ESP: numa ronda, vivo, só se recebe quem está a menos disto (0 = normal do OneSync, 424 m)
-        SilentAngle = 75.0,     -- graus entre para onde o atirador está virado e a vítima (visto no jogo da vítima)
-        HeadshotMinHits = 25,   -- aimbot: acertos em jogadores na partida antes de contar a percentagem…
-        HeadshotRatio = 0.65,   -- …e a partir desta fração na cabeça conta (jogadores bons andam pelos 0,25–0,40)
-        RecordMinHits = 10,     -- começa a gravar o ecrã a partir de 10 acertos com RecordRatio na cabeça
+        SilentAngle = 60.0,     -- graus entre para onde o atirador está virado e a vítima (visto no jogo da vítima); 21/12: era 75
+        -- Aimbot por headshots. 21/12: com o antitank um tiro na cabeça mata, por isso um aimbot faz 1 acerto por kill e
+        -- nunca chegava aos 25 acertos de antes numa partida (o Antonio testou com aimbot no máximo e não houve report).
+        HeadshotMinHits = 8,    -- acertos em jogadores na partida antes de contar a percentagem…
+        HeadshotRatio = 0.7,    -- …e a partir desta fração na cabeça conta (tiros no corpo precisam de vários acertos)
+        RecordMinHits = 3,      -- começa a gravar o ecrã a partir de 3 acertos com RecordRatio na cabeça
         RecordRatio = 0.5,
+        SnapAngle = 35.0,       -- aimbot de câmara: graus que a mira roda nos ~80 ms antes de um tiro que acerta
+        SnapWindow = 80,
         RecordSeconds = 120,    -- o suspeito grava durante isto depois do último sinal
         ClipSeconds = 10,       -- duração do clip guardado no report
         ClipFps = 8,            -- 20/12 (Antonio): mais fluido; era 3. Cada captura custa uns ms ao suspeito, por isso não mais.
@@ -1042,7 +1047,7 @@ Config.Anticheat = {
         MaxFrameBytes = 90000,
         MaxClipBytes = 4000000,
         ClipDays = 30,          -- clips mais antigos são apagados no arranque
-        ClipKinds = { magicbullet = true, silentaim = true, aimbot = true },
+        ClipKinds = { magicbullet = true, silentaim = true, aimbot = true, aimsnap = true },
     },
     -- Eventos que só menus de batota disparam (de recursos que este servidor NÃO tem). Disparar um = honeypot.
     -- Nunca pôr aqui eventos de recursos instalados (es_extended, esx_skin, ox_lib, pma-voice…).
