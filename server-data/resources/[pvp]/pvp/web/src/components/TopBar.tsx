@@ -40,13 +40,13 @@ export function TopBar(props: Props) {
 type NavItem = { id: Tab; label: string; icon: ReactNode }
 const NAV_LEFT: NavItem[] = [
   { id: 'loadout', label: 'Loadout', icon: <CrosshairIcon size={22} /> },
-  { id: 'pass', label: 'Passe', icon: <PassIcon size={22} /> },
   { id: 'wardrobe', label: 'Vestuário', icon: <ShirtIcon size={22} /> },
   { id: 'inventory', label: 'Inventário', icon: <BackpackIcon size={22} /> },
   { id: 'ranking', label: 'Ranking', icon: <ChartIcon size={22} /> },
 ]
 const NAV_RIGHT: NavItem[] = [
   { id: 'tournament', label: 'Torneio', icon: <TrophyIcon size={22} /> },
+  { id: 'pass', label: 'Passe', icon: <PassIcon size={22} /> },
   { id: 'shop', label: 'Loja', icon: <CartIcon size={22} /> },
   { id: 'settings', label: 'Definições', icon: <GearIcon size={22} /> },
 ]
@@ -66,7 +66,7 @@ function NavBar({ tab, onTab, profile, friendsOpen, onFriends, admin, avatar, on
       </div>
 
       <button className={`nav-play ${tab === 'play' ? 'active' : ''}`} onClick={() => onTab('play')}>
-        <span>{t('Jogar')}</span>
+        <span><i />{t('Jogar')}<i /></span>
       </button>
 
       <div className="navbar-side right">
@@ -82,12 +82,13 @@ function NavBar({ tab, onTab, profile, friendsOpen, onFriends, admin, avatar, on
           <CoinIcon size={18} />
           <span>{formatNumber(profile.coins)}</span>
         </button>
-        <button className={`nav-ico nav-friends ${friendsOpen ? 'active' : ''}`} data-tip={t('Amigos')} aria-label={t('Amigos')} onClick={onFriends}>
-          <UsersIcon size={20} />
-        </button>
+        {/* Perfil com o botão dos amigos ao pé do nome (como na barra clássica). */}
         <div className="nav-profile">
           <Avatar src={avatar} name={profile.name} size={30} />
           <div className="profile-name">{profile.name}</div>
+          <button className={`nav-friends ${friendsOpen ? 'active' : ''}`} data-tip={t('Amigos')} aria-label={t('Amigos')} onClick={onFriends}>
+            <UsersIcon size={18} />
+          </button>
         </div>
       </div>
     </header>

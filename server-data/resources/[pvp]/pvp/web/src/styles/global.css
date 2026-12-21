@@ -3646,43 +3646,51 @@ kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; p
 }
 .nav-coins:hover { border-color: var(--accent); background: rgba(255, 79, 94, .1); }
 
-/* JOGAR: trapézio que sai da barra. Ativo = vermelho Clutch com brilho; nas outras abas fica grafite e acende ao passar o rato. */
+/* JOGAR: trapézio baixo e largo encaixado na barra (como a referência), vermelho Clutch sólido e vivo.
+   Identidade própria: losangos da mira da logo dos lados do texto e um fio claro por dentro do trapézio.
+   Na aba Jogar ganha um traço branco em baixo e mais brilho; ao passar o rato aclara e passa um reflexo. */
 .nav-play {
-  position: relative; z-index: 1; align-self: start; width: 188px; height: 56px; margin: 0 -20px; /* os lados inclinados ficam por cima dos trilhos */
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .55));
+  position: relative; z-index: 1; align-self: start; width: 200px; height: 54px; margin: 0 -18px; /* os lados inclinados ficam por cima dos trilhos */
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .5));
   transition: filter .3s var(--ease), transform .2s var(--ease);
 }
 .nav-play > span {
-  position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 2px;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 22px 100%);
-  font-size: 17px; font-weight: 900; letter-spacing: .28em; text-indent: .28em; text-transform: uppercase; color: #e9e5de;
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding-bottom: 2px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 20px 100%);
+  font-size: 16px; font-weight: 900; letter-spacing: .26em; text-indent: .26em; text-transform: uppercase; color: #fff;
+  text-shadow: 0 1px 0 rgba(110, 0, 10, .55);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, .07), transparent 40%),
-    linear-gradient(180deg, #23262e 0%, #16181e 100%);
-  box-shadow: inset 0 -3px 0 var(--accent);
-  overflow: hidden; transition: color .25s var(--ease);
+    linear-gradient(180deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 46%, rgba(0, 0, 0, .14) 100%),
+    #ff2d3a;
+  overflow: hidden; transition: background-color .2s var(--ease);
 }
-/* Rebordo vermelho em baixo (o box-shadow inset fica cortado pelo clip-path nos cantos, por isso é um gradiente). */
+/* Losangos (a mira da logo) dos dois lados do texto. */
+.nav-play > span > i {
+  width: 6px; height: 6px; flex-shrink: 0; transform: rotate(45deg);
+  background: rgba(255, 255, 255, .75); transition: transform .3s var(--ease), background .2s;
+}
+/* Fio claro por dentro do trapézio + traço em baixo (aparece na aba Jogar). */
 .nav-play > span::before {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
-  background: linear-gradient(90deg, transparent 8%, var(--accent) 30%, var(--accent) 70%, transparent 92%);
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 20px 100%,
+    21.5px calc(100% - 3px), calc(100% - 21.5px) calc(100% - 3px), calc(100% - 3px) 0, 3px 0, 21.5px calc(100% - 3px), 20px 100%);
+  background: linear-gradient(90deg, transparent 22%, #fff 40%, #fff 60%, transparent 78%);
+  opacity: 0; transition: opacity .25s var(--ease);
 }
 /* Reflexo que atravessa o botão de vez em quando. */
 .nav-play > span::after {
-  content: ''; position: absolute; top: 0; bottom: 0; left: -40%; width: 30%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .22), transparent);
-  transform: skewX(-20deg); animation: nav-play-sheen 5.5s var(--ease) infinite;
+  content: ''; position: absolute; top: 0; bottom: 0; left: -40%; width: 26%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .3), transparent);
+  transform: skewX(-20deg); animation: nav-play-sheen 6s var(--ease) infinite;
 }
-@keyframes nav-play-sheen { 0%, 70% { left: -40%; } 100% { left: 130%; } }
-.nav-play:hover { transform: translateY(1px); }
-.nav-play:hover > span, .nav-play.active > span {
-  color: #fff; text-shadow: 0 2px 10px rgba(120, 0, 10, .6);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, .22), transparent 45%),
-    linear-gradient(180deg, #ff5a68 0%, #e8293b 55%, #b3121f 100%);
-}
-.nav-play:hover > span::before, .nav-play.active > span::before { background: linear-gradient(90deg, transparent 8%, #fff 35%, #fff 65%, transparent 92%); opacity: .55; }
-.nav-play.active { filter: drop-shadow(0 6px 22px rgba(255, 45, 58, .5)); }
+@keyframes nav-play-sheen { 0%, 72% { left: -40%; } 100% { left: 130%; } }
+.nav-play:hover { transform: translateY(1px); filter: drop-shadow(0 4px 16px rgba(255, 45, 58, .45)); }
+.nav-play:hover > span { background-color: #ff4652; }
+.nav-play:hover > span > i { transform: rotate(135deg); background: #fff; }
+.nav-play:active > span { background-color: #e5222f; }
+.nav-play.active { filter: drop-shadow(0 4px 18px rgba(255, 45, 58, .55)); }
+.nav-play.active > span::before { opacity: .9; }
+.nav-play.active > span > i { background: #fff; }
 
 .nav-profile { display: flex; align-items: center; gap: 10px; padding-left: 18px; min-width: 0; }
 .nav-profile .profile-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
@@ -3863,16 +3871,27 @@ body.podium-view .watermark { display: none; }
   position: absolute; right: 32px; top: 0; height: 100%;
   display: flex; align-items: center; gap: 10px;
 }
-.nav-account .nav-friends {
-  width: 38px; height: 38px; border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, .08); background: rgba(12, 14, 19, .7);
-}
-.nav-account .nav-friends::before { display: none; }
-.nav-account .nav-friends.active { border-color: var(--accent); }
 .nav-account .nav-profile {
-  padding: 4px 14px 4px 4px; margin-left: 4px; border-radius: 999px;
+  gap: 10px; padding: 4px 4px 4px 4px; margin-left: 4px; border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, .08); background: rgba(12, 14, 19, .7);
 }
+.nav-account .nav-profile .profile-name { padding-right: 4px; }
+/* Amigos: botão redondo ao pé do nome, separado por um fio. */
+.nav-friends {
+  position: relative; display: grid; place-items: center; width: 30px; height: 30px; margin-left: 2px; border-radius: 50%;
+  color: #8a919e; background: rgba(255, 255, 255, .05); box-shadow: -7px 0 0 -6px rgba(255, 255, 255, .14);
+  transition: color .2s var(--ease), background .2s var(--ease), box-shadow .2s var(--ease);
+}
+.nav-friends:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+.nav-friends.active { color: #fff; background: var(--accent); box-shadow: 0 0 12px rgba(255, 45, 58, .55); }
+.nav-friends::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 12px); right: -6px; z-index: 5;
+  padding: 6px 11px; border-radius: 3px; white-space: nowrap; pointer-events: none;
+  font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text);
+  background: rgba(10, 12, 16, .96); border: 1px solid rgba(255, 255, 255, .1); border-top: 2px solid var(--accent);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .45); opacity: 0; transform: translateY(-4px); transition: opacity .15s var(--ease), transform .2s var(--ease);
+}
+.nav-friends:hover::after { opacity: 1; transform: translateY(0); transition-delay: .12s; }
 
 /* === Passe: tudo cabe no ecrã sem scroll (pedido do Antonio) ===
    A página ocupa a altura disponível; os cartões do topo e a pista ficam mais baixos, e os desafios ficam com o resto
