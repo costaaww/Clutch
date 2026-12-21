@@ -1,4 +1,4 @@
--- Rastros das balas das skins: cada tema de skin tem um rastro próprio, a condizer com o aspeto da arma.
+-- Rastros das skins: a arma deixa um rastro ao mexer (e as balas um traço), a condizer com o tema da skin.
 -- Só aparecem com uma arma com skin na mão (as que o client/weaponskins.lua está a desenhar, WeaponSkins.rigs)
 -- e são só desenho neste client: não mexem no dano, na bala nem no que o servidor valida.
 -- Desenhados com DrawPoly (o feixe) e DrawMarker (as partículas): não dependem de efeitos do jogo que podem faltar.
@@ -252,12 +252,93 @@ local function myTarget(ped)
     return ray(cam, cam + dir * RANGE, ped)
 end
 
+-- ===== Rastro da arma ao mexer =====
+-- A arma deixa atrás de si uma "fita" nas cores do tema (como o rasto de uma espada): guarda-se a posição da
+-- frente do cano e da pega em cada frame e desenha-se a superfície entre as posições recentes, a desvanecer.
+local BULLET_TRACERS = true  -- rastros dos tiros (falta o Antonio dizer se ficam)
+local TRAIL_MIN_SPEED = 0.8  -- m/s: parada (ou quase) a arma não deixa rastro
+local TRAIL_MAX_PTS = 40
+local trails = {} -- [entidade da arma] = { pts = { { f, b, t, k } }, theme, moved, k, seen }
+
+local function tri(p1, p2, p3, c, al)
+    if al < 1 then return end
+    DrawPoly(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z, c[1], c[2], c[3], al)
+    DrawPoly(p3.x, p3.y, p3.z, p2.x, p2.y, p2.z, p1.x, p1.y, p1.z, c[1], c[2], c[3], al)
+end
+
+local function trailLife(st) return 0.14 + st.life * 0.45 end
+
+-- Junta a posição deste frame ao rastro da arma gun (e larga partículas quando se mexe depressa).
+local function trailSample(gun, theme, now, dt)
+    local st = Styles[theme]
+    if not st then return end
+    local tr = trails[gun]
+    if not tr or tr.theme ~= theme then
+        tr = { pts = {}, theme = theme, moved = 0.0, k = 0 }
+        trails[gun] = tr
+    end
+    tr.seen = now
+    local f = muzzle(gun)
+    local b = GetOffsetFromEntityInWorldCoords(gun, 0.0, 0.0, 0.02)
+    local last = tr.pts[#tr.pts]
+    if last then
+        local step = #(f - last.f)
+        if dt <= 0 or step / dt < TRAIL_MIN_SPEED then return end
+        if step > 1.5 then tr.pts = {} last = nil end -- teleporte/respawn: não liga os dois sítios
+        tr.moved = tr.moved + step
+        local bb = st.bits
+        if bb and tr.moved >= math.max(0.06, bb.every * 0.18) then
+            tr.moved = 0.0
+            addBit({
+                pos = f + vec3(rnd(0.02), rnd(0.02), rnd(0.02)), vel = bb.vel * 0.6 + vec3(rnd(0.05), rnd(0.05), rnd(0.05)),
+                t0 = now, life = bb.life * (0.5 + 0.4 * math.random()), size = bb.size * (0.6 + 0.5 * math.random()),
+                grow = bb.grow or 0.0, wobble = bb.wobble, col = bb.cols[math.random(#bb.cols)], a = bb.a or 220,
+                flick = bb.flick, seed = math.random() * 6.28,
+            })
+        end
+    end
+    tr.k = tr.k + 1
+    if #tr.pts >= TRAIL_MAX_PTS then table.remove(tr.pts, 1) end
+    tr.pts[#tr.pts + 1] = { f = f, b = b, t = now, k = tr.k }
+end
+
+local function drawTrail(tr, now, cam)
+    local st = Styles[tr.theme]
+    local life = trailLife(st)
+    while tr.pts[1] and now - tr.pts[1].t > life do table.remove(tr.pts, 1) end
+    local pts = tr.pts
+    if #pts < 2 then return end
+    local flick = st.flicker and (0.55 + 0.45 * math.abs(math.sin(now * 40.0))) or 1.0
+    local zero = vec3(0.0, 0.0, 0.0)
+    for i = 1, #pts - 1 do
+        local p, q = pts[i], pts[i + 1]
+        local k = 1.0 - (now - p.t) / life
+        if k > 0 then
+            local a = st.a * k * flick
+            local c = st.cols and st.cols[(math.floor(q.k / 2) % #st.cols) + 1] or st.glow
+            local wave = st.wave and vec3(0.0, 0.0, st.wave[1] * math.sin(q.k * 0.8 + now * st.wave[3])) or zero
+            -- a superfície (o "leque" entre a ponta do cano e a pega), mais transparente
+            tri(p.f, p.b, q.b + wave, c, math.floor(a * 0.22 * k))
+            tri(p.f, q.b + wave, q.f + wave, c, math.floor(a * 0.22 * k))
+            -- a orla brilhante, pela ponta do cano
+            quad(p.f, q.f + wave, st.w * st.gw, st.glow, a * 0.35, cam)
+            quad(p.f, q.f + wave, st.w, st.cols and c or st.core, a, cam)
+        end
+    end
+    -- luz a acompanhar a arma enquanto se mexe (temas raros para cima)
+    local h = pts[#pts]
+    if st.light and now - h.t < 0.08 then
+        DrawLightWithRange(h.f.x, h.f.y, h.f.z, st.glow[1], st.glow[2], st.glow[3], 1.6, 0.8)
+    end
+end
+
 local lastShot = {}
 local nextDemo = 0
+local lastFrame = 0.0
 
 CreateThread(function()
     while true do
-        local active = next(WS.rigs) ~= nil or WS.preview ~= nil or #tracers > 0 or #bits > 0
+        local active = next(WS.rigs) ~= nil or WS.preview ~= nil or #tracers > 0 or #bits > 0 or next(trails) ~= nil
         if not active then
             Wait(250)
         else
@@ -265,8 +346,15 @@ CreateThread(function()
             local ok, err = pcall(function()
                 local nowMs = GetGameTimer()
                 local myPed = PlayerPedId()
+                local now = nowMs / 1000.0
+                local dt = lastFrame > 0 and math.min(0.1, now - lastFrame) or 0.0
+                lastFrame = now
+                for _, r in pairs(WS.rigs) do
+                    if DoesEntityExist(r.gun) then trailSample(r.gun, r.obj.theme, now, dt) end
+                end
+                if WS.preview and DoesEntityExist(WS.preview.gun) then trailSample(WS.preview.gun, WS.preview.theme, now, dt) end
                 for ped, r in pairs(WS.rigs) do
-                    if DoesEntityExist(ped) and DoesEntityExist(r.gun) and IsPedShooting(ped)
+                    if BULLET_TRACERS and DoesEntityExist(ped) and DoesEntityExist(r.gun) and IsPedShooting(ped)
                         and nowMs - (lastShot[ped] or 0) > 30 then
                         lastShot[ped] = nowMs
                         local from = muzzle(r.gun)
@@ -283,7 +371,7 @@ CreateThread(function()
 
                 -- Loja e Vestuário: a arma em pré-visualização vai mostrando o rastro da skin.
                 local p = WS.preview
-                if p and DoesEntityExist(p.gun) and nowMs >= nextDemo then
+                if BULLET_TRACERS and p and DoesEntityExist(p.gun) and nowMs >= nextDemo then
                     nextDemo = nowMs + 1600
                     local from = muzzle(p.gun)
                     emit(p.theme, from, from + barrel(p.gun, from) * 2.2)
@@ -291,8 +379,11 @@ CreateThread(function()
                     nextDemo = 0
                 end
 
-                local now = nowMs / 1000.0
                 local cam = GetFinalRenderedCamCoord()
+                for gun, tr in pairs(trails) do
+                    if now - (tr.seen or 0) > 1.0 or not DoesEntityExist(gun) then trails[gun] = nil
+                    else drawTrail(tr, now, cam) end
+                end
                 local i = 1
                 while i <= #tracers do
                     if drawTracer(tracers[i], now, cam) then i = i + 1 else table.remove(tracers, i) end
@@ -304,7 +395,7 @@ CreateThread(function()
             end)
             if not ok then
                 print('^1[pvp] rastros: ' .. tostring(err) .. '^7')
-                tracers, bits = {}, {}
+                tracers, bits, trails = {}, {}, {}
                 Wait(500)
             end
         end
