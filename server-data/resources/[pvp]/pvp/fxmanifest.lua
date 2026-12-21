@@ -76,6 +76,7 @@ client_scripts {
     'client/ffa.lua',
     'client/ping.lua',
     'client/game.lua',
+    'client/killx.lua', -- X de abate na mira no instante do headshot do antitank
     'client/crouch.lua',
     'client/stamina.lua',
     'client/hitmarker.lua',

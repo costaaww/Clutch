@@ -4263,3 +4263,15 @@ body.podium-view .watermark { display: none; }
 .ffa-death .ffa-death-title { font-size: 24px; font-weight: 900; letter-spacing: .02em; color: #fff; text-transform: uppercase; }
 .ffa-death .ffa-death-title b { margin-left: 6px; color: #ff4f5e; text-shadow: 0 0 18px rgba(255,79,94,.45); }
 .ffa-death .ffa-death-timer { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.6); }
+
+/* === X de abate na mira (antitank, 21/12) === */
+.killx { position: fixed; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; pointer-events: none;
+  z-index: 60; animation: killx-life 420ms ease-out forwards; }
+.killx i { position: absolute; left: 50%; top: 50%; width: 3px; height: 10px; margin: -5px 0 0 -1.5px; background: #ff2b2b;
+  border-radius: 1px; box-shadow: 0 0 2px rgba(0, 0, 0, .8); }
+.killx i:nth-child(1) { transform: rotate(45deg) translateY(-9px); }
+.killx i:nth-child(2) { transform: rotate(135deg) translateY(-9px); }
+.killx i:nth-child(3) { transform: rotate(225deg) translateY(-9px); }
+.killx i:nth-child(4) { transform: rotate(315deg) translateY(-9px); }
+@keyframes killx-life { 0% { opacity: 1; transform: scale(1.35); } 15% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }

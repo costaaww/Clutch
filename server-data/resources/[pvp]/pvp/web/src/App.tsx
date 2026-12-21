@@ -16,6 +16,7 @@ import { MatchFound } from './components/MatchFound'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { RuinHud, RuinPanel, useRuin } from './components/Ruin'
 import { fetchNui, isBrowser, useNuiEvent } from './hooks/useNui'
+import { KillX } from './components/KillX'
 import { useToasts } from './hooks/useToasts'
 import { setBinds } from './binds'
 import { loadMock, mockRun, MOCK_MAPS } from './mock'
@@ -308,6 +309,7 @@ export default function App() {
         {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
         {ffaSpawns && <FfaSpawnManager initial={ffaSpawns} onClose={closeFfaSpawns} notify={push} />}
         <WarningBanner warning={warning} onClose={() => setWarning(null)} />
+        <KillX />
         <Toasts toasts={toasts} />
       </>
     )
