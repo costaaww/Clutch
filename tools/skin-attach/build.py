@@ -69,8 +69,8 @@ VAN = os.path.normpath(os.path.join(HERE, '..', 'van'))  # GTA models extracted 
 # (vanbones.json: GTA bones and surfaces in the skin frame, from vb.py). New names when the shape changes (cache).
 VB = json.load(open(os.path.join(HERE, 'vanbones.json')))
 VANILLA = {
-    'drum3_pdw': ('w_sb_pdw_boxmag', 'w_sb_pdw_mag1', ['combatpdw']),
-    'drum3_sc': ('w_ar_specialcarbine_boxmag', 'w_ar_specialcarbine_mag1', ['specialcarbine']),
+    'drum4_pdw': ('w_sb_pdw_boxmag', 'w_sb_pdw_mag1', ['combatpdw']),
+    'drum4_sc': ('w_ar_specialcarbine_boxmag', 'w_ar_specialcarbine_mag1', ['specialcarbine']),
     'gripv': ('w_at_ar_afgrip', None, ['combatpdw', 'specialcarbine', 'bullpuprifle']),
     'gripv2': ('w_at_afgrip_2', None, ['bullpuprifle_mk2', 'specialcarbine_mk2']),
 }
@@ -100,13 +100,20 @@ def vanilla_part(bm, part):
         rank = {mi: r for r, (mi, _) in enumerate(area.most_common())}
         for f in tmp.faces:
             f.material_index = [MAIN, SEC, ACC, DARK, TER][min(rank[f.material_index], 4)]
-        if mag:  # drum: origin where the GTA magazine comes out of the receiver
-            w = VB[weapons[0]]
-            e = w['recv_bottom_at_clip_s'] - w['clip_s'][2]
-            m, _ = load_geo(mag)
-            sl = [v.co.x for v in m.verts if abs(v.co.z - e) < 0.006] or [v.co.x for v in m.verts]
-            m.free()
-            off = Vector(((min(sl) + max(sl)) / 2, 0, e))
+        if mag:  # drum: origin at the top of the drum body (the feed tower above it goes up inside the gun)
+            zmax = max(v.co.z for v in tmp.verts)
+            neck = [v.co for v in tmp.verts if v.co.z > zmax - 0.01]
+            ny = max(c.y for c in neck) - min(c.y for c in neck)
+            nx = (min(c.x for c in neck) + max(c.x for c in neck)) / 2
+            top = zmax - 0.02
+            z = zmax - 0.004
+            while z > zmax - 0.15:
+                sl = [v.co.y for v in tmp.verts if abs(v.co.z - z) < 0.003]
+                if sl and max(sl) - min(sl) > max(ny * 1.8, 0.05):
+                    top = z
+                    break
+                z -= 0.002
+            off = Vector((nx, 0, top - 0.004))
         else:  # grip: origin at the bottom of the GTA handguard, above the grip bone
             hs = [VB[w]['hg_bottom_at_grip_s'] - VB[w]['grip_s'][2] for w in weapons]
             off = Vector((0, 0, sum(hs) / len(hs)))
