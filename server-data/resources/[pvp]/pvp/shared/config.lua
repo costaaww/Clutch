@@ -1028,6 +1028,8 @@ Config.Anticheat = {
     },
     -- Mira e anti-ESP (server/anticheat.lua secção 4, client/anticheat.lua)
     Aim = {
+        -- 21/12 (Antonio): a gravação do ecrã dos suspeitos dava quebras de fps → desligada. Os reports continuam, sem clip.
+        Clips = false,
         CullRadius = 250.0,     -- anti-ESP: numa ronda, vivo, só se recebe quem está a menos disto (0 = normal do OneSync, 424 m)
         SilentAngle = 60.0,     -- graus entre para onde o atirador está virado e a vítima (visto no jogo da vítima); 21/12: era 75
         -- Aimbot por headshots. 21/12: com o antitank um tiro na cabeça mata, por isso um aimbot faz 1 acerto por kill e

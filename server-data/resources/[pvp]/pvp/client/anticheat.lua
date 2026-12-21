@@ -201,6 +201,7 @@ end)
 local recordUntil, frames, recording = 0, {}, false
 
 RegisterNetEvent('pvp:ac:record', function(seconds)
+    if not A.Clips then return end -- gravação desligada (Config.Anticheat.Aim.Clips)
     recordUntil = math.max(recordUntil, GetGameTimer() + (tonumber(seconds) or 60) * 1000)
     if recording then return end
     recording = true

@@ -361,7 +361,7 @@ local culled = {}      -- [src] = raio de culling aplicado
 
 --- Começa (ou prolonga) a gravação do ecrã de um suspeito: só grava quem já deu sinais, para não pesar a ninguém.
 local function record(src)
-    if not A.ClipKinds then return end
+    if not A.Clips or not A.ClipKinds then return end
     local now = GetGameTimer()
     if (recordUntil[src] or 0) - now > A.RecordSeconds * 500 then return end -- ainda tem mais de metade do tempo
     recordUntil[src] = now + A.RecordSeconds * 1000
@@ -369,6 +369,7 @@ local function record(src)
 end
 
 function requestClip(src, reportId)
+    if not A.Clips then return end
     if not reportId or not GetPlayerName(src) then return end
     clipWanted[src] = clipWanted[src] or {}
     clipWanted[src][reportId] = GetGameTimer()
