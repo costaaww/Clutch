@@ -264,8 +264,36 @@ local TRAIL_WIDTH = 0.005    -- metros
 local TRAIL_MAX_PTS = 24
 local trails = {} -- [entidade da arma] = { pts = { { f, t } }, theme, seen }
 
--- Junta a posição da ponta do cano deste frame ao rastro da arma gun.
-local function trailSample(gun, theme, now, dt)
+-- Ponta do cano da skin, no referencial da skin: a boca do cano da skin (SkinAttach.Anchors) ou, com silenciador,
+-- freio ou cano pesado, a ponta da frente dessa peça (o rastro sai de lá, pedido do Antonio 21/12).
+local tipCache = {} -- [obj da skin] = { key, ponto }
+local function skinTip(o)
+    local a = o and o.model and SkinAttach and SkinAttach.Anchors[o.model]
+    if not a or not a.muzzle or not DoesEntityExist(o.body) then return end
+    local key = (o.partsKey or '') .. '#' .. #(o.parts or {}) -- as peças ainda podem estar a carregar
+    local c = tipCache[o]
+    if c and c.key == key then return c.at end
+    local at = a.muzzle
+    local map = SkinAttach.Parts[a.weapon] or {}
+    local front = {} -- modelos das peças que ficam na boca do cano
+    for _, part in pairs(map) do
+        local kind = part:sub(1, 3)
+        if kind == 'sup' or kind == 'mz_' or part == 'barrel' then front[joaat(('w_vg_at_%s_%s'):format(part, o.theme))] = true end
+    end
+    for _, e in ipairs(o.parts or {}) do
+        if DoesEntityExist(e) and front[GetEntityModel(e)] then
+            local mn, mx = GetModelDimensions(GetEntityModel(e))
+            local w = GetOffsetFromEntityInWorldCoords(e, mx.x, (mn.y + mx.y) * 0.5, (mn.z + mx.z) * 0.5)
+            local l = GetOffsetFromEntityGivenWorldCoords(o.body, w.x, w.y, w.z)
+            if l.x > at.x then at = vec3(l.x, a.muzzle.y, a.muzzle.z) end
+        end
+    end
+    tipCache[o] = { key = key, at = at }
+    return at
+end
+
+-- Junta a posição da ponta do cano deste frame ao rastro da arma gun (o = skin presa a ela, se houver).
+local function trailSample(gun, theme, now, dt, o)
     local st = Styles[theme]
     if not st or not WEAPON_RIBBON then return end
     local tr = trails[gun]
@@ -274,7 +302,8 @@ local function trailSample(gun, theme, now, dt)
         trails[gun] = tr
     end
     tr.seen = now
-    local f = muzzle(gun)
+    local tip = skinTip(o)
+    local f = tip and GetOffsetFromEntityInWorldCoords(o.body, tip.x, tip.y, tip.z) or muzzle(gun)
     local last = tr.pts[#tr.pts]
     if last then
         local step = #(f - last.f)
@@ -319,9 +348,9 @@ CreateThread(function()
                 local dt = lastFrame > 0 and math.min(0.1, now - lastFrame) or 0.0
                 lastFrame = now
                 for _, r in pairs(WS.rigs) do
-                    if DoesEntityExist(r.gun) then trailSample(r.gun, r.obj.theme, now, dt) end
+                    if DoesEntityExist(r.gun) then trailSample(r.gun, r.obj.theme, now, dt, r.obj) end
                 end
-                if WS.preview and DoesEntityExist(WS.preview.gun) then trailSample(WS.preview.gun, WS.preview.theme, now, dt) end
+                if WS.preview and DoesEntityExist(WS.preview.gun) then trailSample(WS.preview.gun, WS.preview.theme, now, dt, WS.preview.obj) end
                 for ped, r in pairs(WS.rigs) do
                     if BULLET_TRACERS and DoesEntityExist(ped) and DoesEntityExist(r.gun) and IsPedShooting(ped)
                         and nowMs - (lastShot[ped] or 0) > 30 then
@@ -349,6 +378,7 @@ CreateThread(function()
                 end
 
                 local cam = GetFinalRenderedCamCoord()
+                for o in pairs(tipCache) do if not DoesEntityExist(o.body) then tipCache[o] = nil end end
                 for gun, tr in pairs(trails) do
                     if now - (tr.seen or 0) > 1.0 or not DoesEntityExist(gun) then trails[gun] = nil
                     else drawTrail(tr, now, cam) end
