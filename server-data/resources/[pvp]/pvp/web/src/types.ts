@@ -436,6 +436,8 @@ export interface WardrobeData extends Result {
 }
 
 export interface LobbyOpen {
+  /** Barra de topo do lobby (Config.Lobby.NavStyle): 'nova' (por defeito) ou 'classica'. */
+  navStyle?: 'nova' | 'classica'
   /** Segundos de espera até ao matchmaking inteligente (antes disso: FFA). */
   smartAfter?: number
   coinPackages?: CoinPackage[]

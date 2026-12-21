@@ -3575,3 +3575,115 @@ kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; p
 
 .cfg-listen { flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { .cfg *, .cfg { animation-duration: .01s !important; } }
+
+/* === Barra do lobby (nova): ícones à esquerda/direita e JOGAR ao centro. Config.Lobby.NavStyle = 'classica' volta à antiga. === */
+.navbar {
+  position: relative; z-index: 3; flex-shrink: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+  height: 68px; padding: 0 32px;
+  background: linear-gradient(180deg, rgba(5, 6, 9, .78) 0%, rgba(5, 6, 9, .35) 70%, rgba(5, 6, 9, 0) 100%);
+}
+.navbar-side { display: flex; align-items: center; height: 100%; min-width: 0; }
+.navbar-side.left .logo { margin-right: auto; }
+.navbar-side.right .nav-profile { margin-left: auto; }
+
+/* Trilho dos ícones: banda escura que nasce do botão JOGAR e se desvanece para os lados. */
+.nav-rail {
+  position: relative; display: flex; align-items: center; height: 48px; padding: 0 14px;
+  border-top: 1px solid rgba(255, 255, 255, .06); border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+.nav-rail.left {
+  padding-left: 36px; padding-right: 40px;
+  background: linear-gradient(90deg, rgba(14, 16, 21, 0) 0%, rgba(14, 16, 21, .82) 22%, rgba(22, 24, 31, .94) 100%);
+  border-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, .09)) 1;
+}
+.nav-rail.right {
+  padding-right: 36px; padding-left: 40px;
+  background: linear-gradient(270deg, rgba(14, 16, 21, 0) 0%, rgba(14, 16, 21, .82) 22%, rgba(22, 24, 31, .94) 100%);
+  border-image: linear-gradient(270deg, transparent, rgba(255, 255, 255, .09)) 1;
+}
+/* Fio vermelho fino junto ao JOGAR, a ligar o trilho ao botão. */
+.nav-rail::after {
+  content: ''; position: absolute; bottom: -1px; width: 60%; height: 1px; pointer-events: none;
+}
+.nav-rail.left::after { right: 0; background: linear-gradient(90deg, transparent, rgba(255, 79, 94, .55)); }
+.nav-rail.right::after { left: 0; background: linear-gradient(270deg, transparent, rgba(255, 79, 94, .55)); }
+
+.nav-ico {
+  position: relative; display: grid; place-items: center; width: 54px; height: 48px;
+  color: #7d8491; transition: color .2s var(--ease), background .25s var(--ease);
+}
+.nav-ico svg { transition: transform .2s var(--ease), filter .25s var(--ease); }
+.nav-ico::before {
+  content: ''; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 2px; border-radius: 2px;
+  background: var(--accent); box-shadow: 0 0 10px rgba(255, 79, 94, .8);
+  transform: scaleX(0); transition: transform .25s var(--ease);
+}
+.nav-ico:hover { color: var(--text); }
+.nav-ico:hover svg { transform: translateY(-2px); }
+.nav-ico:hover::before { transform: scaleX(.4); }
+.nav-ico.active { color: #fff; background: radial-gradient(ellipse 70% 90% at 50% 100%, rgba(255, 79, 94, .26), transparent 75%); }
+.nav-ico.active svg { filter: drop-shadow(0 0 6px rgba(255, 79, 94, .75)); }
+.nav-ico.active::before { transform: scaleX(1); }
+.nav-ico:active svg { transform: scale(.9); }
+
+/* Nome da aba ao passar o rato (os ícones não têm texto). */
+.nav-ico::after, .nav-coins::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 10px); left: 50%; z-index: 5;
+  padding: 6px 11px; border-radius: 3px; white-space: nowrap; pointer-events: none;
+  font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text);
+  background: rgba(10, 12, 16, .96); border: 1px solid rgba(255, 255, 255, .1); border-top: 2px solid var(--accent);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .45);
+  opacity: 0; transform: translate(-50%, -4px); transition: opacity .15s var(--ease), transform .2s var(--ease);
+}
+.nav-ico:hover::after, .nav-coins:hover::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .12s; }
+
+.nav-coins {
+  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 30px; margin-left: 10px; padding: 0 12px;
+  font-family: var(--mono); font-weight: 600; font-size: 13px; color: var(--text);
+  border: 1px solid rgba(255, 255, 255, .1); border-radius: 3px; background: rgba(0, 0, 0, .35);
+  transition: border-color .2s var(--ease), background .2s var(--ease);
+}
+.nav-coins:hover { border-color: var(--accent); background: rgba(255, 79, 94, .1); }
+
+/* JOGAR: trapézio que sai da barra. Ativo = vermelho Clutch com brilho; nas outras abas fica grafite e acende ao passar o rato. */
+.nav-play {
+  position: relative; z-index: 1; align-self: start; width: 264px; height: 74px; margin: 0 -28px; /* os lados inclinados ficam por cima dos trilhos */
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .55));
+  transition: filter .3s var(--ease), transform .2s var(--ease);
+}
+.nav-play > span {
+  position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 2px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 30px) 100%, 30px 100%);
+  font-size: 24px; font-weight: 900; letter-spacing: .32em; text-indent: .32em; text-transform: uppercase; color: #e9e5de;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .07), transparent 40%),
+    linear-gradient(180deg, #23262e 0%, #16181e 100%);
+  box-shadow: inset 0 -3px 0 var(--accent);
+  overflow: hidden; transition: color .25s var(--ease);
+}
+/* Rebordo vermelho em baixo (o box-shadow inset fica cortado pelo clip-path nos cantos, por isso é um gradiente). */
+.nav-play > span::before {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: linear-gradient(90deg, transparent 8%, var(--accent) 30%, var(--accent) 70%, transparent 92%);
+}
+/* Reflexo que atravessa o botão de vez em quando. */
+.nav-play > span::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: -40%; width: 30%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .22), transparent);
+  transform: skewX(-20deg); animation: nav-play-sheen 5.5s var(--ease) infinite;
+}
+@keyframes nav-play-sheen { 0%, 70% { left: -40%; } 100% { left: 130%; } }
+.nav-play:hover { transform: translateY(1px); }
+.nav-play:hover > span, .nav-play.active > span {
+  color: #fff; text-shadow: 0 2px 10px rgba(120, 0, 10, .6);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .22), transparent 45%),
+    linear-gradient(180deg, #ff5a68 0%, #e8293b 55%, #b3121f 100%);
+}
+.nav-play:hover > span::before, .nav-play.active > span::before { background: linear-gradient(90deg, transparent 8%, #fff 35%, #fff 65%, transparent 92%); opacity: .55; }
+.nav-play.active { filter: drop-shadow(0 6px 22px rgba(255, 45, 58, .5)); }
+
+.nav-profile { display: flex; align-items: center; gap: 10px; padding-left: 18px; min-width: 0; }
+.nav-profile .profile-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (prefers-reduced-motion: reduce) { .nav-play > span::after { animation: none; } }

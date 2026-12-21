@@ -745,6 +745,9 @@ Config.Party = {
 
 Config.Lobby = {
 
+    -- Barra de topo do lobby: 'nova' (ícones + botão JOGAR ao centro) ou 'classica' (abas com texto, a de antes).
+    NavStyle = 'nova',
+
     BucketOffset = 1000,   -- cada jogador no lobby fica no routing bucket BucketOffset + id
 
     -- Centro da cena (chão) e heading para onde os PEDs olham. Topo da Maze Bank Tower.

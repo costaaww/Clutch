@@ -514,6 +514,8 @@ function mockAcceptPush() {
 
 export function loadMock() {
   data = {
+    // Barra de topo: ?nav=classica mostra a barra antiga (no jogo: Config.Lobby.NavStyle).
+    navStyle: new URLSearchParams(window.location.search).get('nav') === 'classica' ? 'classica' : 'nova',
     wardrobe: [
       { id: 'base', label: 'Base', fields: [
         { key: 'sex', label: 'Sexo', kind: 'range', names: ['Masculino', 'Feminino'] },

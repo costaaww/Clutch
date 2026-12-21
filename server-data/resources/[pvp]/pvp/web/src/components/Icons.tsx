@@ -70,3 +70,28 @@ export const FlagIcon = ({ size = 14 }: P) =>
 
 export const TrophyIcon = ({ size = 16 }: P) =>
   svg(size, <><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></>)
+
+/* === Barra do lobby (nova): ícones das abas === */
+export const CrosshairIcon = ({ size = 16 }: P) =>
+  svg(size, <><circle cx="12" cy="12" r="7" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" /><circle cx="12" cy="12" r="1" fill="currentColor" /></>)
+
+export const ShirtIcon = ({ size = 16 }: P) =>
+  svg(size, <path d="M8 3l-5 3 2 5 3-1v11h8V10l3 1 2-5-5-3a4 4 0 0 1-8 0z" />)
+
+export const BackpackIcon = ({ size = 16 }: P) =>
+  svg(size, <><path d="M5 10a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9z" /><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M8 21v-5h8v5M8 12h8" /></>)
+
+export const PassIcon = ({ size = 16 }: P) =>
+  svg(size, <><path d="M3 8a2 2 0 0 0 0 4v0a2 2 0 0 0 0 4v3h18v-3a2 2 0 0 1 0-4 2 2 0 0 1 0-4V5H3v3z" /><path d="M12 8.5l1.1 2.2 2.4.3-1.8 1.7.5 2.4-2.2-1.2-2.2 1.2.5-2.4-1.8-1.7 2.4-.3z" /></>)
+
+export const ChartIcon = ({ size = 16 }: P) =>
+  svg(size, <path d="M5 21V13M12 21V4M19 21v-11M3 21h18" />)
+
+export const CartIcon = ({ size = 16 }: P) =>
+  svg(size, <><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.5L22 7H6.2" /><circle cx="10" cy="20.5" r="1.2" /><circle cx="18" cy="20.5" r="1.2" /></>)
+
+export const GearIcon = ({ size = 16 }: P) =>
+  svg(size, <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>)
+
+export const ShieldIcon = ({ size = 16 }: P) =>
+  svg(size, <><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" /></>)

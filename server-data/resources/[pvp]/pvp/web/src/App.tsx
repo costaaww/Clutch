@@ -317,7 +317,7 @@ export default function App() {
       <div className="vignette" />
       {!sceneVisible && <div className="watermark" aria-hidden="true"><img src="./logo.webp" alt="" /></div>}
       <TopBar tab={tab} onTab={setTab} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} admin={lobby.admin || lobby.staff}
-        avatar={party.members.find(m => m.id === lobby.selfId)?.avatar} onCoins={() => setCoinsOpen(true)} />
+        avatar={party.members.find(m => m.id === lobby.selfId)?.avatar} onCoins={() => setCoinsOpen(true)} navStyle={lobby.navStyle} />
 
       {sceneVisible && !editorView && (
         <Nameplates plates={plates} party={party} selfId={lobby.selfId} focused={focused} onFocus={focus} />

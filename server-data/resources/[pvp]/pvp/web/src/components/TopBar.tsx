@@ -2,7 +2,8 @@ import { Avatar } from './Avatar'
 import { formatNumber, t } from '../i18n'
 import { Logo } from './Logo'
 import type { Profile, Tab } from '../types'
-import { CoinIcon, UsersIcon } from './Icons'
+import type { ReactNode } from 'react'
+import { BackpackIcon, CartIcon, ChartIcon, CoinIcon, CrosshairIcon, GearIcon, PassIcon, ShieldIcon, ShirtIcon, TrophyIcon, UsersIcon } from './Icons'
 
 export const TABS: { id: Tab; label: string }[] = [
   { id: 'play', label: 'Jogar' },
@@ -27,9 +28,70 @@ interface Props {
   /** Avatar do Discord do próprio jogador (vem com o grupo, que é atualizado quando chega). */
   avatar?: string
   onCoins: () => void
+  /** Estilo da barra (Config.Lobby.NavStyle): 'nova' (ícones + JOGAR ao centro) ou 'classica' (abas com texto). */
+  navStyle?: 'nova' | 'classica'
 }
 
-export function TopBar({ tab, onTab, profile, friendsOpen, onFriends, admin, avatar, onCoins }: Props) {
+export function TopBar(props: Props) {
+  return props.navStyle === 'classica' ? <ClassicTopBar {...props} /> : <NavBar {...props} />
+}
+
+/* === Barra nova: ícones à esquerda e à direita, JOGAR ao centro. Cada ícone abre a mesma aba da barra clássica. === */
+type NavItem = { id: Tab; label: string; icon: ReactNode }
+const NAV_LEFT: NavItem[] = [
+  { id: 'loadout', label: 'Loadout', icon: <CrosshairIcon size={22} /> },
+  { id: 'pass', label: 'Passe', icon: <PassIcon size={22} /> },
+  { id: 'wardrobe', label: 'Vestuário', icon: <ShirtIcon size={22} /> },
+  { id: 'inventory', label: 'Inventário', icon: <BackpackIcon size={22} /> },
+  { id: 'ranking', label: 'Ranking', icon: <ChartIcon size={22} /> },
+]
+const NAV_RIGHT: NavItem[] = [
+  { id: 'tournament', label: 'Torneio', icon: <TrophyIcon size={22} /> },
+  { id: 'shop', label: 'Loja', icon: <CartIcon size={22} /> },
+  { id: 'settings', label: 'Definições', icon: <GearIcon size={22} /> },
+]
+const NAV_ADMIN: NavItem = { id: 'admin', label: 'Admin', icon: <ShieldIcon size={22} /> }
+
+function NavBar({ tab, onTab, profile, friendsOpen, onFriends, admin, avatar, onCoins }: Props) {
+  const item = (tb: NavItem) => (
+    <button key={tb.id} className={`nav-ico ${tab === tb.id ? 'active' : ''}`} data-tip={t(tb.label)} aria-label={t(tb.label)} onClick={() => onTab(tb.id)}>
+      {tb.icon}
+    </button>
+  )
+  return (
+    <header className="navbar">
+      <div className="navbar-side left">
+        <Logo />
+        <nav className="nav-rail left">{NAV_LEFT.map(item)}</nav>
+      </div>
+
+      <button className={`nav-play ${tab === 'play' ? 'active' : ''}`} onClick={() => onTab('play')}>
+        <span>{t('Jogar')}</span>
+      </button>
+
+      <div className="navbar-side right">
+        <nav className="nav-rail right">
+          {NAV_RIGHT.map(item)}
+          {admin && item(NAV_ADMIN)}
+          <button className={`nav-ico ${friendsOpen ? 'active' : ''}`} data-tip={t('Amigos')} aria-label={t('Amigos')} onClick={onFriends}>
+            <UsersIcon size={22} />
+          </button>
+          <button className="nav-coins" data-tip={t('Comprar Coins')} onClick={onCoins}>
+            <CoinIcon size={18} />
+            <span>{formatNumber(profile.coins)}</span>
+          </button>
+        </nav>
+        <div className="nav-profile">
+          <Avatar src={avatar} name={profile.name} size={30} />
+          <div className="profile-name">{profile.name}</div>
+        </div>
+      </div>
+    </header>
+  )
+}
+
+/* Barra clássica (a de antes). Para voltar a ela: Config.Lobby.NavStyle = 'classica'. */
+function ClassicTopBar({ tab, onTab, profile, friendsOpen, onFriends, admin, avatar, onCoins }: Props) {
   return (
     <header className="topbar">
       <Logo />

@@ -58,6 +58,7 @@ function PVP.OpenLobby()
         smartAfter = Config.Matchmaking.Alternatives and Config.Matchmaking.Alternatives.After or 45,
         keyBinds = Config.Keys.Binds, -- ações com tecla (a tecla de cada uma vem em settings.keys)
         keyOptions = Config.Keys.Options,
+        navStyle = Config.Lobby.NavStyle, -- 'nova' | 'classica' (barra de topo do lobby)
     })
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(true) -- o jogo continua a receber o teclado: Alt+Enter funciona no lobby
