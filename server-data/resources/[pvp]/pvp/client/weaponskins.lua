@@ -373,15 +373,29 @@ local function followClip(ped, r)
     local a = SkinAttach.Anchors[r.model]
     if not a or not o.goff then return end
     local set = clipsOf(a.weapon)
+    local reloading = IsPedReloading(ped)
+    local ours = { [o.body] = true, [r.gun] = true }
+    for _, e in ipairs(o.parts) do ours[e] = true end
     local gunClip, handClip
     for _, obj in ipairs(GetGamePool('CObject')) do
-        if set[GetEntityModel(obj)] then
+        if not ours[obj] then
             local att = GetEntityAttachedTo(obj)
-            if att == r.gun then gunClip = obj elseif att == ped then handClip = obj end
+            if att == r.gun and set[GetEntityModel(obj)] then
+                gunClip = obj
+            elseif att == ped and reloading then -- o carregador na mão (qualquer objeto na mão durante o recarregar)
+                handClip = obj
+            end
         end
     end
-    local reloading = IsPedReloading(ped)
-    local target = reloading and handClip or gunClip
+    if gunClip then o.lastClip = gunClip end
+    if o.lastClip and DoesEntityExist(o.lastClip) then SetEntityAlpha(o.lastClip, 0, false) end -- o carregador do GTA que cai
+    -- ao recarregar: o carregador que cai (o antigo, já solto), depois o da mão; fora disso, o da arma
+    local target
+    if reloading then
+        target = handClip or (o.lastClip and DoesEntityExist(o.lastClip) and o.lastClip) or gunClip
+    else
+        target = gunClip
+    end
     if gunClip and not reloading and not o.clipRel and o.clipOn ~= gunClip then
         -- posição e rotação de cada peça no referencial do carregador do GTA (o osso do carregador pode estar rodado)
         local tr = GetEntityRotation(gunClip, 2)
@@ -392,7 +406,7 @@ local function followClip(ped, r)
         end
         o.clipRel = true
     end
-    local key = target or (reloading and 'hidden') or 'body'
+    local key = target or 'body' -- sem carregador do GTA à vista: a peça fica na skin (nunca desaparece)
     if o.clipOn == key then return end
     o.clipOn = key
     for _, m in ipairs(o.mags) do
