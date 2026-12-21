@@ -821,10 +821,11 @@ if (mockResultKind) {
   }, 150)
 }
 
-// ?aba=ranking: abre a aba Ranking (clica no separador da barra de topo).
-if (new URLSearchParams(window.location.search).get('aba') === 'ranking') {
+// ?aba=ranking (ou passe, loja, ...): abre essa aba (clica no separador da barra de topo).
+const MOCK_TAB = new URLSearchParams(window.location.search).get('aba')
+if (MOCK_TAB) {
   const wait = setInterval(() => {
-    const tab = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent || '').trim().toLowerCase() === 'ranking')
+    const tab = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent || '').trim().toLowerCase() === MOCK_TAB)
     if (!tab) return
     clearInterval(wait)
     tab.click()
