@@ -1,6 +1,8 @@
 -- Modo Ruína: mundo aberto com a identidade do Clutch. Safe zones com NPCs (armas, garagem, stand de carros na MAIN,
--- teleporte, lobby e Farm Zone), stashes, inventário de 40 kg que fica numa mala no chão quando se morre fora de uma
--- safe zone, contentor protegido de 25 kg, atalhos 1–7 (armas), mercado entre jogadores, squads e zombies na Farm Zone.
+-- teleporte, lobby e Farm Zone), mercado entre jogadores, squads e zombies na Farm Zone. O inventário (TAB, atalhos 1–5),
+-- o dinheiro, o contentor protegido, o stash e as malas no chão são do ox_inventory, que só funciona aqui: tamanhos da
+-- grelha em ox_inventory/data/grid.lua, itens em data/items.lua e armas em data/weapons.lua; as regras estão em
+-- server/ruin_inv.lua. O peso máximo do jogador (40 kg) é o Config.MaxWeight do es_extended.
 -- Quem morre fora de uma safe zone fica no chão DownSeconds e os outros podem revistá-lo (E no corpo).
 -- Os carros não são itens: compram-se no stand e ficam na garagem do jogador (nunca se perdem).
 -- Config.Ruin é usado no servidor (que decide tudo) e no client (zonas, NPCs, stashes, zombies e textos).
@@ -10,10 +12,9 @@ Config.Ruin = {
     StaffOnly = true,       -- só Admin.IsMod entra (o botão do Jogar só aparece à staff)
     Bucket = 7777,          -- routing bucket do mundo da Ruína (todos juntos, sem população do GTA)
     FarmBucket = 7778,      -- Farm Zone: os zombies e quem está a farmar ficam à parte do PvP
-    StartPoints = 5000,     -- points da primeira entrada
-    MaxWeight = 40,         -- kg do inventário (perde-se ao morrer fora de uma safe zone)
-    MaxProtected = 25,      -- kg do contentor protegido (nunca se perde)
-    FastSlots = 7,          -- atalhos 1–7 (a mesma arma pode estar em vários)
+    StartMoney = 5000,      -- dinheiro da primeira entrada (uma vez por jogador)
+    StashSlots = 700,       -- células do stash (7 de largura)
+    StashMaxWeight = 5000,  -- kg do stash
     SquadMax = 4,           -- jogadores por squad dentro da Ruína
     CrewMax = 15,           -- membros por crew (as crews ficam gravadas; na mesma crew há fogo amigo e não há blips)
     CrewName = { Min = 3, Max = 20 }, -- caracteres no nome de uma crew
@@ -27,10 +28,11 @@ Config.Ruin = {
     RobSeconds = 5,         -- barra de revistar um corpo (o inventário do morto; o contentor protegido nunca)
     RobRange = 3.0,         -- metros até ao corpo para revistar
     BagSeconds = 180,       -- a mala de quem sai do jogo no chão ou em combate fica no chão este tempo
+    DropSeconds = 600,      -- o que um jogador larga no chão fica lá este tempo
     Plate = 'CLUTCH',       -- matrícula dos carros grátis da garagem
-    Discord = nil,          -- convite do Discord no ícone da barra lateral do inventário (nil = sem ícone)
+    Discord = nil,          -- convite do Discord no ícone da barra lateral das lojas (nil = sem ícone)
     LootPerMinute = 15,     -- zombies vasculhados por minuto, no máximo (aparece 1 a cada 5 s)
-    StaffKey = 'F9',        -- menu da staff na Ruína (noclip, spectate, dar points e itens...)
+    StaffKey = 'F9',        -- menu da staff na Ruína (noclip, spectate, dar dinheiro e itens...)
 
     -- Chat da Ruína (tecla T): só existe aqui; no lobby, no veto e nas partidas não há chat.
     Chat = { MaxLength = 200, Cooldown = 800 },
@@ -136,7 +138,7 @@ Config.Ruin = {
         Blood = { 'BigRunOverByVehicle', 'BigHitByVehicle', 'SCR_Dumpster', 'SCR_Torture', 'TD_SHOTGUN_FRONT_KILL', 'Burnt_Ped_Head_Torso' },
     },
 
-    -- Armas da loja (nome do item = nome da arma em minúsculas): label, preço em points, peso em kg.
+    -- Armas da loja (nome do item = nome da arma em minúsculas): label, preço em dinheiro, peso em kg.
     -- Vende-se à loja por metade do preço.
     Weapons = {
         { 'weapon_pistol', 'Pistol', 100, 1 }, { 'weapon_pistol_mk2', 'Pistol MK II', 200, 1 },
@@ -171,8 +173,8 @@ Config.Ruin = {
         { 'weapon_gusenberg', 3000000 }, { 'weapon_revolver', 3500000 }, { 'weapon_revolver_mk2', 3500000 },
     },
 
-    -- Vasculhar um zombie: 2 em 3 vezes dá Points (LootPoints), senão um item sorteado por estas hipóteses.
-    LootPoints = { 50, 500 },
+    -- Vasculhar um zombie: 2 em 3 vezes dá dinheiro (LootMoney), senão um item sorteado por estas hipóteses.
+    LootMoney = { 50, 500 },
     Loot = {
         { 'weapon_pistol', 10.0 }, { 'weapon_pistol_mk2', 10.0 }, { 'weapon_pistol50', 10.0 }, { 'weapon_revolver', 10.0 },
         { 'weapon_revolver_mk2', 7.0 }, { 'weapon_minismg', 7.205 }, { 'weapon_microsmg', 7.5 }, { 'weapon_tecpistol', 7.48 },
@@ -218,16 +220,6 @@ function Ruin.ShopItems(shopType)
         if it.type == kind and it.price then out[#out + 1] = it end
     end
     return out
-end
-
---- Peso (kg) de um inventário { [nome] = quantidade }.
-function Ruin.Weight(inv)
-    local w = 0
-    for name, n in pairs(inv) do
-        local it = Ruin.Items[name]
-        if it then w = w + it.weight * n end
-    end
-    return w
 end
 
 --- Safe zone em (x, y), ou nil.
@@ -306,7 +298,6 @@ end
 -- Auto-testes
 assert(#Ruin.ShopItems('weapons') == 34 and #Ruin.ShopItems('vehicles') == 0 and #Ruin.MarketList == 30)
 assert(Ruin.Items.weapon_sniperrifle.maxPrice == 300000 and Ruin.Items.weapon_sniperrifle.price == nil and Ruin.Items.weapon_rpg.maxPrice == 1250000)
-assert(Ruin.Weight({ weapon_pistol = 2, weapon_mg = 1 }) == 6)
 assert(Ruin.SafeZoneAt(-599.0, -1121.0).id == 'main' and Ruin.SafeZoneAt(0.0, 0.0) == nil and Ruin.SafeZoneAt(-599.0 + 99.0, -1121.67).id == 'main')
 assert(Ruin.RespawnFor(2749.0, 3472.0).id == 'paleto' and Ruin.RespawnFor(368.0, -2124.0).id == 'main')
 assert(Ruin.StandCar(1, 1).model == 'riata' and Ruin.StandCar(1, 1).price == 1000 and Ruin.StandCar(1, 19).price == 20000)

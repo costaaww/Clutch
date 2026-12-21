@@ -55,6 +55,7 @@ server_scripts {
     'server/tournament.lua', -- torneio oficial 2v2: /torneio no Discord e aba Torneio no lobby
     'server/tournament_loadout.lua', -- sub-aba Loadout do torneio (tudo desbloqueado, só nas partidas do torneio)
     'server/discord_bot.js', -- bot do Discord: comando /playtime (ligação ao gateway do Discord)
+    'server/ruin_inv.lua', -- ponte da Ruína com o ox_inventory (antes do ruin.lua)
     'server/ruin.lua',
     'server/ruin_cars.lua', -- stand e garagem dos carros da Ruína
     'server/ruin_staff.lua',
@@ -123,4 +124,5 @@ dependencies {
     'es_extended',
     'oxmysql',
     'ox_lib',
+    'ox_inventory', -- inventário da Ruína
 }

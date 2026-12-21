@@ -884,7 +884,7 @@ const en: Record<string, string> = {
   'A tua equipa está a banir': "Your team is banning",
   'A equipa adversária está a banir…': "The enemy team is banning…",
   'Clica num mapa para o banir': "Click a map to ban it",
-  // Ruína (inventário, mercado, crew, teleporte, squad J, chat T, menu da staff F9)
+  // Ruína (mercado, crew, teleporte, squad J, chat T, menu da staff F9)
   'Modo novo': "New mode",
   'só staff': "staff only",
   'Ruína': "Ruin",
@@ -894,6 +894,8 @@ const en: Record<string, string> = {
   'Mercado': "Market",
   'Perfil': "Profile",
   'Contentor protegido': "Protected container",
+  'Dinheiro': "Money",
+  'Não tens nada no inventário que se possa anunciar.': "You have nothing in your inventory that can be listed.",
   'Pesquisar...': "Search...",
   'Minhas ofertas': "My offers",
   'Tipo': "Type",

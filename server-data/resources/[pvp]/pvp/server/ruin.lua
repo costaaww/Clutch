@@ -1,16 +1,15 @@
--- Modo Ruína (servidor, autoritário). Entrar/sair, safe zones, inventário de 40 kg, contentor protegido de 25 kg,
--- stash, atalhos 1–7 (armas), corpos que se revistam (quem morre fora de uma safe zone fica no chão), malas no chão de
--- quem sai do jogo no chão ou em combate, loja de armas, teleporte, Farm Zone com zombies, mercado entre jogadores,
--- squads (usam os grupos do lobby), crews (gravadas, até 15, com cargos), perfil e comandos da staff. Ver shared/ruin.lua
--- (Config.Ruin). O stand e a garagem dos carros estão em server/ruin_cars.lua.
+-- Modo Ruína (servidor, autoritário). Entrar/sair, safe zones, corpos que se revistam (quem morre fora de uma safe zone
+-- fica no chão), loja de armas, teleporte, Farm Zone com zombies, mercado entre jogadores, squads (usam os grupos do
+-- lobby), crews (gravadas, até 15, com cargos), perfil e comandos da staff. Ver shared/ruin.lua (Config.Ruin).
+-- O inventário, o dinheiro, o contentor protegido, o stash e as malas no chão são do ox_inventory (server/ruin_inv.lua).
+-- O stand e a garagem dos carros estão em server/ruin_cars.lua.
 -- Os avisos vão para o client como texto e aparecem com as notificações nativas do GTA (nunca na NUI).
 local R = Config.Ruin
 local T = Config.Text
 local ITEMS = Ruin.Items
+local I = Ruin.Inv -- inventário e dinheiro (server/ruin_inv.lua)
 
 local players = {}  -- [src] = estado do jogador na Ruína
-local bags = {}     -- [id] = { id, items = { [nome] = n }, x, y, z, expires }
-local nextBag = 0
 local market = {}   -- [id] = { id, seller, sellerName, item, price, sold }
 local crews = {}    -- [id] = { id, name, members = { [identifier] = { pid, name, role } } } (gravadas na base de dados)
 local crewOf = {}   -- [identifier] = id da crew
@@ -35,28 +34,6 @@ local function notify(src, text, kind) TriggerClientEvent('pvp:ruin:notify', src
 
 -- ------------------------------------------------------------------ base de dados
 
-local function cleanInv(text)
-    local ok, t = pcall(json.decode, text or '{}')
-    local inv = {}
-    if ok and type(t) == 'table' then
-        for name, n in pairs(t) do
-            n = math.tointeger(tonumber(n))
-            if type(name) == 'string' and ITEMS[name] and n and n > 0 then inv[name] = n end
-        end
-    end
-    return inv
-end
-
-local function cleanFast(text)
-    local ok, t = pcall(json.decode, text or '[]')
-    local out = {}
-    for i = 1, R.FastSlots do
-        local name = ok and type(t) == 'table' and t[i]
-        out[i] = (type(name) == 'string' and ITEMS[name]) and name or ''
-    end
-    return out
-end
-
 local function ensureColumn(tableName, column, ddl)
     local n = MySQL.scalar.await([[SELECT COUNT(*) FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?]], { tableName, column })
@@ -64,8 +41,8 @@ local function ensureColumn(tableName, column, ddl)
 end
 
 CreateThread(function()
-    -- pvp_ruin vem da Ruína v2 (mesmas colunas): money = points, bag = inventário, pocket = contentor protegido,
-    -- shortcuts = atalhos 1–7. version 2 = linha da v2 (outros itens), que passa a v3 no primeiro load.
+    -- Aqui só se usam as mortes e o nome. As outras colunas são do inventário antigo (Points, itens, stash e atalhos):
+    -- ficam guardadas como estavam e já não se leem; o inventário e o dinheiro são do ox_inventory.
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS pvp_ruin (
         identifier VARCHAR(64) NOT NULL PRIMARY KEY,
         money INT NOT NULL DEFAULT 0,
@@ -93,10 +70,17 @@ CreateThread(function()
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY idx_ruin_market_seller (seller)
     )]])
+    -- Quem já recebeu o dinheiro inicial do inventário novo (server/ruin_inv.lua).
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS pvp_ruin_start (
+        identifier VARCHAR(64) NOT NULL PRIMARY KEY,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )]])
     -- state: open (à venda), sold (vendida, à espera de o vendedor resgatar), claimed, cancelled.
+    -- ox = 1: ofertas do inventário novo. As antigas (0) ficam guardadas e não aparecem.
     ensureColumn('pvp_ruin_market', 'state', "state VARCHAR(10) NOT NULL DEFAULT 'open'")
     ensureColumn('pvp_ruin_market', 'buyer', 'buyer VARCHAR(64) NULL')
-    for _, row in ipairs(MySQL.query.await("SELECT * FROM pvp_ruin_market WHERE state IN ('open', 'sold')") or {}) do
+    ensureColumn('pvp_ruin_market', 'ox', 'ox TINYINT NOT NULL DEFAULT 0')
+    for _, row in ipairs(MySQL.query.await("SELECT * FROM pvp_ruin_market WHERE ox = 1 AND state IN ('open', 'sold')") or {}) do
         local it = ITEMS[row.item]
         if it and it.maxPrice then -- as ofertas da v2 (outros itens) ficam de fora
             market[row.id] = { id = row.id, seller = row.seller, sellerName = row.seller_name or '?', item = row.item,
@@ -136,140 +120,30 @@ CreateThread(function()
 end)
 
 local function load(identifier, name)
-    local row = MySQL.single.await('SELECT * FROM pvp_ruin WHERE identifier = ?', { identifier })
+    local row = MySQL.single.await('SELECT kills, deaths FROM pvp_ruin WHERE identifier = ?', { identifier })
     if not row then
-        MySQL.insert.await('INSERT INTO pvp_ruin (identifier, money, bag, pocket, stash, shortcuts, `name`, version) VALUES (?, ?, ?, ?, ?, ?, ?, 3)',
-            { identifier, R.StartPoints, '{}', '{}', '{}', '[]', name })
-        return { points = R.StartPoints, inv = {}, prot = {}, stash = {}, fast = cleanFast(nil), kills = 0, deaths = 0, first = true }
+        MySQL.insert.await('INSERT INTO pvp_ruin (identifier, `name`, version) VALUES (?, ?, 3)', { identifier, name })
+        return { kills = 0, deaths = 0 }
     end
-    if (tonumber(row.version) or 2) < 3 then
-        -- Linha da Ruína v2 (outros itens): o que tinha fica guardado em v2_backup e começa como na primeira entrada.
-        MySQL.update.await('UPDATE pvp_ruin SET v2_backup = ?, money = ?, bag = ?, pocket = ?, stash = ?, shortcuts = ?, version = 3 WHERE identifier = ?', {
-            json.encode({ money = row.money, xp = row.xp, bag = row.bag, pocket = row.pocket, stash = row.stash, shortcuts = row.shortcuts }),
-            R.StartPoints, '{}', '{}', '{}', '[]', identifier,
-        })
-        return { points = R.StartPoints, inv = {}, prot = {}, stash = {}, fast = cleanFast(nil),
-            kills = tonumber(row.kills) or 0, deaths = tonumber(row.deaths) or 0, first = true }
-    end
-    return {
-        points = math.max(0, math.tointeger(tonumber(row.money)) or 0),
-        inv = cleanInv(row.bag), prot = cleanInv(row.pocket), stash = cleanInv(row.stash), fast = cleanFast(row.shortcuts),
-        kills = tonumber(row.kills) or 0, deaths = tonumber(row.deaths) or 0,
-    }
+    return { kills = tonumber(row.kills) or 0, deaths = tonumber(row.deaths) or 0 }
 end
 
 local function save(st)
     st.dirty = false
-    local function enc(t) return next(t) and json.encode(t) or '{}' end
-    MySQL.update('UPDATE pvp_ruin SET money = ?, bag = ?, pocket = ?, stash = ?, shortcuts = ?, kills = ?, deaths = ?, `name` = ? WHERE identifier = ?',
-        { st.points, enc(st.inv), enc(st.prot), enc(st.stash), json.encode(st.fast), st.kills, st.deaths, st.name, st.identifier })
+    MySQL.update('UPDATE pvp_ruin SET kills = ?, deaths = ?, `name` = ? WHERE identifier = ?', { st.kills, st.deaths, st.name, st.identifier })
 end
-
--- ------------------------------------------------------------------ inventário
-
-local function add(inv, name, n) inv[name] = (inv[name] or 0) + n end
-local function take(inv, name, n)
-    local have = inv[name] or 0
-    if n < 1 or have < n then return false end
-    inv[name] = have > n and have - n or nil
-    return true
-end
-local function fits(inv, max, name, n) return Ruin.Weight(inv) + ITEMS[name].weight * n <= max end
-
---- { [nome] = n } → lista para a NUI, pela ordem da loja.
-local function list(inv)
-    local out = {}
-    for name, n in pairs(inv) do
-        local it = ITEMS[name]
-        if it and n > 0 then
-            out[#out + 1] = { name = name, label = it.label, count = n, type = it.type, weight = it.weight, order = it.order }
-        end
-    end
-    table.sort(out, function(a, b) return ITEMS[a.name].order < ITEMS[b.name].order end)
-    return out
-end
-
---- Atalho cujo item saiu do inventário fica vazio.
-local function cleanSlots(st)
-    for i = 1, R.FastSlots do
-        if st.fast[i] ~= '' and not st.inv[st.fast[i]] then st.fast[i] = '' end
-    end
-end
-
-local function invPayload(st)
-    cleanSlots(st)
-    return { inventory = list(st.inv), protected = list(st.prot), fast = st.fast, weight = Ruin.Weight(st.inv),
-        maxWeight = R.MaxWeight, protWeight = Ruin.Weight(st.prot), protMax = R.MaxProtected }
-end
-
---- Depois de mexer no inventário: grava, tira da mão as armas que saíram e manda o inventário ao client.
-local function changed(src, st)
-    st.dirty = true
-    local ped = GetPlayerPed(src)
-    if ped ~= 0 then
-        for name in pairs(st.given) do
-            if not st.inv[name] then
-                RemoveWeaponFromPed(ped, GetHashKey(name))
-                st.given[name] = nil
-            end
-        end
-    end
-    TriggerClientEvent('pvp:ruin:inv', src, invPayload(st))
-end
-
--- ------------------------------------------------------------------ malas no chão
-
-local function bagPayload(bag) return { kind = 'bag', id = bag.id, items = list(bag.items) } end
-
-local function sendBags(src)
-    local out = {}
-    for _, b in pairs(bags) do
-        if not b.body then out[#out + 1] = { id = b.id, x = b.x, y = b.y, z = b.z } end
-    end
-    TriggerClientEvent('pvp:ruin:bags', src, out)
-end
-
-local function dropBag(items, pos)
-    nextBag = nextBag + 1
-    local bag = { id = nextBag, items = {}, x = pos.x, y = pos.y, z = pos.z, expires = os.time() + R.BagSeconds }
-    for name, n in pairs(items) do bag.items[name] = n end
-    bags[bag.id] = bag
-    for src, st in pairs(players) do
-        if not st.farm then TriggerClientEvent('pvp:ruin:bag:add', src, { id = bag.id, x = bag.x, y = bag.y, z = bag.z }) end
-    end
-end
-
-local function removeBag(bag)
-    if bags[bag.id] ~= bag then return end
-    bags[bag.id] = nil
-    for src, st in pairs(players) do
-        if st.viewBag == bag.id then st.viewBag = nil end
-        TriggerClientEvent('pvp:ruin:bag:remove', src, bag.id)
-    end
-end
-
 -- ------------------------------------------------------------------ corpos (morto fora de uma safe zone)
 
---- O corpo é uma "mala" sem objeto no chão cujos itens SÃO o inventário do morto: o que se tira sai dele.
-local function openBody(src, st, pos)
-    nextBag = nextBag + 1
-    local bag = { id = nextBag, items = st.inv, body = src, x = pos.x, y = pos.y, z = pos.z, expires = math.huge }
-    bags[bag.id] = bag
-    st.body, st.down = bag.id, true
-    Player(src).state:set('ruinDown', true, true)
-end
-
---- Acabou de estar no chão (renasceu, a staff reviveu-o, saiu): o corpo deixa de se poder revistar.
+--- Acabou de estar no chão (renasceu, a staff reviveu-o, saiu): deixa de se poder revistar e fecha a quem o tinha aberto.
 local function endDown(src, st)
-    if st.body and bags[st.body] then removeBag(bags[st.body]) end
-    st.body, st.down, st.downUntil = nil, nil, nil
+    st.down, st.downUntil = nil, nil
+    for other, o in pairs(players) do
+        if o.robOpen == src then
+            o.robOpen = nil
+            I.Close(other)
+        end
+    end
     if GetPlayerPed(src) ~= 0 then Player(src).state:set('ruinDown', nil, true) end
-end
-
-local function nearBag(src, bag, range)
-    local pos = GetEntityCoords(GetPlayerPed(src))
-    local dx, dy = pos.x - bag.x, pos.y - bag.y
-    return dx * dx + dy * dy <= range * range
 end
 
 local function nearStash(src, range)
@@ -483,7 +357,7 @@ end
 
 SetRoutingBucketPopulationEnabled(R.Bucket, false)
 SetRoutingBucketPopulationEnabled(R.FarmBucket, false)
-SetRoutingBucketEntityLockdownMode(R.Bucket, 'inactive') -- os veículos dos atalhos são criados pelo client
+SetRoutingBucketEntityLockdownMode(R.Bucket, 'inactive') -- os carros da garagem são criados pelo client
 SetRoutingBucketEntityLockdownMode(R.FarmBucket, 'inactive')
 
 local function links()
@@ -500,17 +374,17 @@ lib.callback.register('pvp:ruin:enter', function(src)
     if players[src] then return fail('Já estás na Ruína.') end
     if p.status ~= PVP.Status.Available then return fail(T.Busy) end
     if not Utils.Throttle(src, 'ruin:enter', 3000) then return fail(T.TooFast) end
-
+    if not I.Ready(src) then return fail('O teu inventário ainda está a carregar. Tenta daqui a uns segundos.') end
     local st = load(p.identifier, p.name)
     if players[src] or not PVP.Players[src] then return fail(T.ServerError) end -- saiu ou entrou duas vezes durante a leitura
     st.identifier, st.name, st.pid = p.identifier, p.name, p.pid
-    st.given, st.loots = {}, {}
+    st.loots = {}
     st.safe, st.protectUntil, st.combatUntil = R.SafeZones[1].id, 0, 0
-    st.dirty = st.first == true
     players[src] = st
     p.status = PVP.Status.InMatch -- não entra em filas enquanto está na Ruína
     SetPlayerRoutingBucket(src, R.Bucket)
-    Player(src).state:set('ruin', { name = p.name, pid = p.pid }, true) -- nome nos marcadores e na câmara da morte
+    Player(src).state:set('ruin', { name = p.name, pid = p.pid }, true) -- nome nos marcadores
+    Player(src).state:set('instance', R.Bucket, true) -- só se veem as malas do chão deste mundo
     Party.Push(Party.Get(src))
     crewSeen(st)
     print(('[pvp] ruína: %s entrou'):format(p.name))
@@ -518,12 +392,16 @@ lib.callback.register('pvp:ruin:enter', function(src)
     CreateThread(function()
         Wait(1500) -- o client já está na safe zone
         if players[src] ~= st then return end
-        sendBags(src)
         pushSquads()
-        if st.first then notify(src, ('Bem-vindo à Ruína. Tens %s Points para começar.'):format(fmt(R.StartPoints)), 'success') end
+        local first = I.Prepare(src, st.identifier) -- dinheiro inicial (só da primeira vez) e contentor protegido
+        if first == nil then
+            notify(src, 'Não foi possível dar-te o dinheiro inicial. Sai e volta a entrar na Ruína.', 'error')
+        elseif first then
+            notify(src, ('Bem-vindo à Ruína. Tens $%s para começar.'):format(fmt(R.StartMoney)), 'success')
+        end
     end)
     local z = R.SafeZones[1]
-    return { ok = true, spawn = { x = z.x, y = z.y, z = z.z, h = z.h }, inv = invPayload(st), npcs = npcPos, links = links(),
+    return { ok = true, spawn = { x = z.x, y = z.y, z = z.z, h = z.h }, npcs = npcPos, links = links(),
         staff = Admin.IsMod(src) }
 end)
 
@@ -543,8 +421,11 @@ local function leave(src, st, dropped)
     save(st)
     players[src] = nil
     Player(src).state:set('ruin', nil, true)
+    Player(src).state:set('instance', nil, true)
     if not dropped then
         local ped = GetPlayerPed(src)
+        I.Close(src)
+        I.Disarm(src)
         if ped ~= 0 then RemoveAllPedWeapons(ped, true); SetPedArmour(ped, 0) end
         local p = PVP.Players[src]
         if p then p.status = PVP.Status.Available end
@@ -568,22 +449,22 @@ lib.callback.register('pvp:ruin:leave', function(src)
     return OK
 end)
 
+-- Sair do jogo no chão ou a meio de um combate fora de uma safe zone: o inventário fica numa mala no chão (o contentor
+-- protegido não), para ninguém fugir de ser revistado. O ox avisa antes de gravar e fechar o inventário dele.
+AddEventHandler('ox_inventory:playerLeaving', function(src)
+    local st = players[src]
+    if not st then return end
+    local fled = (st.dead and st.down) or (not st.dead and not st.safe and not st.farm and inCombat(st, now()))
+    local at = st.dead and st.deathPos or st.lastPos
+    if fled and at and I.DropAll(src, at) then
+        print(('[pvp] ruína: %s saiu do jogo no chão ou em combate (o inventário ficou numa mala)'):format(st.name))
+    end
+end)
+
 AddEventHandler('playerDropped', function()
     local src = source
     local st = players[src]
-    if not st then return end
-    -- Sair do jogo no chão ou a meio de um combate fora de uma safe zone: o inventário fica numa mala (o contentor
-    -- protegido não), para ninguém fugir de ser revistado.
-    local fled = (st.dead and st.down) or (not st.dead and not st.safe and not st.farm and inCombat(st, now()))
-    local at = st.dead and st.deathPos or st.lastPos
-    if fled and next(st.inv) and at then
-        endDown(src, st)
-        dropBag(st.inv, at)
-        st.inv = {}
-        cleanSlots(st)
-        print(('[pvp] ruína: %s saiu do jogo no chão ou em combate (o inventário ficou numa mala)'):format(st.name))
-    end
-    leave(src, st, true)
+    if st then leave(src, st, true) end
 end)
 
 -- ------------------------------------------------------------------ ações do jogador
@@ -600,156 +481,11 @@ local function count(data, max)
     return (n and n > 0) and math.min(n, max or 1000) or 1
 end
 
-local function slotOf(v)
-    local i = math.tointeger(tonumber(v))
-    return (i and i >= 1 and i <= R.FastSlots) and i or nil
-end
-
 local function itemOf(data)
     local name = type(data) == 'table' and type(data.item) == 'string' and data.item:lower() or ''
     return ITEMS[name] and name or nil
 end
 
---- Stash ou mala aberta: manda o conteúdo atualizado a quem o está a ver.
-local function pushOther(src, st)
-    if st.viewStash then TriggerClientEvent('pvp:ruin:other', src, { kind = 'stash', id = 1, items = list(st.stash) }) end
-end
-local function pushBag(bag)
-    for other, o in pairs(players) do
-        if o.viewBag == bag.id then TriggerClientEvent('pvp:ruin:other', other, bagPayload(bag)) end
-    end
-end
-
--- A NUI manda as jogadas uma a uma (espera pela resposta de cada), por isso o limite é baixo: só trava abusos.
-lib.callback.register('pvp:ruin:move', function(src, data)
-    local st, err = guard(src, 'move', 25)
-    if not st then return err end
-    if st.dead or type(data) ~= 'table' then return fail('Algo de errado aconteceu') end
-    local action, name, n = data.action, itemOf(data), count(data)
-
-    if action == 'putFast' then
-        -- A mesma arma pode estar em vários atalhos; arrastada de outro atalho, sai de lá.
-        local slot = slotOf(data.slot)
-        if not slot or not name or not st.inv[name] then return fail('Algo de errado aconteceu') end
-        local from = slotOf(data.fromSlot)
-        if from then st.fast[from] = '' end
-        st.fast[slot] = name
-        st.dirty = true
-        TriggerClientEvent('pvp:ruin:inv', src, invPayload(st))
-        return OK
-    elseif action == 'takeFast' then
-        local from = slotOf(data.fromSlot)
-        if from then
-            local was = st.fast[from]
-            st.fast[from] = ''
-            st.dirty = true
-            if was ~= '' then TriggerClientEvent('pvp:ruin:unequip', src, was) end -- arma na mão: fica desarmado
-        end
-        TriggerClientEvent('pvp:ruin:inv', src, invPayload(st))
-        return OK
-    end
-
-    if not name then return fail('Algo de errado aconteceu') end
-    if action == 'putProtected' then
-        if inCombat(st, now()) then return fail('Estas em combat mode.') end
-        if (st.inv[name] or 0) < n then return fail('Algo de errado aconteceu') end
-        if not fits(st.prot, R.MaxProtected, name, n) then return fail('Não tens espaço suficiente') end
-        take(st.inv, name, n)
-        add(st.prot, name, n)
-        local from = slotOf(data.fromSlot)
-        if from then st.fast[from] = '' end -- arrastada de um atalho para o contentor protegido: o atalho fica vazio
-        changed(src, st)
-    elseif action == 'takeProtected' then
-        if (st.prot[name] or 0) < n then return fail('Algo de errado aconteceu') end
-        if not fits(st.inv, R.MaxWeight, name, n) then return fail('Não tens espaço suficiente') end
-        take(st.prot, name, n)
-        add(st.inv, name, n)
-        changed(src, st)
-    elseif action == 'putStash' or action == 'takeStash' then
-        if not st.viewStash or not nearStash(src, 4.5) then return fail('Algo de errado aconteceu') end
-        if action == 'putStash' then
-            if not take(st.inv, name, n) then return fail('Algo de errado aconteceu') end
-            add(st.stash, name, n)
-        else
-            if (st.stash[name] or 0) < n then return fail('Algo de errado aconteceu') end
-            if not fits(st.inv, R.MaxWeight, name, n) then return fail('Não tens espaço suficiente') end
-            take(st.stash, name, n)
-            add(st.inv, name, n)
-        end
-        changed(src, st)
-        pushOther(src, st)
-    elseif action == 'takeBag' then
-        local bag = bags[math.tointeger(tonumber(data.id)) or -1]
-        if not bag or st.viewBag ~= bag.id or st.farm or not nearBag(src, bag, 3.5) then return fail('Algo de errado aconteceu') end
-        local victim = bag.body and players[bag.body]
-        if bag.body and (not victim or not victim.dead or victim.body ~= bag.id or st.safe) then return fail('Algo de errado aconteceu') end
-        if (bag.items[name] or 0) < n then return fail('Algo de errado aconteceu') end
-        if not fits(st.inv, R.MaxWeight, name, n) then return fail('Não tens espaço suficiente') end
-        take(bag.items, name, n)
-        add(st.inv, name, n)
-        changed(src, st)
-        if victim then
-            changed(bag.body, victim)
-            pushBag(bag)
-        elseif next(bag.items) then pushBag(bag) else removeBag(bag) end
-    else
-        return fail('Algo de errado aconteceu')
-    end
-    return OK
-end)
-
--- Stash (E perto da caixa) e mala no chão (E a 2 m). O servidor confirma a distância.
-lib.callback.register('pvp:ruin:stash:open', function(src)
-    local st, err = guard(src, 'stash', 400)
-    if not st then return err end
-    if st.dead or not nearStash(src, 4.0) then return fail('Algo de errado aconteceu') end
-    st.viewStash, st.viewBag = true, nil
-    return { ok = true, inv = invPayload(st), other = { kind = 'stash', id = 1, items = list(st.stash) } }
-end)
-
-lib.callback.register('pvp:ruin:bag:open', function(src, data)
-    local st, err = guard(src, 'bag', 400)
-    if not st then return err end
-    local bag = bags[math.tointeger(tonumber(type(data) == 'table' and data.id)) or -1]
-    if st.dead or st.farm or not bag or bag.body or not nearBag(src, bag, 3.0) then return fail('Algo de errado aconteceu') end
-    st.viewBag, st.viewStash = bag.id, false
-    return { ok = true, inv = invPayload(st), other = bagPayload(bag) }
-end)
-
-lib.callback.register('pvp:ruin:closed', function(src)
-    local st = players[src]
-    if st then st.viewStash, st.viewBag = false, nil end
-    return OK
-end)
-
-lib.callback.register('pvp:ruin:inv', function(src)
-    local st, err = guard(src, 'inv', 100)
-    if not st then return err end
-    return { ok = true, inv = invPayload(st) }
-end)
-
--- Atalhos 1–7: arma = tira/põe na mão (999 balas).
-local function sameHash(a, b) return (a & 0xFFFFFFFF) == (b & 0xFFFFFFFF) end
-
-lib.callback.register('pvp:ruin:slot', function(src, data)
-    local st, err = guard(src, 'slot', 200)
-    if not st then return err end
-    local slot = slotOf(type(data) == 'table' and data.slot)
-    local name = slot and st.fast[slot]
-    if st.dead or not name or name == '' or not st.inv[name] then return { ok = false } end
-    local it = ITEMS[name]
-    if it.type ~= 'weapon' then return { ok = false } end
-    local ped = GetPlayerPed(src)
-    local hash = GetHashKey(name)
-    if sameHash(GetSelectedPedWeapon(ped), hash) then
-        RemoveAllPedWeapons(ped, true)
-        st.given = {}
-    else
-        GiveWeaponToPed(ped, hash, 999, false, true)
-        st.given[name] = true
-    end
-    return OK
-end)
 
 -- ------------------------------------------------------------------ loja de armas (NPC ARMAS)
 
@@ -763,12 +499,11 @@ lib.callback.register('pvp:ruin:shop', function(src, data)
     return { ok = true, type = shopType, items = items }
 end)
 
-local function sellList(st)
-    local kind = 'weapon'
+local function sellList(src)
     local out = {}
-    for _, e in ipairs(list(st.inv)) do
+    for _, e in ipairs(I.List(src)) do
         local it = ITEMS[e.name]
-        if it.type == kind and it.price then out[#out + 1] = { name = e.name, label = e.label, price = math.floor(it.price / 2), count = e.count } end
+        if it.type == 'weapon' and it.price then out[#out + 1] = { name = e.name, label = e.label, price = math.floor(it.price / 2), count = e.count } end
     end
     return out
 end
@@ -776,7 +511,7 @@ end
 lib.callback.register('pvp:ruin:shop:sellList', function(src, data)
     local st, err = guard(src, 'shop:list', 150)
     if not st then return err end
-    return { ok = true, items = sellList(st) }
+    return { ok = true, items = sellList(src) }
 end)
 
 lib.callback.register('pvp:ruin:shop:buy', function(src, data)
@@ -788,11 +523,13 @@ lib.callback.register('pvp:ruin:shop:buy', function(src, data)
     if not it or not it.price then return fail('Algo de errado aconteceu') end
     local n = count(data, 100)
     local total = it.price * n
-    if st.points < total then return fail('Não tens points para isso') end
-    if not fits(st.inv, R.MaxWeight, name, n) then return fail('Não tens espaço suficiente') end
-    st.points = st.points - total
-    add(st.inv, name, n)
-    changed(src, st)
+    if I.Money(src) < total then return fail('Não tens dinheiro para isso') end
+    if not I.Fits(src, name, n) then return fail('Não tens espaço suficiente') end
+    if not I.TakeMoney(src, total) then return fail('Não tens dinheiro para isso') end
+    if not I.Add(src, name, n) then
+        I.AddMoney(src, total)
+        return fail('Não tens espaço suficiente')
+    end
     return { ok = true, message = 'Compra feita com sucesso' }
 end)
 
@@ -803,10 +540,13 @@ lib.callback.register('pvp:ruin:shop:sell', function(src, data)
     local name = itemOf(data)
     local it = name and ITEMS[name]
     local n = count(data, 1000)
-    if not it or not it.price or not take(st.inv, name, n) then return fail('Algo de errado aconteceu') end
-    st.points = st.points + math.floor(it.price / 2) * n
-    changed(src, st)
-    return { ok = true, message = 'Venda feita com sucesso', items = sellList(st) }
+    if not it or not it.price or not I.Take(src, name, n) then return fail('Algo de errado aconteceu') end
+    local total = math.floor(it.price / 2) * n
+    if not I.AddMoney(src, total) then
+        I.Add(src, name, n)
+        return fail('Não tens espaço suficiente')
+    end
+    return { ok = true, message = 'Venda feita com sucesso', items = sellList(src) }
 end)
 
 -- ------------------------------------------------------------------ teleporte e Farm Zone
@@ -827,20 +567,19 @@ lib.callback.register('pvp:ruin:farm', function(src, data)
     if type(data) == 'table' and data.enter == true then
         if st.farm or not st.safe then return fail('Não estás em uma safe zone') end
         returnVehicles(src, st) -- os carros não passam para a Farm Zone (ficam na garagem)
-        changed(src, st)
-        st.farm, st.viewBag = true, nil
+        st.farm = true
         SetPlayerRoutingBucket(src, R.FarmBucket)
+        Player(src).state:set('instance', R.FarmBucket, true) -- as malas do chão são de cada mundo
         pushSquads()
         return { ok = true, pos = R.Farm }
     end
     if not st.farm then return fail('Algo de errado aconteceu') end
     returnVehicles(src, st)
-    changed(src, st)
     st.farm = false
     local z = R.SafeZones[1]
     st.safe = z.id
     SetPlayerRoutingBucket(src, R.Bucket)
-    sendBags(src)
+    Player(src).state:set('instance', R.Bucket, true)
     return { ok = true, pos = { x = z.x, y = z.y, z = z.z, h = z.h } }
 end)
 
@@ -855,17 +594,11 @@ lib.callback.register('pvp:ruin:loot', function(src)
     if #recent >= R.LootPerMinute then return { ok = false } end
     recent[#recent + 1] = t
     if math.random(1, 3) <= 2 then
-        local pts = math.random(R.LootPoints[1], R.LootPoints[2])
-        st.points = st.points + pts
-        st.dirty = true
-        notify(src, ('Encontraste %d Points'):format(pts))
+        local n = math.random(R.LootMoney[1], R.LootMoney[2])
+        if I.AddMoney(src, n) then notify(src, ('Encontraste $%d'):format(n)) end
     else
         local name = Ruin.LootItem(math.random())
-        if fits(st.inv, R.MaxWeight, name, 1) then
-            add(st.inv, name, 1)
-            changed(src, st)
-            notify(src, ('Encontraste 1x %s'):format(ITEMS[name].label))
-        end
+        if I.Add(src, name, 1) then notify(src, ('Encontraste 1x %s'):format(ITEMS[name].label)) end
     end
     return OK
 end)
@@ -913,7 +646,11 @@ end
 lib.callback.register('pvp:ruin:market', function(src)
     local st, err = guard(src, 'market', 150)
     if not st then return err end
-    return { ok = true, items = marketRows(), mine = myOffers(st) }
+    local sellable = {} -- o que tenho e se pode anunciar
+    for _, e in ipairs(I.List(src)) do
+        if ITEMS[e.name].maxPrice then sellable[#sellable + 1] = e end
+    end
+    return { ok = true, items = marketRows(), mine = myOffers(st), sellable = sellable }
 end)
 
 lib.callback.register('pvp:ruin:market:offers', function(src, data)
@@ -933,17 +670,15 @@ lib.callback.register('pvp:ruin:market:publish', function(src, data)
     local n = count(data, 25)
     local price = math.tointeger(tonumber(data.price))
     if not price or price < 1 then return fail('Preço inválido') end
-    if price > it.maxPrice then return fail(('O preço máximo de %s é %s Points'):format(it.label, fmt(it.maxPrice))) end
-    if not take(st.inv, name, n) then return fail('Algo de errado aconteceu') end
-    changed(src, st)
+    if price > it.maxPrice then return fail(('O preço máximo de %s é $%s'):format(it.label, fmt(it.maxPrice))) end
+    if not I.Take(src, name, n) then return fail('Algo de errado aconteceu') end
     for _ = 1, n do -- uma oferta por unidade
-        local id = MySQL.insert.await("INSERT INTO pvp_ruin_market (seller, seller_name, item, qty, price, state) VALUES (?, ?, ?, 1, ?, 'open')",
+        local id = MySQL.insert.await("INSERT INTO pvp_ruin_market (seller, seller_name, item, qty, price, state, ox) VALUES (?, ?, ?, 1, ?, 'open', 1)",
             { st.identifier, st.name, name, price })
         if id then
             market[id] = { id = id, seller = st.identifier, sellerName = st.name, item = name, price = price, sold = false }
         elseif players[src] == st then
-            add(st.inv, name, 1) -- a base de dados falhou: o item volta
-            changed(src, st)
+            I.Add(src, name, 1) -- a base de dados falhou: o item volta
         end
     end
     marketChanged()
@@ -957,13 +692,19 @@ lib.callback.register('pvp:ruin:market:buy', function(src, data)
     local o = market[math.tointeger(tonumber(type(data) == 'table' and data.offerId)) or -1]
     if not o or o.sold then return fail('Essa oferta já não existe') end
     if o.seller == st.identifier then return fail('Não podes comprar o que é teu') end
-    if st.points < o.price then return fail('Não tens Points para comprar isso') end
-    if not fits(st.inv, R.MaxWeight, o.item, 1) then return fail('Não tens espaço suficiente') end
-    o.sold = true -- o vendedor resgata os Points nas "Minhas ofertas"
-    st.points = st.points - o.price
-    add(st.inv, o.item, 1)
+    if I.Money(src) < o.price then return fail('Não tens dinheiro para comprar isso') end
+    if not I.Fits(src, o.item, 1) then return fail('Não tens espaço suficiente') end
+    o.sold = true -- já ninguém a compra; o vendedor resgata o dinheiro nas "Minhas ofertas"
+    if not I.TakeMoney(src, o.price) then
+        o.sold = false
+        return fail('Não tens dinheiro para comprar isso')
+    end
+    if not I.Add(src, o.item, 1) then
+        o.sold = false
+        I.AddMoney(src, o.price)
+        return fail('Não tens espaço suficiente')
+    end
     MySQL.update("UPDATE pvp_ruin_market SET state = 'sold', buyer = ? WHERE id = ?", { st.identifier, o.id })
-    changed(src, st)
     marketChanged()
     return { ok = true, message = 'Compra realizada' }
 end)
@@ -975,11 +716,13 @@ lib.callback.register('pvp:ruin:market:claim', function(src, data)
     local o = market[math.tointeger(tonumber(type(data) == 'table' and data.offerId)) or -1]
     if not o or o.seller ~= st.identifier or not o.sold then return fail('Algo de errado aconteceu') end
     market[o.id] = nil
-    st.points = st.points + o.price
-    st.dirty = true
+    if not I.AddMoney(src, o.price) then
+        market[o.id] = o
+        return fail('Não tens espaço suficiente')
+    end
     MySQL.update("UPDATE pvp_ruin_market SET state = 'claimed' WHERE id = ?", { o.id })
     marketChanged()
-    return { ok = true, message = 'Points resgatados' }
+    return { ok = true, message = 'Dinheiro resgatado' }
 end)
 
 lib.callback.register('pvp:ruin:market:delete', function(src, data)
@@ -988,11 +731,12 @@ lib.callback.register('pvp:ruin:market:delete', function(src, data)
     if not st.safe then return fail('Não estás em uma safe zone') end
     local o = market[math.tointeger(tonumber(type(data) == 'table' and data.offerId)) or -1]
     if not o or o.seller ~= st.identifier or o.sold then return fail('Algo de errado aconteceu') end
-    if not fits(st.inv, R.MaxWeight, o.item, 1) then return fail('Não tens espaço suficiente') end
     market[o.id] = nil
-    add(st.inv, o.item, 1)
+    if not I.Add(src, o.item, 1) then
+        market[o.id] = o
+        return fail('Não tens espaço suficiente')
+    end
     MySQL.update("UPDATE pvp_ruin_market SET state = 'cancelled' WHERE id = ?", { o.id })
-    changed(src, st)
     marketChanged()
     return { ok = true, message = 'Oferta apagada', kind = 'error' }
 end)
@@ -1047,7 +791,7 @@ for action, partyAction in pairs({ leave = 'leave', kick = 'kick', owner = 'prom
     end)
 end
 
--- ------------------------------------------------------------------ crew (aba Crew do inventário)
+-- ------------------------------------------------------------------ crew (aba Crew do painel J)
 
 lib.callback.register('pvp:ruin:crew', function(src)
     local st, err = guard(src, 'crew', 150)
@@ -1102,7 +846,7 @@ lib.callback.register('pvp:ruin:crew:invite', function(src, data)
     if crewOf[ts.identifier] then return fail('Esse jogador já está numa crew.') end
     crewInvites[ts.identifier] = crewInvites[ts.identifier] or {}
     crewInvites[ts.identifier][c.id] = { from = st.name, expires = os.time() + R.CrewInviteMinutes * 60 }
-    notify(target, ('%s convidou-te para a crew %s. Aceita na aba Crew do inventário (TAB).'):format(st.name, c.name))
+    notify(target, ('%s convidou-te para a crew %s. Aceita na aba Crew do painel da squad (J).'):format(st.name, c.name))
     TriggerClientEvent('pvp:ruin:crew:changed', target)
     return { ok = true, message = ('Convite enviado a %s.'):format(ts.name) }
 end)
@@ -1225,7 +969,7 @@ lib.callback.register('pvp:ruin:profile', function(src)
     local st, err = guard(src, 'profile', 150)
     if not st then return err end
     local kd = st.deaths > 0 and st.kills / st.deaths or st.kills
-    return { ok = true, profile = { points = st.points, kills = st.kills, deaths = st.deaths, kd = (('%.2f'):format(kd):gsub('%.?0+$', '')) } }
+    return { ok = true, profile = { money = I.Money(src), kills = st.kills, deaths = st.deaths, kd = (('%.2f'):format(kd):gsub('%.?0+$', '')) } }
 end)
 
 -- ------------------------------------------------------------------ chat (só na Ruína, tecla T)
@@ -1310,7 +1054,9 @@ local function died(src, st, ped)
     local ks = killer and killer ~= src and players[killer] or nil
 
     local down = not st.safe and not st.farm -- fora de uma safe zone e da Farm Zone: fica no chão e pode ser revistado
-    st.given, st.combatUntil, st.lastAttacker, st.lastAttackerAt, st.viewBag, st.viewStash = {}, 0, nil, nil, nil, false
+    st.combatUntil, st.lastAttacker, st.lastAttackerAt, st.robOpen = 0, nil, nil, nil
+    I.Close(src)
+    I.Disarm(src)
     RemoveAllPedWeapons(ped, true)
     if ks then -- só as mortes entre jogadores contam no perfil
         st.deaths = st.deaths + 1
@@ -1318,10 +1064,11 @@ local function died(src, st, ped)
         ks.dirty = true
         TriggerClientEvent('pvp:ruin:killReward', killer)
     end
-    changed(src, st)
+    st.dirty = true
     st.deathPos, st.respawnAt = pos, nil
     if down then
-        openBody(src, st, pos)
+        st.down = true
+        Player(src).state:set('ruinDown', true, true)
         st.downUntil = now() + R.DownSeconds * 1000
         TriggerClientEvent('pvp:ruin:down', src, R.DownSeconds)
         SetTimeout(R.DownMaxSeconds * 1000, function()
@@ -1345,14 +1092,14 @@ lib.callback.register('pvp:ruin:respawnNow', function(src)
     return OK
 end)
 
--- Revistar um corpo: barra de RobSeconds no client e o servidor confirma tudo outra vez ao abrir.
+-- Revistar um corpo: barra de RobSeconds no client e o servidor confirma tudo outra vez ao abrir e em cada item que se
+-- tira (server/ruin_inv.lua). O inventário aberto é o do próprio morto no ox.
 local function robTarget(src, st, target)
     local vt = target and players[target]
-    if not vt or target == src or not vt.dead or not vt.down or not vt.body or not bags[vt.body] then return nil end
+    if not vt or target == src or not vt.dead or not vt.down or not vt.deathPos then return nil end
     if st.dead or st.farm or st.safe or inVehicle(src) then return nil end
     local a, b = GetEntityCoords(GetPlayerPed(src)), GetEntityCoords(GetPlayerPed(target))
-    local bag = bags[vt.body]
-    local ax, ay = a.x - bag.x, a.y - bag.y
+    local ax, ay = a.x - vt.deathPos.x, a.y - vt.deathPos.y
     if #(a - b) > R.RobRange + 1.0 and ax * ax + ay * ay > (R.RobRange + 1.0) ^ 2 then return nil end
     return vt
 end
@@ -1378,9 +1125,13 @@ lib.callback.register('pvp:ruin:rob:open', function(src, data)
     end
     local vt = robTarget(src, st, target)
     if not vt then return fail('Não podes revistar este jogador.') end
-    local bag = bags[vt.body]
-    st.viewBag, st.viewStash = bag.id, false
-    return { ok = true, inv = invPayload(st), other = bagPayload(bag), bag = { id = bag.id, x = bag.x, y = bag.y, z = bag.z } }
+    -- Só um de cada vez: o ox recusa se outro já tiver este inventário aberto.
+    st.robOpen = target
+    if not I.OpenPlayer(src, target) then
+        st.robOpen = nil
+        return fail('Outro jogador já está a revistar este corpo.')
+    end
+    return { ok = true, at = { x = vt.deathPos.x, y = vt.deathPos.y } }
 end)
 
 -- O client avisa quando morre: com o aviso, vida 0 também conta como morte (ver o ciclo de baixo).
@@ -1425,16 +1176,12 @@ CreateThread(function()
     end
 end)
 
--- Gravação, malas que expiram e squads.
+-- Gravação e squads.
 CreateThread(function()
     while true do
         Wait(5000)
         for _, st in pairs(players) do
             if st.dirty then save(st) end
-        end
-        local t = os.time()
-        for _, bag in pairs(bags) do
-            if bag.expires <= t then removeBag(bag) end
         end
         pushSquads()
     end
@@ -1473,8 +1220,8 @@ end
 
 -- Para o menu e os comandos da staff (server/ruin_staff.lua) e para o bot do Discord.
 Ruin.Server = {
-    players = players, add = add, take = take, fits = fits, changed = changed, save = save, leave = leave,
-    notify = notify, fmt = fmt, list = list, fail = fail, now = now, setNpc = setNpc, sendBags = sendBags,
+    players = players, save = save, leave = leave, notify = notify, fmt = fmt, fail = fail, now = now, setNpc = setNpc,
     pushSquads = pushSquads, returnVehicles = returnVehicles, endDown = endDown,
+    inCombat = inCombat, nearStash = nearStash, robTarget = robTarget, -- para as regras do inventário (server/ruin_inv.lua)
     npcAt = function(zone, role) return npcPos[zone] and npcPos[zone][role] end, -- posição mudada pela staff, ou nil
 }

@@ -2600,7 +2600,7 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
   border: 1px solid var(--line-strong); background: rgba(255, 255, 255, .06); color: var(--text);
 }
 
-/* Barra lateral (INVENTÁRIO / MERCADO / CREW / PERFIL e COMPRAR / VENDER nas lojas) */
+/* Barra lateral (COMPRAR / VENDER nas lojas) */
 .rx-side { position: absolute; left: 0; top: 0; z-index: 2; width: 12.5%; height: 100%; background: var(--panel-solid); border-right: 1px solid var(--line); }
 .rx-side-logo { position: absolute; top: 43px; left: 50%; transform: translateX(-50%); width: 80%; height: 162px; object-fit: contain; pointer-events: none; }
 .rx-side-buttons { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -2613,47 +2613,26 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .rx-side-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius); color: var(--muted); transition: color .2s var(--ease), background .2s var(--ease); }
 .rx-side-icon:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
 
-/* Títulos e peso */
+/* Títulos */
 .rx-title { margin: 0 0 4px 11px; font-size: 22px; letter-spacing: .1em; color: var(--text); white-space: nowrap; }
-.rx-weight { min-height: 26px; margin-left: 11px; font-size: 15px; letter-spacing: .04em; color: var(--muted); }
-.rx-weight.line { min-height: 35px; border-bottom: 1px solid var(--line-strong); }
 
-/* Inventário: inventário (40 kg), contentor protegido (25 kg) e os 7 atalhos */
+/* Itens do mercado (o inventário é do ox_inventory) */
 .rx-full { position: absolute; inset: 0; }
-.rx-inv1, .rx-inv2 { position: absolute; left: 56.8%; transform: translate(-50%, -50%); width: 80%; height: 30%; display: flex; flex-direction: column; overflow: hidden; }
-.rx-inv1 { top: 25%; }
-.rx-inv2 { top: 55%; }
-.rx-grid { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; }
-.rx-fast { position: absolute; left: 56.8%; top: 80%; transform: translate(-50%, -50%); width: 80%; display: flex; }
-.rx-slot, .rx-slot-stash, .rx-mslot {
+.rx-mslot {
   position: relative; height: 108px; margin: .5%; border-radius: 2px;
   background: rgba(14, 17, 22, .92); border: 1px solid var(--line);
   transition: border-color .25s var(--ease), background .25s var(--ease);
 }
-.rx-slot { width: 13%; }
-.rx-slot-stash { width: 30%; }
 .rx-mslot { width: 23%; cursor: pointer; }
-.rx-slot:hover, .rx-slot-stash:hover, .rx-mslot:hover { border-color: var(--line-strong); }
+.rx-mslot:hover { border-color: var(--line-strong); }
 .rx-mslot.selected { border-color: var(--accent); background: rgba(255, 79, 94, .08); }
-.rx-fast .rx-slot { flex: none; }
-.rx-item { position: absolute; left: 0; right: 0; top: 0; bottom: 20px; display: flex; align-items: center; justify-content: center; cursor: grab; }
+.rx-item { position: absolute; left: 0; right: 0; top: 0; bottom: 20px; display: flex; align-items: center; justify-content: center; }
 .rx-item img { width: 90%; height: 90%; object-fit: contain; pointer-events: none; }
-.rx-item.dragging { opacity: .3; }
 .rx-item-name {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; min-height: 20px; padding: 4px 4px 3px;
   background: #161b24; border-top: 1px solid var(--line);
   font-size: 11px; letter-spacing: .05em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.rx-ghost { position: fixed; z-index: 50; width: 200px; height: 80px; transform: translate(-50%, -50%); pointer-events: none; opacity: .9; }
-.rx-ghost img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .6)); }
-
-/* Stash das safe zones e mala de quem morreu (inventário à esquerda, stash/mala à direita) */
-.rx-stash { position: absolute; inset: 0; }
-.rx-stash-col { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 35%; height: 80%; display: flex; flex-direction: column; }
-.rx-stash-col.left { left: 35%; }
-.rx-stash-col.right { left: 75%; }
-.rx-stash-grid { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-wrap: wrap; align-content: flex-start; }
-
 /* Painel das abas Mercado e Crew (o fundo a ocupar tudo menos a barra lateral) */
 .rx-panel { position: absolute; right: 0; top: 0; width: 87.5%; height: 100%; overflow: hidden; background: rgba(13, 16, 21, .78); box-shadow: inset 0 0 120px rgba(0, 0, 0, .5); }
 
@@ -2898,6 +2877,16 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .rx-sq.wide { width: min(1100px, 70vw); }
 .rx-sq-page { position: relative; height: 62vh; min-height: 420px; overflow: hidden; border-radius: var(--radius); }
 .rx-sq-page .rx-panel { width: 100%; }
+/* Mercado dentro do painel J: mais largo e com as alturas que cabem na página */
+.rx-sq.market { width: min(1240px, 78vw); }
+.rx-sq.market .rx-options { top: 16px; left: 20px; width: 50%; height: 42px; }
+.rx-sq.market .rx-itemlist { top: 74px; bottom: 16px; left: 20px; width: 50%; height: auto; transform: none; }
+.rx-sq.market .rx-selected-img { top: 16px; right: 20px; width: 44%; height: 110px; }
+.rx-sq.market .rx-ofertas { top: 140px; bottom: 16px; right: 20px; width: 44%; height: auto; transform: none; }
+.rx-sq.market .rx-back { top: 14px; right: 20px; z-index: 1; }
+.rx-sq.market .rx-myitems { top: 16px; left: 20px; width: 62%; height: 40%; transform: none; }
+.rx-sq.market .rx-mslot { height: 84px; }
+.rx-sq.market .rx-myoffers { top: auto; bottom: 16px; left: 20px; width: 62%; height: 50%; transform: none; }
 .rx-sq-title small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
 .rx-sq-title strong { display: block; font-size: 20px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .rx-sq-count { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 800; color: var(--muted); }

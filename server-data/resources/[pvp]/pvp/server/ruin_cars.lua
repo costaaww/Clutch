@@ -113,7 +113,7 @@ local function chargeMoney(src, price)
     local xPlayer = ESX.GetPlayerFromId(src)
     local acc = xPlayer and xPlayer.getAccount('money')
     if not acc or (tonumber(acc.money) or 0) < price then return nil end
-    xPlayer.removeAccountMoney('money', price, 'Ruína: stand')
+    if xPlayer.removeAccountMoney('money', price, 'Ruína: stand') == false then return nil end -- o ox não o tirou
     return function()
         local x = ESX.GetPlayerFromId(src)
         if x then x.addAccountMoney('money', price, 'Ruína: stand (devolvido)') end

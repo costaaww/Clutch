@@ -1,7 +1,7 @@
 -- Ruína (client): morrer fora de uma safe zone e revistar corpos. Quem morre fica no chão DownSeconds com um texto a
 -- contar (sem câmara da morte) e depois carrega no E para renascer na safe zone mais perto. Os outros, a RobRange do
--- corpo, carregam no E, esperam RobSeconds e abrem o inventário do morto (o contentor protegido nunca). O servidor
--- (server/ruin.lua) confirma tudo; aqui só se mostra e se pede.
+-- corpo, carregam no E, esperam RobSeconds e o servidor abre-lhes o inventário do morto no ox_inventory (o contentor
+-- protegido nunca sai de lá). O servidor (server/ruin.lua e server/ruin_inv.lua) confirma tudo; aqui só se mostra e se pede.
 local R = Config.Ruin
 
 local downUntil   -- GetGameTimer() em que o E para renascer aparece (nil = não está no chão)
@@ -70,6 +70,20 @@ local function scan()
     end
 end
 
+--- Com o inventário do corpo aberto: afastar-se fecha-o (o servidor também já não deixa tirar nada).
+local function watchBody(at)
+    local timeout = GetGameTimer() + 2000
+    while not LocalPlayer.state.invOpen and GetGameTimer() < timeout do Wait(50) end
+    while Ruin.active and LocalPlayer.state.invOpen do
+        local pos = GetEntityCoords(PlayerPedId())
+        if (pos.x - at.x) ^ 2 + (pos.y - at.y) ^ 2 > (R.RobRange + 0.5) ^ 2 then
+            exports.ox_inventory:closeInventory()
+            break
+        end
+        Wait(200)
+    end
+end
+
 local function rob(t)
     robbing = true
     local res = PVP.Localize(lib.callback.await('pvp:ruin:rob:start', false, { target = t.sid }))
@@ -85,7 +99,7 @@ local function rob(t)
     })
     if done then
         local open = PVP.Localize(lib.callback.await('pvp:ruin:rob:open', false, { target = t.sid }))
-        if open.ok then Ruin.OpenBody(open) else Ruin.Feed(open.error, 'error') end
+        if open.ok then CreateThread(function() watchBody(open.at) end) else Ruin.Feed(open.error, 'error') end
     end
     robbing = false
 end

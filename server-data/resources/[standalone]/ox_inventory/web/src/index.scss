@@ -1,0 +1,2688 @@
+$mainColor: #22232c;
+$textColor: #c1c2c5;
+$mainFont: Roboto;
+
+$secondaryColor: rgba(12, 12, 12, 0.4);
+$secondaryColorHighlight: #33343f;
+$secondaryColorLight: rgba(0, 0, 0, 0.5);
+$secondaryColorDark: rgba(12, 12, 12, 0.8);
+
+$gridCols: 5;
+$gridRows: 5;
+$gridSize: 10.2vh;
+$gridGap: 2px;
+$containerSize: calc(#{$gridRows} * #{$gridSize + 0.22vh} + #{$gridRows} * #{$gridGap});
+
+// Tamanho de uma célula da grelha (1x1). Usa o menor entre vh e vw para funcionar em ecrãs largos e estreitos.
+:root {
+  --cell: min(8.4vh, 3.75vw);
+  --cell-gap: 2px;
+}
+
+body {
+  margin: 0;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans',
+    'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  height: 100vh;
+  background: none !important;
+  overflow: hidden !important;
+  user-select: none;
+}
+
+#root {
+  height: 100%;
+}
+
+code {
+  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+p {
+  margin: 0;
+  padding: 0;
+  font-family: $mainFont;
+}
+
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+}
+
+.app-wrapper {
+  height: 100%;
+  width: 100%;
+  color: white;
+}
+
+.context-menu-list {
+  min-width: 200px;
+  background-color: $mainColor;
+  color: $textColor;
+  padding: 4px;
+  border-color: rgba(0, 0, 0, 0.2);
+  border-style: inset;
+  border-width: 1px;
+  border-radius: 4px;
+  outline: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.context-menu-item {
+  padding: 8px;
+  border-radius: 4px;
+  background-color: transparent;
+  outline: none;
+  border: none;
+  color: $textColor;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  &:active {
+    transform: none;
+  }
+  &:hover {
+    background-color: $secondaryColorHighlight;
+    cursor: pointer;
+  }
+}
+
+.tooltip-description {
+  padding-top: 5px;
+}
+
+.tooltip-markdown > p {
+  margin: 0;
+}
+
+button:active {
+  transform: translateY(3px);
+}
+
+.item-drag-preview {
+  z-index: 10;
+  position: fixed;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+  opacity: 0.92;
+  filter: drop-shadow(0 0.4vh 0.8vh rgba(0, 0, 0, 0.6));
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+body.inv-dragging {
+  cursor: grabbing;
+
+  // don't trigger the hover tooltip mid-drag; the slot itself stays a drop target
+  .item-slot-wrapper {
+    pointer-events: none;
+  }
+}
+
+.inventory-wrapper {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
+
+  gap: 20px;
+}
+
+.inventory-control {
+  display: flex;
+
+  .inventory-control-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .inventory-control-input {
+    transition: 200ms;
+    padding: 16px 8px;
+    border-radius: 2.5%;
+    font-family: $mainFont;
+    font-size: 16px;
+    text-align: center;
+    outline: none;
+    border: none;
+    color: #fff;
+    background-color: $secondaryColor;
+    &:focus-within {
+      background-color: $secondaryColorDark;
+    }
+  }
+
+  .inventory-control-button {
+    font-size: 14px;
+    color: #fff;
+    background-color: $secondaryColor;
+    transition: 200ms;
+    padding: 12px 8px;
+    border-radius: 2.5%;
+    border: none;
+    text-transform: uppercase;
+    font-family: $mainFont;
+    width: 100%;
+    font-weight: 500;
+    &:hover {
+      background-color: $secondaryColorDark;
+    }
+  }
+}
+
+.useful-controls-dialog {
+  background-color: $mainColor;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: $textColor;
+  width: 450px;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-radius: 4px;
+  gap: 16px;
+}
+
+.useful-controls-dialog-overlay {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.useful-controls-dialog-title {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 18px;
+}
+
+.useful-controls-dialog-close {
+  width: 25px;
+  height: 25px;
+  padding: 6px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: 4px;
+  fill: $textColor;
+  &:hover {
+    background-color: $secondaryColorHighlight;
+    cursor: pointer;
+  }
+}
+
+.useful-controls-content-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.divider {
+  width: 100%;
+  height: 1px;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.useful-controls-button {
+  position: absolute !important;
+  bottom: 25px;
+  right: 25px;
+  transition: 200ms !important;
+  border: none;
+  color: white;
+  width: 52px;
+  height: 52px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  fill: white;
+  border-radius: 5% !important;
+  background-color: $secondaryColor !important;
+  &:hover {
+    background-color: $secondaryColorDark !important;
+    cursor: pointer;
+  }
+}
+
+.useful-controls-exit-button {
+  position: absolute !important;
+  right: 8px;
+  top: 8px;
+  border-radius: 2.5% !important;
+  color: grey !important;
+}
+
+// Dialog is used fro useful controls window
+
+// inventory grids
+.inventory-grid-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: calc($gridGap * 2);
+}
+.inventory-grid-header-wrapper {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  p {
+    font-size: 16px;
+  }
+}
+
+.inventory-grid-container {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 5), var(--cell));
+  grid-auto-rows: var(--cell);
+  gap: var(--cell-gap);
+  align-content: start;
+  // altura máxima = nº de linhas do inventário do jogador (por omissão 8); acima disso faz scroll
+  max-height: calc(var(--cell) * var(--max-rows, 8) + var(--cell-gap) * (var(--max-rows, 8) - 1));
+  overflow-y: auto;
+}
+
+// células vazias da grelha
+.inventory-cell {
+  box-sizing: border-box;
+  background-color: $secondaryColor;
+  border-radius: 2.5%;
+  border: 1px inset rgba(0, 0, 0, 0.2);
+}
+
+.inventory-sentinel {
+  pointer-events: none;
+  opacity: 0;
+}
+
+// pré-visualização da área que o item vai ocupar durante o arrasto
+.grid-preview {
+  box-sizing: border-box;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: 2.5%;
+  border: 2px solid;
+  transition:
+    background-color 80ms,
+    border-color 80ms;
+}
+
+.grid-preview-valid {
+  background-color: rgba(46, 204, 113, 0.28);
+  border-color: rgba(46, 204, 113, 0.9);
+}
+
+.grid-preview-invalid {
+  background-color: rgba(231, 76, 60, 0.3);
+  border-color: rgba(231, 76, 60, 0.9);
+}
+
+.grid-preview-swap.grid-preview-valid {
+  background-color: rgba(241, 196, 15, 0.26);
+  border-color: rgba(241, 196, 15, 0.9);
+}
+
+.grid-preview-stack.grid-preview-valid {
+  background-color: rgba(52, 152, 219, 0.26);
+  border-color: rgba(52, 152, 219, 0.9);
+}
+
+// imagem do item dentro do seu retângulo (rodada quando necessário)
+.item-image {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  padding: calc(var(--cell) * 0.12);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-origin: content-box;
+  background-size: contain;
+  image-rendering: -webkit-optimize-contrast;
+  pointer-events: none;
+  transition: transform 160ms ease;
+}
+
+// inventory slots
+.inventory-slot {
+  box-sizing: border-box;
+  background-color: $secondaryColor;
+  background-repeat: no-repeat;
+  background-position: center;
+  border-radius: 2.5%;
+  image-rendering: -webkit-optimize-contrast;
+  position: relative;
+  background-size: 7vh;
+  color: $textColor;
+  border-color: rgba(0, 0, 0, 0.2);
+  border-style: inset;
+  border-width: 1px;
+  z-index: 1;
+  overflow: hidden;
+  transition:
+    opacity 120ms,
+    background-color 120ms,
+    box-shadow 120ms;
+
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  }
+
+  .item-slot-wrapper {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+.inventory-slot-label-box {
+  background-color: $mainColor;
+  color: $textColor;
+  text-align: center;
+  border-bottom-left-radius: 0.25vh;
+  border-bottom-right-radius: 0.25vh;
+  border-top-color: rgba(0, 0, 0, 0.2);
+  border-top-style: inset;
+  border-top-width: 1px;
+}
+
+.inventory-slot-label-text {
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 3px;
+  font-weight: 400;
+  font-family: $mainFont;
+  font-size: clamp(8px, 1.1vh, 12px);
+}
+
+.inventory-slot-number {
+  background-color: white;
+  color: black;
+  height: 12px;
+  border-top-left-radius: 0.25vh;
+  border-bottom-right-radius: 0.25vh;
+  padding: 3px;
+  font-size: 12px;
+  font-family: $mainFont;
+}
+
+.item-slot-wrapper {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  p {
+    font-size: 12px;
+  }
+}
+
+.item-slot-header-wrapper {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+}
+
+.item-hotslot-header-wrapper {
+  @extend .item-slot-header-wrapper;
+  justify-content: space-between !important;
+}
+
+.item-slot-info-wrapper {
+  display: flex;
+  flex-direction: row;
+  align-self: flex-end;
+  padding: 3px;
+  gap: 3px;
+  p {
+    font-size: 12px;
+  }
+}
+
+.item-slot-currency-wrapper {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+  padding-right: 3px;
+  p {
+    font-size: 14px;
+    text-shadow: 0.1vh 0.1vh 0 rgba(0, 0, 0, 0.7);
+  }
+}
+
+.item-slot-price-wrapper {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  padding-right: 3px;
+  p {
+    font-size: 14px;
+    text-shadow: 0.1vh 0.1vh 0 rgba(0, 0, 0, 0.7);
+  }
+}
+
+.tooltip-wrapper {
+  pointer-events: none;
+  display: flex;
+  background-color: $mainColor;
+  width: 200px;
+  padding: 8px;
+  flex-direction: column;
+  min-width: 200px;
+  color: $textColor;
+  font-family: $mainFont;
+  border-radius: 4px;
+  border-color: rgba(0, 0, 0, 0.2);
+  border-style: inset;
+  border-width: 1px;
+  p {
+    font-size: 12px;
+    font-weight: 400;
+  }
+}
+
+.tooltip-header-wrapper {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  p {
+    font-size: 15px;
+    font-weight: 400;
+  }
+}
+
+.tooltip-crafting-duration {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  svg {
+    padding-right: 3px;
+  }
+  p {
+    font-size: 14px;
+  }
+}
+
+.tooltip-ingredients {
+  padding-top: 5px;
+}
+
+.tooltip-ingredient {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  img {
+    width: 28px;
+    height: 28px;
+    padding-right: 5px;
+  }
+}
+
+// hotbar
+.hotbar-container {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  justify-content: center;
+  width: 100%;
+  position: absolute;
+  bottom: 2vh;
+}
+
+.hotbar-item-slot {
+  @extend .inventory-slot;
+  // tamanho da hotbar: muda o 0.7 (1 = igual ao inventário, 0.5 = metade)
+  width: calc($gridSize * 0.85);
+  height: calc($gridSize * 0.85);
+  // tamanho da imagem do item na hotbar
+  background-size: 5.1vh;
+
+  .inventory-slot-label-text {
+    font-size: clamp(6px, 0.8vh, 10px);
+    padding: 0.25vh 0.2vh;
+  }
+
+  .item-slot-info-wrapper p,
+  .inventory-slot-number {
+    font-size: clamp(6px, 0.85vh, 10px);
+  }
+}
+
+.hotbar-slot-header-wrapper {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+// item notifications
+
+.item-notification-container {
+  display: flex;
+  overflow-x: scroll;
+  flex-wrap: nowrap;
+  gap: 2px;
+  position: absolute;
+  bottom: 20vh;
+  left: 50%;
+  width: 100%;
+  margin-left: calc(50% - calc($gridSize/2));
+  transform: translate(-50%);
+}
+
+.item-notification-action-box {
+  width: 100%;
+  color: $textColor;
+  background-color: $secondaryColor;
+  text-transform: uppercase;
+  text-align: center;
+  border-top-left-radius: 0.25vh;
+  border-top-right-radius: 0.25vh;
+  font-family: $mainFont;
+  p {
+    font-size: 11px;
+    padding: 2px;
+    font-weight: 600;
+  }
+}
+
+.item-notification-item-box {
+  @extend .inventory-slot;
+  height: $gridSize;
+  width: $gridSize;
+}
+
+.durability-bar {
+  background: rgba(0, 0, 0, 0.5);
+  height: 3px;
+  overflow: hidden;
+}
+
+.weight-bar {
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px inset rgba(0, 0, 0, 0.1);
+  height: 0.8vh;
+  border-radius: 5%;
+  overflow: hidden;
+}
+
+.transition-fade-enter {
+  opacity: 0;
+}
+
+.transition-fade-enter-active {
+  opacity: 1;
+  transition: opacity 200ms;
+}
+
+.transition-fade-exit {
+  opacity: 1;
+}
+
+.transition-fade-exit-active {
+  opacity: 0;
+  transition: opacity 200ms;
+}
+
+.transition-slide-up-enter {
+  transform: translateY(200px);
+}
+
+.transition-slide-up-enter-active {
+  transform: translateY(0px);
+  transition: all 200ms;
+}
+
+.transition-slide-up-exit {
+  transform: translateY(0px);
+}
+
+.transition-slide-up-exit-active {
+  transform: translateY(200px);
+  transition: all 200ms;
+}
+
+.grid-sort-button {
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  padding: 2px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  margin-right: auto;
+  margin-left: 12px;
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.18);
+  }
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.note-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.note-dialog {
+  width: min(92vw, 380px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 6px;
+  background: #1c1c22;
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+
+  h3 {
+    margin: 0;
+    font-size: 16px;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+  }
+  input,
+  textarea {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #fff;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font: inherit;
+    resize: none;
+  }
+}
+
+.note-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  button {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 6px 14px;
+    cursor: pointer;
+    &.primary {
+      background: #3b82f6;
+    }
+  }
+}
+
+// =====================================================================================================
+// Tema "painel escuro" (inspirado no layout do esx_inventoryhud): fundo azul-escuro translúcido, painel único
+// com três colunas (inventário | controlos | inventário), slots planos e etiqueta escura em baixo.
+// Implementação própria em SCSS — sem código ou ficheiros do esx_inventoryhud.
+// =====================================================================================================
+@import url('https://fonts.googleapis.com/css?family=Inter:400,600,700&display=swap');
+
+$uiFont: 'Inter', 'Roboto', sans-serif;
+$panelBg: rgba(0, 0, 0, 0.3);
+$slotBg: rgba(0, 0, 0, 0.2);
+$slotHoverRing: inset 0 0 0 2px #fff;
+
+body,
+.app-wrapper,
+.app-wrapper * {
+  font-family: $uiFont;
+}
+
+p {
+  font-family: $uiFont;
+}
+
+.inventory-wrapper {
+  background: #3b3b3b7a;
+  gap: 0;
+}
+
+.inventory-panel {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0.6vh;
+  padding: 0.8vh;
+  border-radius: 0.5vh;
+  background: $panelBg;
+  box-shadow: rgba(0, 0, 0, 0.34) 0 0 20px;
+  max-width: 96vw;
+  max-height: 96vh;
+  box-sizing: border-box;
+}
+
+// cada inventário: barra de título + grelha
+.inventory-grid-wrapper {
+  gap: 0.6vh;
+  justify-content: flex-start;
+}
+
+.inventory-grid-header-wrapper {
+  align-items: center;
+  background: $slotBg;
+  border-radius: 0.5vh;
+  padding: 0.5vh 0.8vh;
+  gap: 0.8vh;
+
+  p {
+    font-size: 1.3vh;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+}
+
+.weight-bar {
+  border: none;
+  border-radius: 0.5vh;
+  height: 0.5vh;
+}
+
+.inventory-grid-container {
+  --cell-gap: 0.45vh;
+}
+
+// células vazias e slots: planos, sem relevo
+.inventory-cell,
+.inventory-slot {
+  background-color: $slotBg;
+  border: none;
+  border-radius: 0.5vh;
+}
+
+.inventory-slot {
+  &:hover {
+    background-color: $slotBg;
+    box-shadow: none;
+  }
+
+  // anel de hover por cima de tudo (barra de durabilidade, etiqueta, etc.)
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    border-radius: inherit;
+    box-shadow: $slotHoverRing;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms;
+  }
+
+  &:hover::after {
+    opacity: 1;
+  }
+}
+
+.hotbar-item-slot,
+.item-notification-item-box {
+  background-color: rgba(0, 0, 0, 0.45);
+}
+
+// etiqueta em baixo: pílula escura
+.inventory-slot-label-box {
+  background-color: rgba(0, 0, 0, 0.3);
+  border: none;
+  border-radius: 0.5vh;
+  margin: 0 0.25vh 0.25vh;
+}
+
+.inventory-slot-label-text {
+  font-family: $uiFont;
+  font-weight: 600;
+  font-size: clamp(8px, 1.05vh, 12px);
+  padding: 0.4vh 0.3vh;
+  letter-spacing: 0.02em;
+  // o nome pode ocupar 2 linhas; se ainda não couber o tamanho do texto é reduzido (FitLabel)
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  line-height: 1.15;
+  max-height: calc(2.3em + 0.8vh);
+  box-sizing: border-box;
+}
+
+// número do slot: discreto, no canto superior esquerdo
+.inventory-slot-number {
+  background: none;
+  color: rgba(223, 223, 223, 0.45);
+  font-weight: 700;
+  height: auto;
+  padding: 0.3vh 0.5vh;
+  font-size: 1.1vh;
+}
+
+.item-slot-info-wrapper {
+  padding: 0.3vh 0.5vh;
+
+  p {
+    font-size: 1.15vh;
+    font-weight: 600;
+    text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+  }
+}
+
+// coluna central de controlos
+.inventory-control {
+  background: $slotBg;
+  border-radius: 0.5vh;
+  min-width: 15vh;
+  padding: 0 1.2vh;
+  align-items: center;
+
+  .inventory-control-wrapper {
+    gap: 1vh;
+    width: 100%;
+  }
+
+  .inventory-control-input,
+  .inventory-control-button {
+    font-family: $uiFont;
+    font-size: 1.4vh;
+    border-radius: 0.5vh;
+    background-color: $slotBg;
+    padding: 1.2vh 0.8vh;
+    box-sizing: border-box;
+    width: 100%;
+    text-transform: uppercase;
+  }
+
+  .inventory-control-input {
+    font-size: 1.6vh;
+    border-bottom: 2px solid rgba(255, 255, 255, 0.35);
+    &:focus-within {
+      background-color: rgba(0, 0, 0, 0.4);
+      border-bottom-color: #fff;
+    }
+  }
+
+  .inventory-control-button:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+    box-shadow: $slotHoverRing;
+  }
+}
+
+.useful-controls-button {
+  border-radius: 0.5vh !important;
+  background-color: $panelBg !important;
+}
+
+// menu de contexto, tooltip e diálogos no mesmo estilo
+.context-menu-list,
+.tooltip-wrapper,
+.useful-controls-dialog,
+.note-dialog {
+  background-color: rgba(18, 21, 32, 0.96);
+  border: none;
+  border-radius: 0.6vh;
+  box-shadow: rgba(0, 0, 0, 0.45) 0 0 16px;
+  text-transform: none;
+}
+
+.context-menu-item {
+  text-transform: uppercase;
+  font-size: 1.2vh;
+  font-weight: 600;
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+  }
+}
+
+.grid-sort-button {
+  border-radius: 0.5vh;
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  text-transform: uppercase;
+  font-size: 1.05vh;
+  font-weight: 600;
+}
+
+// ícone de munição ao lado da contagem
+.ammo-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3vh;
+
+  img {
+    height: 1.3vh;
+    width: auto;
+    object-fit: contain;
+  }
+}
+
+// balas na arma: ícone + carregador/total
+.item-slot-info-wrapper .ammo-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25vh;
+
+  svg {
+    height: 1.2vh;
+    width: auto;
+  }
+}
+
+// barra de componentes da arma (topo do ecrã, enquanto o Alt está pressionado)
+.weapon-extras {
+  position: fixed;
+  top: 3vh;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5vh;
+  padding: 0.6vh;
+  border-radius: 0.5vh;
+  background: rgba(0, 0, 0, 0.3);
+  box-shadow: rgba(0, 0, 0, 0.34) 0 0 20px;
+  max-width: 90vw;
+  animation: weapon-extras-in 120ms ease-out;
+}
+
+@keyframes weapon-extras-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -1vh);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.weapon-extras-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2vh;
+  padding: 0.5vh 1vh;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 0.5vh;
+  font-size: 1.2vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+
+  .weapon-extras-name {
+    color: rgba(255, 255, 255, 0.6);
+  }
+  .weapon-extras-ammo {
+    color: #fff;
+  }
+}
+
+.weapon-extras-list {
+  display: flex;
+  flex-direction: row;
+  gap: 0.45vh;
+  overflow-x: auto;
+  justify-content: center;
+  min-height: 6vh;
+}
+
+.weapon-extras-slot {
+  position: relative;
+  width: 9vh;
+  height: 9vh;
+  flex: none;
+  border-radius: 0.5vh;
+  background: rgba(0, 0, 0, 0.2);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  cursor: pointer;
+  transition: box-shadow 120ms;
+
+  &:hover {
+    box-shadow: inset 0 0 0 2px #e74c3c;
+  }
+}
+
+.weapon-extras-image {
+  flex: 1;
+  background-size: 70%;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.weapon-extras-label {
+  margin: 0 0.25vh 0.25vh;
+  padding: 0.35vh 0.3vh;
+  border-radius: 0.5vh;
+  background: rgba(0, 0, 0, 0.3);
+  font-size: 1vh;
+  font-weight: 600;
+  text-align: center;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.weapon-extras-empty {
+  align-self: center;
+  padding: 1.4vh 2vh;
+  font-size: 1.1vh;
+  color: rgba(255, 255, 255, 0.55);
+  text-transform: uppercase;
+}
+
+// =====================================================================================================
+// Controlos centrais mais pequenos
+// =====================================================================================================
+.inventory-control {
+  min-width: 9vh;
+  padding: 0 0.6vh;
+
+  .inventory-control-wrapper {
+    gap: 0.6vh;
+  }
+
+  .inventory-control-input,
+  .inventory-control-button {
+    font-size: 1.1vh;
+    padding: 0.8vh 0.4vh;
+  }
+
+  .inventory-control-input {
+    font-size: 1.25vh;
+    text-align: center;
+  }
+}
+
+.useful-controls-button {
+  transform: scale(0.8);
+}
+
+// =====================================================================================================
+// Painel de craft (estilo ghud): mesmo tamanho da grelha do jogador (colunas/linhas vêm do inventário do jogador)
+// =====================================================================================================
+.craft-wrapper {
+  --craft-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap));
+  --craft-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap));
+  width: var(--craft-w);
+}
+
+.craft-xp-bar {
+  margin-top: 0.4vh;
+  height: 0.5vh;
+  border-radius: 0.5vh;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+
+  > div {
+    height: 100%;
+    background: #3fb6ff;
+    transition: width 0.4s ease;
+  }
+}
+
+.craft-auto-hint {
+  margin: 0.4vh 0 0;
+  text-align: center;
+  font-size: 1vh;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.craft-xp-job > div {
+  background: #f5a623;
+}
+
+.craft-job-header {
+  margin-top: 0.6vh;
+}
+
+.craft-body {
+  --cell-gap: 0.45vh;
+  box-sizing: border-box;
+  width: var(--craft-w);
+  height: var(--craft-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8vh;
+  padding: 0.8vh;
+  overflow: hidden;
+  background: $slotBg;
+  border-radius: 0.5vh;
+  color: #fff;
+}
+
+.craft-empty {
+  margin: auto;
+  font-size: 1.3vh;
+  opacity: 0.6;
+}
+
+.craft-topbar {
+  display: flex;
+  justify-content: space-around;
+  width: 100%;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 0.5vh;
+  padding: 0.6vh 0.8vh;
+  font-size: 1.2vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  box-sizing: border-box;
+}
+
+.craft-carousel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2vh;
+}
+
+.craft-arrow {
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 4vh;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.6vh;
+
+  &:hover {
+    color: #fff;
+  }
+}
+
+.craft-slot {
+  position: relative;
+  box-sizing: border-box;
+  width: var(--cell);
+  height: var(--cell);
+  flex: 0 0 auto;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 0.5vh;
+  overflow: hidden;
+}
+
+.craft-slot-main {
+  width: calc(var(--cell) * 1.35);
+  height: calc(var(--cell) * 1.35);
+
+}
+
+.craft-slot-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 1.8vh; // deixa espaço para a etiqueta
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 70%;
+  pointer-events: none;
+}
+
+.craft-slot-number {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  padding: 0.3vh 0.5vh;
+  font-size: 1.1vh;
+  font-weight: 700;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+}
+
+.craft-slot-label {
+  position: absolute;
+  left: 0.25vh;
+  right: 0.25vh;
+  bottom: 0.25vh;
+  z-index: 2;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 0.4vh;
+  padding: 0.3vh 0.2vh;
+  font-size: clamp(8px, 1vh, 12px);
+  font-weight: 600;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.craft-slot-missing {
+  box-shadow: inset 0 0 0 2px rgba(231, 76, 60, 0.85);
+
+  .craft-slot-number {
+    color: #ff6b5c;
+  }
+}
+
+.craft-slot-locked {
+  filter: grayscale(0.8);
+  opacity: 0.7;
+}
+
+.craft-level-warning {
+  margin: 0;
+  font-size: 1.15vh;
+  font-weight: 600;
+  color: #ff6b5c;
+}
+
+.craft-button {
+  font-family: $uiFont;
+  font-size: 1.4vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.4);
+  border: none;
+  border-radius: 0.5vh;
+  padding: 1vh 0;
+  width: 60%;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.18);
+    box-shadow: $slotHoverRing;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.craft-needs-title {
+  margin: 0;
+  width: 100%;
+  font-size: 1.1vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+.craft-ingredients {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--cell-gap);
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+// controlos: sem borda branca na input e botões/input mais estreitos
+.inventory-control {
+  min-width: 11vh;
+
+  .inventory-control-input {
+    border: none;
+    border-bottom: none;
+    width: 10vh;
+    box-sizing: border-box;
+  }
+
+  .inventory-control-button {
+    width: 10vh;
+  }
+}
+
+// =====================================================================================================
+// Barra de atalhos (teclas 1-5), coluna vertical no estilo do seletor de roupa do ghud
+// =====================================================================================================
+.inventory-wrapper {
+  gap: 1vh;
+}
+
+.inventory-panel-holder {
+  position: relative;
+  display: flex;
+}
+
+.hotbar-panel {
+  // fora do fluxo: o painel principal mantém-se centrado
+  position: absolute;
+  right: 100%;
+  margin-right: 1vh;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45vh;
+  padding: 0.8vh;
+  border-radius: 0.5vh;
+  background: $panelBg;
+  box-shadow: rgba(0, 0, 0, 0.34) 0 0 20px;
+}
+
+.hotbar-panel-title {
+  margin: 0 0 0.2vh;
+  text-align: center;
+  font-size: 1.1vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  opacity: 0.7;
+}
+
+.hotbar-panel-slot {
+  position: relative;
+  box-sizing: border-box;
+  width: var(--cell);
+  height: var(--cell);
+  background: $slotBg;
+  color: $textColor;
+  border-radius: 0.5vh;
+  overflow: hidden;
+  transition: background-color 0.2s;
+
+  // destaque por cor de fundo (sem anel/box-shadow, que deixava pontos nos cantos arredondados)
+  &:hover,
+  &.hotbar-panel-slot-over {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  &.hotbar-panel-slot-missing {
+    opacity: 0.45;
+    filter: grayscale(0.8);
+  }
+
+}
+
+.hotbar-panel-number {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  padding: 0.3vh 0.5vh;
+  font-size: 1.1vh;
+  font-weight: 700;
+  color: rgba(223, 223, 223, 0.6);
+}
+
+.hotbar-panel-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  padding: 0.3vh 0.5vh;
+  font-size: 1.05vh;
+  font-weight: 600;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+}
+
+.hotbar-panel-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 1.8vh;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 70%;
+  pointer-events: none;
+}
+
+.hotbar-panel-label {
+  position: absolute;
+  left: 0.25vh;
+  right: 0.25vh;
+  bottom: 0.25vh;
+  z-index: 2;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 0.4vh;
+  padding: 0.3vh 0.2vh;
+  font-size: clamp(8px, 1vh, 12px);
+  font-weight: 600;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// =====================================================================================================
+// Menu de botões (inventário secundário "menu"), mesmo tamanho da grelha do jogador
+// =====================================================================================================
+.menu-wrapper {
+  --menu-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap, 0.45vh));
+  --menu-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap, 0.45vh));
+  width: var(--menu-w);
+}
+
+.menu-body {
+  box-sizing: border-box;
+  width: var(--menu-w);
+  height: var(--menu-h);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6vh;
+  overflow-y: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.menu-option {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2vh;
+  min-height: 8vh;
+  padding: 1vh 1.4vh;
+  border: none;
+  border-radius: 0.5vh;
+  background: $slotBg;
+  color: #fff;
+  font-family: $uiFont;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.2s;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+    box-shadow: $slotHoverRing;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.menu-option-icon {
+  font-size: 2.6vh;
+}
+
+.menu-option-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3vh;
+}
+
+.menu-option-label {
+  font-size: 1.5vh;
+  font-weight: 600;
+}
+
+.menu-option-description {
+  font-size: 1.05vh;
+  opacity: 0.6;
+  text-transform: none;
+}
+
+// =====================================================================================================
+// Barra de roupa (lado direito do inventário): grelha de peças, clicar tira/põe
+// =====================================================================================================
+.clothing-panel {
+  position: absolute;
+  left: 100%;
+  margin-left: 1vh;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45vh;
+  padding: 0.8vh;
+  border-radius: 0.5vh;
+  background: $panelBg;
+  box-shadow: rgba(0, 0, 0, 0.34) 0 0 20px;
+}
+
+.clothing-panel-title {
+  margin: 0 0 0.2vh;
+  text-align: center;
+  font-size: 1.1vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  opacity: 0.7;
+}
+
+.clothing-panel-grid {
+  display: grid;
+  grid-template-columns: 4.2vh;
+  grid-auto-rows: 4.2vh;
+  gap: 0.45vh;
+  align-content: start;
+  overflow-y: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.clothing-piece {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 0.5vh;
+  background: $slotBg;
+  color: #fff;
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    opacity 0.2s;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  // 2 = vestida (acesa), 1 = tirada (apagada, pode repor), 0 = nada para repor
+  &.clothing-piece-2 .clothing-piece-icon {
+    opacity: 1;
+  }
+
+  &.clothing-piece-1 .clothing-piece-icon {
+    opacity: 0.35;
+  }
+
+  &.clothing-piece-0 {
+    opacity: 0.45;
+  }
+
+  &.clothing-piece-0 .clothing-piece-icon {
+    opacity: 0.3;
+  }
+}
+
+.clothing-piece-icon {
+  width: 2.4vh;
+  height: 2.4vh;
+  transition: 0.15s;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Garagem: lista de veículos no inventário secundário
+.garage-wrapper {
+  --garage-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap, 0.45vh));
+  --garage-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap, 0.45vh));
+  width: var(--garage-w);
+}
+
+.garage-toolbar {
+  display: flex;
+  gap: 0.6vh;
+  margin-bottom: 0.6vh;
+}
+
+.garage-search,
+.garage-sort,
+.garage-alias-input {
+  box-sizing: border-box;
+  height: 3.4vh;
+  border: none;
+  border-radius: 0.5vh;
+  background: $slotBg;
+  color: #fff;
+  font-family: $uiFont;
+  font-size: 1.2vh;
+  outline: none;
+}
+
+.garage-search {
+  flex: 1;
+  padding: 0 1.2vh;
+
+  &::placeholder {
+    color: rgba(255, 255, 255, 0.4);
+  }
+}
+
+.garage-sort {
+  padding: 0 1.2vh;
+  min-width: 13vh;
+  cursor: pointer;
+  font-weight: 600;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+}
+
+.garage-body {
+  box-sizing: border-box;
+  width: var(--garage-w);
+  height: calc(var(--garage-h) - 4vh);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5vh;
+  overflow-y: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.garage-empty {
+  margin: 3vh 0;
+  text-align: center;
+  font-size: 1.3vh;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.garage-divider {
+  flex: 0 0 auto;
+  height: 1px;
+  margin: 0.3vh 0;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.garage-slot {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  padding: 0.9vh 1.2vh;
+  border-radius: 0.5vh;
+  background: $slotBg;
+  cursor: pointer;
+  transition: background-color 0.15s;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.garage-slot-disabled {
+  opacity: 0.5;
+}
+
+.garage-slot-main {
+  display: flex;
+  align-items: center;
+  gap: 1.2vh;
+}
+
+.garage-plate {
+  flex: 0 0 auto;
+  padding: 0.35vh 0.9vh;
+  border-radius: 0.4vh;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 1.15vh;
+  font-weight: 700;
+  letter-spacing: 0.1vh;
+  color: #fff;
+}
+
+.garage-names {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15vh;
+}
+
+.garage-alias {
+  font-size: 1.3vh;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.garage-model {
+  font-size: 1vh;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.garage-alias-input {
+  width: 100%;
+  height: 3vh;
+  padding: 0 1vh;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.garage-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.6vh;
+}
+
+.garage-icon,
+.garage-takeout {
+  height: 3vh;
+  border: none;
+  border-radius: 0.5vh;
+  background: rgba(0, 0, 0, 0.3);
+  color: rgba(255, 255, 255, 0.7);
+  font-family: $uiFont;
+  cursor: pointer;
+  transition: background-color 0.15s;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.garage-icon {
+  width: 3vh;
+  font-size: 1.4vh;
+}
+
+.garage-icon-on {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.garage-takeout {
+  padding: 0 1.4vh;
+  font-size: 1.15vh;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.garage-details {
+  margin-top: 0.9vh;
+  padding-top: 0.9vh;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: default;
+}
+
+.garage-stats {
+  display: flex;
+  gap: 2vh;
+  font-size: 1.1vh;
+  color: rgba(255, 255, 255, 0.55);
+
+  b {
+    margin-left: 0.4vh;
+    color: #fff;
+    font-weight: 600;
+  }
+}
+
+.garage-trunk-title {
+  margin: 0.9vh 0 0.5vh;
+  font-size: 1vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08vh;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.garage-trunk-empty {
+  margin: 0;
+  font-size: 1.1vh;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.garage-trunk-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4vh;
+}
+
+.garage-trunk-item {
+  position: relative;
+  width: 5vh;
+  height: 5vh;
+  border-radius: 0.5vh;
+  background-color: rgba(0, 0, 0, 0.3);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 75%;
+
+  span {
+    position: absolute;
+    right: 0.35vh;
+    bottom: 0.2vh;
+    font-size: 1vh;
+    font-weight: 600;
+    color: #fff;
+    text-shadow: 0 0 3px #000;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Territórios: caixa pequena (dominado + progresso) no canto inferior direito
+.territory-hud {
+  position: fixed;
+  right: 2.4vh;
+  bottom: 3vh;
+  min-width: 18vh;
+  padding: 1.2vh 1.6vh 1.5vh;
+  box-sizing: border-box;
+  border-radius: 0.5vh;
+  overflow: hidden;
+  // igual a um slot do inventário: fundo plano, borda interior discreta
+  background-color: $secondaryColor;
+  border: 1px inset rgba(0, 0, 0, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  font-family: $uiFont;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(3vh);
+  transition:
+    opacity 0.35s ease,
+    transform 0.35s ease;
+
+  p {
+    margin: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1.6vh;
+    font-size: 1.2vh;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: 0.02vh;
+    color: rgba(255, 255, 255, 0.55);
+    white-space: nowrap;
+  }
+
+  p + p {
+    margin-top: 0.8vh;
+  }
+
+  b {
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.95);
+  }
+}
+
+// barra fina no fundo, como a de durabilidade dos slots
+.territory-hud-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.45vh;
+  background: rgba(0, 0, 0, 0.35);
+
+  i {
+    display: block;
+    height: 100%;
+    background: rgba(255, 255, 255, 0.75);
+    transition: width 0.5s ease;
+  }
+}
+
+.territory-hud-in {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* ---------- Banco ---------- */
+.bank-wrapper {
+  --bank-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap, 0.45vh));
+  --bank-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap, 0.45vh));
+  width: var(--bank-w);
+
+  button,
+  input {
+    font-family: $uiFont;
+  }
+}
+
+.bank-accounts {
+  display: flex;
+  gap: 0.6vh;
+  margin-bottom: 0.6vh;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.bank-account {
+  flex: 1 0 0;
+  min-width: 14vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2vh;
+  padding: 0.9vh 1.2vh;
+  border: none;
+  border-radius: 0.5vh;
+  background: $slotBg;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.bank-account-on {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.bank-account-type {
+  font-size: 1vh;
+  text-transform: uppercase;
+  letter-spacing: 0.05vh;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.bank-account-name {
+  font-size: 1.2vh;
+  font-weight: 600;
+}
+
+.bank-account-balance {
+  font-size: 1.9vh;
+}
+
+.bank-tabs {
+  display: flex;
+  gap: 0.5vh;
+  margin-bottom: 0.6vh;
+
+  button {
+    flex: 1;
+    height: 3.2vh;
+    border: none;
+    border-radius: 0.5vh;
+    background: $slotBg;
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 1.15vh;
+    font-weight: 600;
+    text-transform: uppercase;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+  }
+
+  .bank-tab-on {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+  }
+}
+
+.bank-body {
+  box-sizing: border-box;
+  width: var(--bank-w);
+  height: calc(var(--bank-h) - 11.5vh);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6vh;
+  overflow-y: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.bank-message {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0.8vh 1.2vh;
+  border-radius: 0.5vh;
+  background: rgba(214, 69, 69, 0.28);
+  font-size: 1.15vh;
+}
+
+.bank-message-ok {
+  background: rgba(63, 185, 80, 0.28);
+}
+
+.bank-summary {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0.6vh;
+
+  p {
+    flex: 1;
+    margin: 0;
+    padding: 1vh 1.2vh;
+    border-radius: 0.5vh;
+    background: $slotBg;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3vh;
+    font-size: 1.05vh;
+    color: rgba(255, 255, 255, 0.55);
+    text-transform: uppercase;
+
+    b {
+      font-size: 1.7vh;
+      color: #fff;
+    }
+  }
+}
+
+.bank-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0.6vh;
+
+  button {
+    flex: 1;
+    height: 4vh;
+    border: none;
+    border-radius: 0.5vh;
+    background: $slotBg;
+    color: #fff;
+    font-size: 1.2vh;
+    font-weight: 600;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background-color 0.15s;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+  }
+
+  .bank-action-on {
+    background: rgba(255, 255, 255, 0.22);
+  }
+}
+
+.bank-form,
+.bank-grant {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5vh;
+  padding: 0.9vh;
+  border-radius: 0.5vh;
+  background: $slotBg;
+
+  input {
+    box-sizing: border-box;
+    height: 3.4vh;
+    padding: 0 1.2vh;
+    border: none;
+    border-radius: 0.5vh;
+    background: rgba(0, 0, 0, 0.3);
+    color: #fff;
+    font-size: 1.2vh;
+    outline: none;
+
+    &::placeholder {
+      color: rgba(255, 255, 255, 0.4);
+    }
+
+    &::-webkit-outer-spin-button,
+    &::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  }
+}
+
+.bank-grant {
+  flex-direction: row;
+
+  input {
+    flex: 1;
+  }
+}
+
+.bank-form-row {
+  display: flex;
+  gap: 0.5vh;
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.bank-form-buttons {
+  display: flex;
+  gap: 0.5vh;
+}
+
+.bank-form-buttons button,
+.bank-grant button,
+.bank-small,
+.bank-wide {
+  height: 3.2vh;
+  padding: 0 1.4vh;
+  border: none;
+  border-radius: 0.5vh;
+  background: rgba(0, 0, 0, 0.3);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 1.1vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.15s;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.bank-form-buttons button {
+  flex: 1;
+}
+
+.bank-form-buttons .bank-confirm {
+  background: rgba(63, 185, 80, 0.35);
+}
+
+.bank-hint {
+  margin: 0;
+  font-size: 1.1vh;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.bank-history,
+.bank-access {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5vh;
+}
+
+.bank-empty {
+  margin: 3vh 0;
+  text-align: center;
+  font-size: 1.3vh;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.bank-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1vh;
+  padding: 0.9vh 1.2vh;
+  border-radius: 0.5vh;
+  background: $slotBg;
+}
+
+.bank-row-info,
+.bank-row-amount {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2vh;
+  min-width: 0;
+}
+
+.bank-row-amount {
+  align-items: flex-end;
+}
+
+.bank-row-kind {
+  font-size: 1.25vh;
+  font-weight: 600;
+}
+
+.bank-row-sub,
+.bank-row-amount span {
+  font-size: 1vh;
+  color: rgba(255, 255, 255, 0.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bank-in {
+  color: #6fd37f;
+}
+
+.bank-out {
+  color: #f08080;
+}
+
+/* ---------- Marketplace ---------- */
+.market-wrapper {
+  --market-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap, 0.45vh));
+  --market-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap, 0.45vh));
+  width: var(--market-w);
+
+  button,
+  input {
+    font-family: $uiFont;
+  }
+}
+
+.market-tabs,
+.market-toolbar {
+  display: flex;
+  gap: 0.5vh;
+  margin-bottom: 0.6vh;
+
+  button {
+    flex: 1;
+    height: 3.2vh;
+    padding: 0 1vh;
+    border: none;
+    border-radius: 0.5vh;
+    background: $slotBg;
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 1.1vh;
+    font-weight: 600;
+    text-transform: uppercase;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+  }
+
+  .market-tab-on,
+  .market-chip-on {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+  }
+}
+
+.market-toolbar {
+  input {
+    flex: 2;
+    min-width: 0;
+    box-sizing: border-box;
+    height: 3.2vh;
+    padding: 0 1.2vh;
+    border: none;
+    border-radius: 0.5vh;
+    background: $slotBg;
+    color: #fff;
+    font-size: 1.2vh;
+    outline: none;
+
+    &::placeholder {
+      color: rgba(255, 255, 255, 0.4);
+    }
+  }
+
+  button {
+    flex: 0 0 auto;
+  }
+}
+
+.market-message {
+  margin: 0 0 0.6vh;
+  padding: 0.8vh 1.2vh;
+  border-radius: 0.5vh;
+  background: rgba(214, 69, 69, 0.28);
+  font-size: 1.15vh;
+}
+
+.market-message-ok {
+  background: rgba(63, 185, 80, 0.28);
+}
+
+.market-list {
+  box-sizing: border-box;
+  width: var(--market-w);
+  height: calc(var(--market-h) - 13vh);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5vh;
+  overflow-y: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.market-empty {
+  margin: 3vh 0;
+  text-align: center;
+  font-size: 1.3vh;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.market-hint {
+  margin: 0;
+  font-size: 1.1vh;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.market-card {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 1vh;
+  padding: 0.7vh 1vh;
+  border-radius: 0.5vh;
+  background: $slotBg;
+  cursor: pointer;
+  transition: background-color 0.15s;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.market-card-on {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.market-card-expired {
+  opacity: 0.55;
+}
+
+.market-card-image {
+  position: relative;
+  flex: 0 0 5.2vh;
+  height: 5.2vh;
+  border-radius: 0.4vh;
+  background: rgba(0, 0, 0, 0.25) center / 80% no-repeat;
+}
+
+.market-card-count {
+  position: absolute;
+  top: 0.2vh;
+  right: 0.4vh;
+  font-size: 1vh;
+  font-weight: 700;
+}
+
+.market-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2vh;
+}
+
+.market-card-label {
+  font-size: 1.3vh;
+  font-weight: 600;
+}
+
+.market-card-sub {
+  font-size: 1vh;
+  color: rgba(255, 255, 255, 0.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.market-card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4vh;
+
+  b {
+    font-size: 1.4vh;
+
+    small {
+      margin-left: 0.2vh;
+      font-size: 1vh;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.55);
+    }
+  }
+}
+
+.market-buy-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5vh;
+
+  input {
+    width: 7vh;
+    box-sizing: border-box;
+    height: 2.8vh;
+    padding: 0 0.8vh;
+    border: none;
+    border-radius: 0.5vh;
+    background: rgba(0, 0, 0, 0.3);
+    color: #fff;
+    font-family: $uiFont;
+    font-size: 1.15vh;
+    outline: none;
+
+    &::-webkit-outer-spin-button,
+    &::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  }
+}
+
+.market-small,
+.market-wide {
+  height: 2.8vh;
+  padding: 0 1.2vh;
+  border: none;
+  border-radius: 0.5vh;
+  background: rgba(0, 0, 0, 0.3);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 1.05vh;
+  font-weight: 600;
+  text-transform: uppercase;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.market-wide {
+  height: 3.4vh;
+}
+
+.market-buy {
+  background: rgba(63, 185, 80, 0.35);
+}
+
+.market-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5vh;
+}
+
+.market-pick {
+  position: relative;
+  width: 5.6vh;
+  height: 5.6vh;
+  border: none;
+  border-radius: 0.5vh;
+  background: $slotBg center / 80% no-repeat;
+  cursor: pointer;
+
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+  }
+
+  span {
+    position: absolute;
+    top: 0.2vh;
+    right: 0.4vh;
+    font-size: 1vh;
+    font-weight: 700;
+    color: #fff;
+  }
+}
+
+.market-pick-on {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.market-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6vh;
+  padding: 0.9vh;
+  border-radius: 0.5vh;
+  background: $slotBg;
+}
+
+.market-form-title {
+  margin: 0;
+  font-size: 1.3vh;
+  font-weight: 600;
+}
+
+.market-form-row {
+  display: flex;
+  gap: 0.5vh;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    box-sizing: border-box;
+    height: 3.4vh;
+    padding: 0 1.2vh;
+    border: none;
+    border-radius: 0.5vh;
+    background: rgba(0, 0, 0, 0.3);
+    color: #fff;
+    font-size: 1.2vh;
+    outline: none;
+
+    &::placeholder {
+      color: rgba(255, 255, 255, 0.4);
+    }
+
+    &::-webkit-outer-spin-button,
+    &::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  }
+}
+
+.market-earnings {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1vh 1.2vh;
+  border-radius: 0.5vh;
+  background: $slotBg;
+
+  p {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3vh;
+    font-size: 1.05vh;
+    color: rgba(255, 255, 255, 0.55);
+    text-transform: uppercase;
+
+    b {
+      font-size: 1.7vh;
+      color: #fff;
+    }
+  }
+}
+
+/* ---- barra de pesquisa/ordenar dos armazéns (dentro do cabeçalho, para as grelhas ficarem alinhadas) ---- */
+.inventory-grid-header-wrapper {
+  box-sizing: border-box;
+  height: 3.4vh;
+}
+
+.storage-toolbar {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 0.5vh;
+}
+
+.storage-search,
+.storage-sort {
+  box-sizing: border-box;
+  height: 2.4vh;
+  border: none;
+  border-radius: 0.4vh;
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font-family: $uiFont;
+  font-size: 1.1vh;
+  outline: none;
+}
+
+.storage-search {
+  flex: 1;
+  min-width: 0;
+  padding: 0 1vh;
+  text-transform: uppercase;
+
+  &::placeholder {
+    color: rgba(255, 255, 255, 0.4);
+  }
+}
+
+.storage-sort {
+  padding: 0 1vh;
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
+}
+
+.inventory-slot-dim {
+  opacity: 0.18 !important;
+  filter: grayscale(100%);
+  transition: opacity 0.15s;
+}

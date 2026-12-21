@@ -1,7 +1,7 @@
 -- Modo Ruína (client), com a identidade do Clutch.
--- Safe zones com NPCs (armas, garagem, stand, teleporte, Farm Zone e lobby), stashes, inventário (TAB), atalhos 1–7
--- (armas), F1/F2 vida e colete, malas no chão (E), Farm Zone com zombies para vasculhar (E),
--- squads (J abre o painel da squad, ping no Z, nomes e barras de vida por cima, blips e HUD) e o chat (T), que só existe
+-- Safe zones com NPCs (armas, garagem, stand, teleporte, Farm Zone e lobby), stashes, F1/F2 vida e colete, Farm Zone com
+-- zombies para vasculhar (E). O inventário (TAB), os atalhos 1–5 e as malas no chão são do ox_inventory, ligado aqui ao
+-- entrar e desligado ao sair (exports setActive). Squads, mercado, crew e perfil no painel J (squads: J abre o painel da squad, ping no Z, nomes e barras de vida por cima, blips e HUD) e o chat (T), que só existe
 -- aqui. Dentro de veículos não se dispara nem há armas dos veículos. O menu da staff está em client/ruin_staff.lua, o stand e a garagem em client/ruin_cars.lua e
 -- morrer no chão e revistar corpos em client/ruin_body.lua.
 -- Os avisos são sempre os nativos do GTA (feed, ajuda no canto e textos 3D); a NUI (web/src/components/Ruin.tsx) só
@@ -10,41 +10,33 @@ local R = Config.Ruin
 local Z = R.Zombies
 Ruin.active = false
 
-local inv              -- último inventário enviado pelo servidor (RuinInv da NUI)
-local screen           -- ecrã aberto na NUI: 'main' | 'stash' | 'shop' | 'teleport' | 'squad' | 'chat' | 'staff' | nil
-local page = 'inventory'
-local keepInput = false -- inventário e stash: o jogo continua a receber as teclas (anda-se com eles abertos)
-local stashAt          -- stash aberto (fecha a mais de 4 m)
-local bagOpen          -- mala aberta (fecha a mais de 3 m)
+local screen           -- ecrã aberto na NUI: 'shop' | 'teleport' | 'squad' | 'chat' | 'staff' | nil
+local page = 'squad'   -- aba do painel J: 'squad' | 'mercado' | 'crew' | 'perfil'
+local keepInput = false -- painel J: o jogo continua a receber as teclas (anda-se com ele aberto)
 local inSafe, leaving, leaveToken = false, false, 0
 local inFarm = false
 local dead = false
 local falseDeadAt = nil -- desde quando está marcado como morto com o ped vivo (ver slowLoop)
 local diedAt, diedSent = 0, 0 -- quando morri e quando avisei o servidor (o aviso repete-se até renascer)
-local lastOther        -- último stash/mala mandado à NUI (vai na resposta de cada jogada do inventário)
-local lastMoveAt = 0
-local lastShot = -100000
 local healing, busy, looting = false, false, false
 local npcOverrides = {}  -- [zona] = { [papel] = { x, y, z, h } } posições mudadas pela staff (/ruina npc)
 local zoneNpcs = {}      -- [zona] = { { role, label, ped, x, y, z } }
 local farmNpc
 local stashProps, zoneBlips = {}, {}
-local bags = {}          -- [id] = { id, x, y, z, entity }
 local zombies = {}       -- { entity, object }
 local squad = {}         -- membros da squad na Ruína (vazio = sozinho)
 local tags, squadBlips = {}, {}
 local hudSig
 local near = { labels = {} }
 
-local UNARMED = GetHashKey('WEAPON_UNARMED')
 local ZOMBIE_GROUP = GetHashKey('zombie')
 local PLAYER_GROUP = GetHashKey('PLAYER')
 AddRelationshipGroup('zombie')
 
--- Teclas que não chegam ao jogo com o inventário ou o stash abertos.
-local INVENTORY_CONTROLS = { 1, 2, 3, 4, 5, 6, 18, 24, 25, 26, 29, 36, 38, 46, 47, 51, 58, 69, 73, 79, 80, 85, 92, 106,
+-- Teclas que não chegam ao jogo com o painel J aberto.
+local PANEL_CONTROLS = { 1, 2, 3, 4, 5, 6, 18, 24, 25, 26, 29, 36, 38, 46, 47, 51, 58, 69, 73, 79, 80, 85, 92, 106,
     122, 135, 140, 141, 142, 143, 144, 156, 176, 177, 199, 200, 202, 223, 229, 237, 245, 257, 263, 264, 303, 322, 329, 346 }
--- As teclas 1–9 e a roda das armas do GTA (TAB): quem escolhe a arma são os atalhos 1–7 da Ruína.
+-- As teclas 1–9 e a roda das armas do GTA (TAB): quem escolhe a arma são os atalhos 1–5 do inventário.
 local WEAPON_CONTROLS = { 37, 157, 158, 159, 160, 161, 162, 163, 164, 165 }
 local SCROLL_CONTROLS = { 14, 15, 16, 17 }
 -- Dentro de um veículo: apontar e disparar (drive-by), as armas do veículo (mísseis, metralhadoras), trocar de arma
@@ -164,7 +156,11 @@ local function call(name, data)
 end
 
 local function isDead(ped) return IsEntityDead(ped) or IsPedFatallyInjured(ped) end
-local function inCombat() return GetGameTimer() - lastShot < R.CombatSeconds * 1000 end
+
+--- Liga ou desliga o inventário (o ox_inventory só funciona dentro da Ruína; desligado, tira a arma da mão).
+local function setInventory(on)
+    if GetResourceState('ox_inventory') == 'started' then exports.ox_inventory:setActive(on) end
+end
 
 local function resurrect(pos)
     NetworkResurrectLocalPlayer(pos.x, pos.y, pos.z, (pos.h or 0.0) + 0.0, 0, false)
@@ -207,14 +203,7 @@ end
 
 -- ------------------------------------------------------------------ ecrãs da NUI
 
-local function setInv(payload)
-    if type(payload) ~= 'table' then return end
-    inv = payload
-    PVP.SendUI('ruin:inv', payload)
-end
-
---- Abre um ecrã da NUI. keep: o jogo continua a receber as teclas (inventário, stash e squad: anda-se com eles
---- abertos). cursor = false: sem rato (o chat só precisa do teclado).
+--- Abre um ecrã da NUI. keep: o jogo continua a receber as teclas (painel J: anda-se com ele aberto). cursor = false: sem rato (o chat só precisa do teclado).
 local function openScreen(name, keep, cursor)
     screen, keepInput = name, keep
     SetNuiFocus(true, cursor ~= false)
@@ -223,26 +212,24 @@ end
 
 local function closeScreen()
     if not screen then return end
-    local wasStash = screen == 'stash'
-    screen, stashAt, bagOpen, keepInput, lastOther = nil, nil, nil, false, nil
+    screen, keepInput = nil, false
     SetNuiFocus(false, false)
     SetNuiFocusKeepInput(false)
     PVP.SendUI('ruin:close')
-    if wasStash then lib.callback('pvp:ruin:closed', false, function() end) end
 end
 
 -- Para o menu da staff (client/ruin_staff.lua).
 Ruin.OpenScreen, Ruin.CloseScreen, Ruin.MoveTo = openScreen, closeScreen, moveTo
-function Ruin.Screen() return screen end
+--- Ecrã aberto: um dos nossos ou o inventário do ox ('inventory').
+function Ruin.Screen() return screen or (LocalPlayer.state.invOpen and 'inventory') or nil end
 function Ruin.IsDead() return dead end
 
---- Dados de uma aba do inventário. O mercado, a crew e o perfil já vêm ao abrir o inventário (ficam guardados na NUI,
---- por isso as abas abrem logo) e voltam a vir do servidor sempre que se abre a aba.
+--- Dados de uma aba do painel J (mercado, crew ou perfil): vêm do servidor sempre que se abre a aba.
 local function sendPage(p, res)
     if type(res) ~= 'table' or not res.ok or not Ruin.active then return end
     if p == 'mercado' then
         PVP.SendUI('ruin:market', { items = res.items })
-        PVP.SendUI('ruin:myOffers', { items = res.mine })
+        PVP.SendUI('ruin:myOffers', { items = res.mine, sellable = res.sellable })
     elseif p == 'crew' then
         PVP.SendUI('ruin:crew', res.crew)
     elseif p == 'perfil' then
@@ -255,60 +242,13 @@ local function loadPage(p)
     local name = PAGE_CALLBACK[p]
     if not name then return end
     local res = lib.callback.await(name, false)
-    if screen == 'main' or screen == 'squad' then sendPage(p, res) end
+    if screen == 'squad' then sendPage(p, res) end
 end
 
-local function toggleInventory()
-    if not Ruin.active then return end
-    if screen == 'main' or screen == 'stash' then return closeScreen() end
-    if screen or dead or isDead(PlayerPedId()) or IsPauseMenuActive() then return end
-    page = 'inventory'
-    if inv then PVP.SendUI('ruin:inv', inv) end
-    PVP.SendUI('ruin:open', { page = page })
-    openScreen('main', true)
-    CreateThread(function()
-        local res = lib.callback.await('pvp:ruin:inv', false)
-        if Ruin.active and type(res) == 'table' and res.ok then setInv(res.inv) end
-        -- As outras abas carregam já, em fundo: ao carregar nelas aparecem logo (sem ecrã "A carregar").
-        for _, p in ipairs({ 'perfil', 'crew', 'mercado' }) do
-            if screen ~= 'main' then break end
-            sendPage(p, lib.callback.await(PAGE_CALLBACK[p], false))
-        end
-    end)
-end
-RegisterCommand('ruina_inventario', toggleInventory, false)
-RegisterKeyMapping('ruina_inventario', 'Ruína: abrir/fechar o inventário', 'keyboard', 'TAB')
-
-local function openStash(coords)
-    if screen or dead then return end
-    local res = call('pvp:ruin:stash:open')
-    if not res or not Ruin.active or dead or screen then return end
-    setInv(res.inv)
-    stashAt, lastOther = coords, res.other
-    PVP.SendUI('ruin:stash', res.other)
-    openScreen('stash', true)
-end
-
-local function openBag(bag)
-    if screen or dead then return end
-    local res = call('pvp:ruin:bag:open', { id = bag.id })
-    if not res or not Ruin.active or dead or screen then return end
-    setInv(res.inv)
-    bagOpen, lastOther = bag.id, res.other
-    PVP.SendUI('ruin:stash', res.other)
-    openScreen('stash', true)
-end
-
---- Inventário de um corpo revistado (client/ruin_body.lua): abre como uma mala, sem objeto no chão.
-function Ruin.OpenBody(res)
-    if not Ruin.active or dead or screen or type(res) ~= 'table' or type(res.bag) ~= 'table' then return end
-    local b = res.bag
-    if not tonumber(b.id) then return end
-    bags[b.id] = bags[b.id] or { id = b.id, x = b.x, y = b.y, z = b.z, body = true }
-    setInv(res.inv)
-    bagOpen, lastOther = b.id, res.other
-    PVP.SendUI('ruin:stash', res.other)
-    openScreen('stash', true)
+--- Stash (E perto da caixa): é do ox_inventory e o servidor confirma que é o meu e que estou ao pé da caixa.
+local function openStash()
+    if Ruin.Screen() or dead then return end
+    exports.ox_inventory:openInventory('stash', 'ruina')
 end
 
 local function openShop(shopType)
@@ -397,23 +337,8 @@ end)
 
 RegisterNUICallback('ruin:page', function(data, cb)
     cb({})
-    page = type(data) == 'table' and data.page or 'inventory'
-    if screen == 'main' or screen == 'squad' then loadPage(page) end
-end)
-
--- Arrastar itens (inventário, contentor protegido, atalhos, stash e malas). A NUI já mostra a jogada e manda uma de
--- cada vez; a resposta leva o inventário (e o stash ou a mala) que o servidor mandou, que fica no lugar do da NUI.
-RegisterNUICallback('ruin:move', function(data, cb)
-    if type(data) ~= 'table' or not Ruin.active then return cb({ ok = false }) end
-    if data.action == 'putProtected' and inCombat() then
-        feed('Estas em combat mode.', 'error')
-        return cb({ ok = false, inv = inv, other = lastOther })
-    end
-    local wait = lastMoveAt + 35 - GetGameTimer() -- o servidor recusa jogadas com menos de 25 ms entre elas
-    if wait > 0 then Wait(wait) end
-    lastMoveAt = GetGameTimer()
-    local res = call('pvp:ruin:move', data)
-    cb({ ok = res ~= nil, inv = inv, other = lastOther })
+    page = type(data) == 'table' and data.page or 'squad'
+    if screen == 'squad' then loadPage(page) end
 end)
 
 -- Lojas dos NPCs ARMAS e CARROS.
@@ -441,7 +366,7 @@ RegisterNUICallback('ruin:teleport:go', function(data, cb)
     moveTo(res.pos)
 end)
 
--- Mercado (aba MERCADO): só se compra e anuncia dentro de uma safe zone.
+-- Mercado (aba MERCADO do painel J): só se compra e anuncia dentro de uma safe zone.
 local function needSafe()
     if inSafe and not inFarm then return true end
     feed('Não estás em uma safe zone', 'error')
@@ -450,7 +375,7 @@ end
 RegisterNUICallback('ruin:market:select', function(data, cb)
     cb({})
     local res = call('pvp:ruin:market:offers', data)
-    if res and screen == 'main' then PVP.SendUI('ruin:offers', { item = res.item, items = res.items }) end
+    if res and screen == 'squad' then PVP.SendUI('ruin:offers', { item = res.item, items = res.items }) end
 end)
 for _, action in ipairs({ 'buy', 'publish', 'claim', 'delete' }) do
     RegisterNUICallback('ruin:market:' .. action, function(data, cb)
@@ -459,7 +384,7 @@ for _, action in ipairs({ 'buy', 'publish', 'claim', 'delete' }) do
     end)
 end
 RegisterNetEvent('pvp:ruin:market:changed', function()
-    if Ruin.active and screen == 'main' and page == 'mercado' then loadPage('mercado') end
+    if Ruin.active and screen == 'squad' and page == 'mercado' then loadPage('mercado') end
 end)
 
 -- Squad (painel J): convidar, aceitar, sair, expulsar e passar a líder. As squads são os grupos do lobby.
@@ -482,10 +407,10 @@ RegisterNetEvent('pvp:party:invited', function()
     if Ruin.active then refreshSquad() end -- o convite novo aparece logo no painel aberto
 end)
 
--- Crew (aba Crew do inventário): criar, convidar, aceitar, sair, expulsar, mudar cargos e passar a liderança. As crews
+-- Crew (aba Crew do painel J): criar, convidar, aceitar, sair, expulsar, mudar cargos e passar a liderança. As crews
 -- ficam gravadas no servidor e não mexem no dano nem nos blips (isso é das squads).
 local function refreshCrew()
-    if (screen == 'main' or screen == 'squad') and page == 'crew' then loadPage('crew') end
+    if screen == 'squad' and page == 'crew' then loadPage('crew') end
 end
 RegisterNUICallback('ruin:crew:create', function(data, cb)
     local res = call('pvp:ruin:crew:create', data)
@@ -503,7 +428,7 @@ RegisterNetEvent('pvp:ruin:crew:changed', function()
     if Ruin.active then refreshCrew() end
 end)
 
--- ------------------------------------------------------------------ mapa, NPCs, stashes e malas
+-- ------------------------------------------------------------------ mapa, NPCs e stashes
 
 local function createZoneBlips()
     for _, z in ipairs(R.SafeZones) do
@@ -610,53 +535,6 @@ local function removeStashes()
     for _, obj in ipairs(stashProps) do if DoesEntityExist(obj) then DeleteEntity(obj) end end
     stashProps = {}
 end
-
-local function addBag(b)
-    if type(b) ~= 'table' or not tonumber(b.id) or bags[b.id] then return end
-    local entry = { id = b.id, x = b.x, y = b.y, z = b.z }
-    bags[b.id] = entry
-    CreateThread(function()
-        local hash = loadModel('prop_big_bag_01')
-        if not hash then return end
-        if bags[b.id] ~= entry or not Ruin.active then return SetModelAsNoLongerNeeded(hash) end
-        local obj = CreateObject(hash, b.x, b.y, b.z - 0.98, false, false, false)
-        SetModelAsNoLongerNeeded(hash)
-        if obj == 0 then return end
-        SetEntityAsMissionEntity(obj, true, true)
-        PlaceObjectOnGroundProperly(obj)
-        FreezeEntityPosition(obj, true)
-        SetEntityCollision(obj, false, false)
-        entry.entity = obj
-        local c = GetEntityCoords(obj)
-        entry.x, entry.y, entry.z = c.x, c.y, c.z
-    end)
-end
-
-local function removeBag(id)
-    local b = bags[id]
-    if not b then return end
-    bags[id] = nil
-    if b.entity and DoesEntityExist(b.entity) then DeleteEntity(b.entity) end
-    if bagOpen == id then closeScreen() end
-end
-
-local function removeBags()
-    for id in pairs(bags) do removeBag(id) end
-    bags = {}
-end
-
-RegisterNetEvent('pvp:ruin:bags', function(list)
-    if not Ruin.active or type(list) ~= 'table' then return end
-    removeBags()
-    if inFarm then return end
-    for _, b in ipairs(list) do addBag(b) end
-end)
-RegisterNetEvent('pvp:ruin:bag:add', function(b)
-    if Ruin.active and not inFarm then addBag(b) end
-end)
-RegisterNetEvent('pvp:ruin:bag:remove', function(id)
-    if Ruin.active then removeBag(id) end
-end)
 
 -- ------------------------------------------------------------------ safe zones
 
@@ -853,7 +731,7 @@ local function zombieAttackLoop()
     end
 end
 
---- Zombies mortos a menos de 7 m: E para vasculhar (o servidor dá Points ou um item e avisa no feed).
+--- Zombies mortos a menos de 7 m: E para vasculhar (o servidor dá dinheiro ou um item e avisa no feed).
 local function lootTick(ped, pos)
     for i = #zombies, 1, -1 do
         local zb = zombies[i]
@@ -902,7 +780,6 @@ local function enterFarm()
     NetworkSetFriendlyFireOption(false)
     removeZoneBlips()
     removeZoneNpcs()
-    removeBags()
     local ped = moveTo(res.pos)
     ResetEntityAlpha(ped)
     SetEntityInvincible(ped, true)
@@ -921,7 +798,7 @@ local function leaveFarm()
     removeAllZombies()
     moveTo(res.pos)
     createZoneBlips()
-    -- Fica na MAIN, ainda numa safe zone (sem aviso). As malas voltam pelo servidor.
+    -- Fica na MAIN, ainda numa safe zone (sem aviso).
 end
 
 -- ------------------------------------------------------------------ NPCs: o que cada um faz
@@ -953,7 +830,7 @@ end)
 
 --- O que está perto (calculado 4x por segundo; desenha-se em todos os frames).
 local function nearTick(pos)
-    local labels, npcRole, npcDist, stash, stashDist, bag, bagDist = {}, nil, 2.2, nil, 3.0, nil, 2.0
+    local labels, npcRole, npcDist, stash, stashDist = {}, nil, 2.2, nil, 3.0
     local npcObj
     local function scan(n)
         if not n then return end
@@ -977,40 +854,11 @@ local function nearTick(pos)
                 if d <= stashDist then stash, stashDist = v, d end
             end
         end
-        for _, b in pairs(bags) do
-            local dx, dy = pos.x - b.x, pos.y - b.y
-            if b.body then dx = 1e9 end -- corpo: só se revista (client/ruin_body.lua)
-            local d = math.sqrt(dx * dx + dy * dy)
-            if d < bagDist then bag, bagDist = b, d end
-        end
     end
-    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash, bag = bag }
+    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash }
 end
 
--- ------------------------------------------------------------------ atalhos 1–7 (armas), F1 e F2
-
-local function useSlot(i)
-    if not Ruin.active or dead or screen or IsPauseMenuActive() then return end
-    local name = inv and type(inv.fast) == 'table' and inv.fast[i]
-    if type(name) ~= 'string' or name == '' then return end
-    local res = lib.callback.await('pvp:ruin:slot', false, { slot = i })
-    if type(res) ~= 'table' then return end
-    if not res.ok then
-        if res.error then feed(res.error, 'error') end
-        return
-    end
-end
-for i = 1, R.FastSlots do
-    RegisterCommand('ruina_slot_' .. i, function() CreateThread(function() useSlot(i) end) end, false)
-    RegisterKeyMapping('ruina_slot_' .. i, ('Ruína: usar o atalho %d'):format(i), 'keyboard', tostring(i))
-end
-
--- A arma saiu dos atalhos (arrastada para fora): fica desarmado.
-RegisterNetEvent('pvp:ruin:unequip', function(name)
-    if not Ruin.active or type(name) ~= 'string' then return end
-    local ped = PlayerPedId()
-    if (GetSelectedPedWeapon(ped) & 0xFFFFFFFF) == (GetHashKey(name) & 0xFFFFFFFF) then SetCurrentPedWeapon(ped, UNARMED, true) end
-end)
+-- ------------------------------------------------------------------ F1 e F2
 
 --- F1 (vida) e F2 (colete): de joelhos 1,2 s e fica cheio. Grátis.
 local function heal(armour)
@@ -1040,10 +888,11 @@ RegisterKeyMapping('ruina_colete', 'Ruína: curar (colete)', 'keyboard', 'F2')
 --- Painel da squad (J): os membros com a vida e o colete, os convites, convidar pelo ID ou da lista de quem está na
 --- Ruína, sair, e para o líder expulsar e passar a líder.
 local function openSquad()
-    if screen or dead then return end
+    if Ruin.Screen() or dead then return end
     local res = lib.callback.await('pvp:ruin:squad:info', false)
     local info = type(res) == 'table' and res.ok and res.squad
-    if not info or not Ruin.active or screen or dead then return end
+    if not info or not Ruin.active or Ruin.Screen() or dead then return end
+    page = 'squad'
     PVP.SendUI('ruin:squadInfo', info)
     PVP.SendUI('ruin:squadOpen')
     openScreen('squad', true)
@@ -1175,7 +1024,8 @@ RegisterNetEvent('pvp:ruin:respawn', function(spawn)
     local ped = moveTo(spawn, true)
     setupPed(ped)
     RemoveAllPedWeapons(ped, true)
-    dead, healing, lastShot = false, false, -100000
+    setInventory(true)
+    dead, healing = false, false
 end)
 
 -- Matou um jogador: vida e colete cheios e o som de kill das definições.
@@ -1192,7 +1042,7 @@ end)
 -- T abre o chat da Ruína: as mensagens vão para todos os jogadores da Ruína (o servidor reenvia). Começar por / corre
 -- um comando, como no chat do FiveM. No lobby, no veto e nas partidas não há chat.
 RegisterCommand('ruina_chat', function()
-    if not Ruin.active or screen or IsPauseMenuActive() then return end
+    if not Ruin.active or Ruin.Screen() or IsPauseMenuActive() then return end
     PVP.SendUI('ruin:chatOpen')
     openScreen('chat', false, false)
 end, false)
@@ -1229,15 +1079,6 @@ end)
 
 -- ------------------------------------------------------------------ eventos do servidor
 
-RegisterNetEvent('pvp:ruin:inv', function(payload)
-    if Ruin.active then setInv(payload) end
-end)
-RegisterNetEvent('pvp:ruin:other', function(payload)
-    if Ruin.active and screen == 'stash' and type(payload) == 'table' then
-        lastOther = payload
-        PVP.SendUI('ruin:other', payload)
-    end
-end)
 RegisterNetEvent('pvp:ruin:notify', function(text, kind)
     if Ruin.active then feed(text, kind) end
 end)
@@ -1265,10 +1106,9 @@ local function frameLoop()
         DisableControlAction(0, CHAT_CONTROL, true) -- o chat do FiveM não abre: o da Ruína é o nosso (T)
         DisableControlAction(0, PING_CONTROL, true)
         if screen and keepInput then
-            for _, c in ipairs(INVENTORY_CONTROLS) do DisableControlAction(0, c, true) end
+            for _, c in ipairs(PANEL_CONTROLS) do DisableControlAction(0, c, true) end
         end
-        if IsPedShooting(ped) and not inSafe then lastShot = GetGameTimer() end
-        if not screen and not dead then
+        if not dead and not Ruin.Screen() then
             if IsDisabledControlJustPressed(0, PING_CONTROL) and not IsPauseMenuActive() then ping() end
             for _, l in ipairs(near.labels) do text3d(l.x, l.y, l.z, l.text, 2.25) end
             if near.npc and not Ruin.carsBusy then
@@ -1277,16 +1117,8 @@ local function frameLoop()
             elseif near.stash then
                 help('Pressione ~INPUT_PICKUP~ para interagir')
                 if IsControlJustPressed(0, 38) and not busy then
-                    local at = near.stash
                     busy = true
-                    CreateThread(function() openStash(at); busy = false end)
-                end
-            elseif near.bag then
-                help('Pressione ~INPUT_PICKUP~ para procurar')
-                if IsControlJustPressed(0, 51) and not busy and veh == 0 and IsEntityVisible(ped) then
-                    local bag = near.bag
-                    busy = true
-                    CreateThread(function() openBag(bag); busy = false end)
+                    CreateThread(function() openStash(); busy = false end)
                 end
             end
             if inFarm and #zombies > 0 then lootTick(ped, GetEntityCoords(ped)) end
@@ -1327,15 +1159,6 @@ local function slowLoop()
         end
         npcTick(pos)
         nearTick(pos)
-        -- O stash fecha a mais de 4 m e a mala a mais de 3 m (ou quando alguém a esvazia).
-        if screen == 'stash' then
-            if stashAt and #(pos - stashAt) > 4.0 then
-                closeScreen()
-            elseif bagOpen then
-                local b = bags[bagOpen]
-                if not b or math.sqrt((pos.x - b.x) ^ 2 + (pos.y - b.y) ^ 2) > 3.0 then closeScreen() end
-            end
-        end
         squadTick(pos)
         Wait(250)
     end
@@ -1346,11 +1169,10 @@ end
 local function start(res)
     PVP.CloseLobby()
     Ruin.active = true
-    screen, page, keepInput, stashAt, bagOpen = nil, 'inventory', false, nil, nil
+    screen, page, keepInput = nil, 'squad', false
     inSafe, leaving, inFarm, dead, healing, busy, looting = false, false, false, false, false, false, false
     leaveToken = leaveToken + 1
-    squad, bags, zombies, near, hudSig = {}, {}, {}, { labels = {} }, nil
-    lastShot = -100000
+    squad, zombies, near, hudSig = {}, {}, { labels = {} }, nil
     npcOverrides = type(res.npcs) == 'table' and res.npcs or {}
     SetRelationshipBetweenGroups(5, ZOMBIE_GROUP, PLAYER_GROUP)
     SetRelationshipBetweenGroups(5, PLAYER_GROUP, ZOMBIE_GROUP)
@@ -1359,10 +1181,10 @@ local function start(res)
     -- devolve (natives BOOL dão 1 ou false), caso um servidor antigo o mande assim.
     Ruin.staff = res.staff == true or res.staff == 1
     PVP.SendUI('ruin:start', { links = type(res.links) == 'table' and res.links or {}, staff = Ruin.staff })
-    setInv(res.inv)
     local ped = moveTo(res.spawn, isDead(PlayerPedId()))
     setupPed(ped)
     RemoveAllPedWeapons(ped, true)
+    setInventory(true)
     SetPlayerCanDoDriveBy(PlayerId(), false) -- sem disparar de dentro de veículos
     DisplayRadar(true)
     createZoneBlips()
@@ -1382,17 +1204,17 @@ function Ruin.Stop()
     if Ruin.StaffStop then Ruin.StaffStop() end -- noclip e espectar da staff (client/ruin_staff.lua)
     if Ruin.CloseCars then Ruin.CloseCars() end -- stand e test drive (client/ruin_cars.lua)
     closeScreen()
+    setInventory(false)
     removeAllZombies()
     removeFarmNpc()
     removeZoneNpcs()
     removeStashes()
-    removeBags()
     removeZoneBlips()
     clearSquad()
     Ping.Clear()
     inFarm, inSafe, leaving, dead, healing = false, false, false, false, false
     leaveToken = leaveToken + 1
-    squad, inv = {}, nil
+    squad = {}
     local ped = PlayerPedId()
     if isDead(ped) then
         local p = GetEntityCoords(ped)
@@ -1440,9 +1262,6 @@ AddEventHandler('onResourceStop', function(resource)
     removeFarmNpc()
     removeZoneNpcs()
     removeStashes()
-    for _, b in pairs(bags) do
-        if b.entity and DoesEntityExist(b.entity) then DeleteEntity(b.entity) end
-    end
     removeZoneBlips()
     clearSquad()
     Ping.Clear()

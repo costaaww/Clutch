@@ -42,10 +42,10 @@ const COMMANDS = [{
     description: 'Staff: gerir os jogadores da Ruína',
     dm_permission: false,
     options: [
-        { type: 1, name: 'jogadores', description: 'Quem está agora na Ruína (zona e Points)' },
-        { type: 1, name: 'points', description: 'Dar Points (negativo tira)', options: [
+        { type: 1, name: 'jogadores', description: 'Quem está agora na Ruína (zona e dinheiro)' },
+        { type: 1, name: 'points', description: 'Dar dinheiro (negativo tira)', options: [
             ruinPlayerOption(),
-            { type: 4, name: 'quantidade', description: 'Points a dar; negativo para tirar', required: true, min_value: -100000000, max_value: 100000000 },
+            { type: 4, name: 'quantidade', description: 'Dinheiro a dar; negativo para tirar', required: true, min_value: -100000000, max_value: 100000000 },
         ] },
         { type: 1, name: 'item', description: 'Dar ou tirar uma arma ou um carro', options: [
             ruinPlayerOption(),
@@ -333,7 +333,7 @@ function arr(v) {
     return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []);
 }
 
-function fmtPoints(n) {
+function fmtMoney(n) {
     return String(Math.floor(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
@@ -378,7 +378,7 @@ function subcommand(it) {
 function ruinPlayersEmbed() {
     const list = arr(global.exports[RES].ruinPlayers());
     if (list.length === 0) return { color: COLOR, title: '🧟 Ruína', description: 'Ninguém na Ruína agora.' };
-    const lines = list.map((p) => `${p.dead ? '💀' : p.hidden ? '👻' : '🟢'} ${clean(p.name || `Jogador #${p.pid}`, 32)} · \`#${p.pid}\` · ${clean(p.zone || '-', 24)} · **${fmtPoints(p.points)}** Points`);
+    const lines = list.map((p) => `${p.dead ? '💀' : p.hidden ? '👻' : '🟢'} ${clean(p.name || `Jogador #${p.pid}`, 32)} · \`#${p.pid}\` · ${clean(p.zone || '-', 24)} · **$${fmtMoney(p.money)}**`);
     let text = '', shown = 0;
     for (const line of lines) {
         if (text.length + line.length + 1 > 3900) break;
@@ -398,7 +398,7 @@ function inventoryEmbed(view) {
     return {
         color: COLOR,
         title: `🎒 ${clean(view.name || '?', 32)} · #${view.pid}`,
-        description: `**${fmtPoints(view.points)}** Points · ${view.kills || 0} kills · ${view.deaths || 0} mortes`,
+        description: `**$${fmtMoney(view.money)}** · ${view.kills || 0} kills · ${view.deaths || 0} mortes`,
         fields: [
             { name: 'Inventário', value: items(view.inventory), inline: true },
             { name: 'Contentor protegido', value: items(view.protected), inline: true },

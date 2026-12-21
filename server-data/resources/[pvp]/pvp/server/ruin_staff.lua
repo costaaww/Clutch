@@ -1,11 +1,12 @@
 -- Menu e comandos da staff na Ruína (F9, /ruina): jogadores da Ruína, noclip, ir ter / trazer, spectate, curar,
--- reviver, dar e tirar Points e itens, ver o inventário e mandar para o lobby. Tudo é validado aqui (Admin.IsMod);
+-- reviver, dar e tirar dinheiro e itens, ver o inventário e mandar para o lobby. Tudo é validado aqui (Admin.IsMod);
 -- o client só faz o que o servidor devolve. Os jogadores escolhem-se pelo ID permanente (o "#N" do jogo).
 -- O bot do Discord usa as mesmas ações pelos exports do fim (ruinStaff, ruinPlayers).
 local R = Config.Ruin
 local T = Config.Text
 local ITEMS = Ruin.Items
 local S = Ruin.Server
+local I = Ruin.Inv
 local players = S.players
 
 local OK = { ok = true }
@@ -49,7 +50,7 @@ end
 local function playerList()
     local out = {}
     for src, st in pairs(players) do
-        out[#out + 1] = { id = src, pid = st.pid, name = st.name, zone = zoneLabel(st), points = st.points, dead = st.dead == true,
+        out[#out + 1] = { id = src, pid = st.pid, name = st.name, zone = zoneLabel(st), money = I.Money(src), dead = st.dead == true,
             hidden = st.staffHidden ~= nil }
     end
     table.sort(out, function(a, b) return (a.pid or 0) < (b.pid or 0) end)
@@ -136,14 +137,18 @@ function Actions.points(_, _, data, by)
     if not target then return fail('Esse jogador não está na Ruína.') end
     local v = math.tointeger(tonumber(data.value))
     if not v or v == 0 or math.abs(v) > 100000000 then return fail('Quantidade inválida.') end
-    local before = ts.points
-    ts.points = math.max(0, ts.points + v)
-    S.changed(target, ts)
-    local diff = ts.points - before
-    if diff ~= 0 then
-        S.notify(target, diff > 0 and ('A staff deu-te %s Points.'):format(S.fmt(diff)) or ('A staff tirou-te %s Points.'):format(S.fmt(-diff)), diff > 0 and 'success' or 'error')
+    local before = I.Money(target)
+    if v > 0 then
+        if not I.AddMoney(target, v) then return fail(('%s não tem espaço no inventário.'):format(ts.name)) end
+    elseif before > 0 then
+        I.TakeMoney(target, math.min(before, -v))
     end
-    return { ok = true, message = ('%s tem agora %s Points.'):format(ts.name, S.fmt(ts.points)), log = ('%+d Points a %s'):format(diff, ts.name) }
+    local after = I.Money(target)
+    local diff = after - before
+    if diff ~= 0 then
+        S.notify(target, diff > 0 and ('A staff deu-te $%s.'):format(S.fmt(diff)) or ('A staff tirou-te $%s.'):format(S.fmt(-diff)), diff > 0 and 'success' or 'error')
+    end
+    return { ok = true, message = ('%s tem agora $%s.'):format(ts.name, S.fmt(after)), log = ('%+d de dinheiro a %s'):format(diff, ts.name) }
 end
 
 function Actions.giveItem(_, _, data)
@@ -152,8 +157,7 @@ function Actions.giveItem(_, _, data)
     local name, n = itemArg(data.item), countArg(data.count, 1)
     if not name then return fail('Item desconhecido.') end
     if not n then return fail('Quantidade inválida.') end
-    S.add(ts.inv, name, n)
-    S.changed(target, ts)
+    if not I.Add(target, name, n) then return fail(('%s não tem espaço no inventário.'):format(ts.name)) end
     S.notify(target, ('A staff deu-te %dx %s.'):format(n, ITEMS[name].label), 'success')
     return { ok = true, message = ('Deste %dx %s a %s.'):format(n, ITEMS[name].label, ts.name) }
 end
@@ -164,16 +168,15 @@ function Actions.takeItem(_, _, data)
     local name, n = itemArg(data.item), countArg(data.count, 1)
     if not name then return fail('Item desconhecido.') end
     if not n then return fail('Quantidade inválida.') end
-    if not S.take(ts.inv, name, math.min(n, ts.inv[name] or 0)) then return fail(('%s não tem %s no inventário.'):format(ts.name, ITEMS[name].label)) end
-    S.changed(target, ts)
+    if not I.Take(target, name, math.min(n, I.Count(target, name))) then return fail(('%s não tem %s no inventário.'):format(ts.name, ITEMS[name].label)) end
     return { ok = true, message = ('Tiraste %s a %s.'):format(ITEMS[name].label, ts.name) }
 end
 
 function Actions.inventory(_, _, data)
     local target, ts = targetOf(data.pid)
     if not target then return fail('Esse jogador não está na Ruína.') end
-    return { ok = true, view = { pid = ts.pid, name = ts.name, points = ts.points, inventory = S.list(ts.inv), protected = S.list(ts.prot),
-        stash = S.list(ts.stash), kills = ts.kills, deaths = ts.deaths } }
+    return { ok = true, view = { pid = ts.pid, name = ts.name, money = I.Money(target), inventory = I.List(target), protected = I.ProtectedList(target),
+        stash = I.StashList(ts.identifier), kills = ts.kills, deaths = ts.deaths } }
 end
 
 function Actions.lobby(src, _, data)
@@ -239,7 +242,7 @@ end)
 -- ------------------------------------------------------------------ comandos
 
 local USAGE = '/ruina (menu) | noclip | tpm | tp <id> | bring <id> | spec [id] | heal <id> | revive <id> | lobby <id> | '
-    .. 'givepoints <id> <points> | giveitem <id> <item> [n] | takeitem <id> <item> [n] | npc <papel> [reset]'
+    .. 'givemoney <id> <quantia> | giveitem <id> <item> [n] | takeitem <id> <item> [n] | npc <papel> [reset]'
 
 local COMMAND = {
     tp = function(a) return 'goTo', { pid = a[2] } end,
@@ -248,7 +251,8 @@ local COMMAND = {
     heal = function(a) return 'heal', { pid = a[2] } end,
     revive = function(a) return 'revive', { pid = a[2] } end,
     lobby = function(a) return 'lobby', { pid = a[2] } end,
-    givepoints = function(a) return 'points', { pid = a[2], value = a[3] } end,
+    givemoney = function(a) return 'points', { pid = a[2], value = a[3] } end,
+    givepoints = function(a) return 'points', { pid = a[2], value = a[3] } end, -- nome antigo
     giveitem = function(a) return 'giveItem', { pid = a[2], item = a[3], count = a[4] } end,
     takeitem = function(a) return 'takeItem', { pid = a[2], item = a[3], count = a[4] } end,
     inv = function(a) return 'inventory', { pid = a[2] } end,

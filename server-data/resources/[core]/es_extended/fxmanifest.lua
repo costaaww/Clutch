@@ -40,6 +40,7 @@ server_scripts {
     'server/modules/callback.lua',
     'server/modules/vehicle/types.lua',
     'server/classes/player/*.lua',
+    'server/classes/overrides/*.lua', -- Clutch PVP: ligação ao ox_inventory
     'server/classes/player.lua',
     'server/classes/vehicle.lua',
     'server/classes/vehicle/*.lua',
