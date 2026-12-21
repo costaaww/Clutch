@@ -365,39 +365,37 @@ local function clipsOf(weaponId)
     return set
 end
 
---- O carregador da skin vai atrás do carregador do GTA: na arma, na mão ao recarregar, ou fica escondido
---- enquanto a mão ainda não tem o novo. Assim sai da arma na animação de recarregar.
+--- O carregador da skin vai para a mão ao recarregar: segue o carregador novo do GTA enquanto está na mão e volta à
+--- skin quando o recarregar acaba. Fora disso fica sempre preso à skin (posição fixa, nunca depende de objetos do GTA
+--- que o jogo apaga ou recicla). Se o jogo apagar a peça, setParts volta a criá-la.
 local function followClip(ped, r)
     local o = r.obj
     if not o.mags or #o.mags == 0 then return end
     local a = SkinAttach.Anchors[r.model]
     if not a or not o.goff then return end
+    -- peças apagadas pelo jogo (ex.: presas a um carregador que ele apagou): o próximo setParts recria tudo
+    for _, m in ipairs(o.mags) do
+        if not DoesEntityExist(m.ent) then o.partsKey = nil o.clipOn = nil return end
+    end
     local set = clipsOf(a.weapon)
     local reloading = IsPedReloading(ped)
     local ours = { [o.body] = true, [r.gun] = true }
     for _, e in ipairs(o.parts) do ours[e] = true end
     local gunClip, handClip
     for _, obj in ipairs(GetGamePool('CObject')) do
-        if not ours[obj] then
+        if not ours[obj] and set[GetEntityModel(obj)] then
             local att = GetEntityAttachedTo(obj)
-            if att == r.gun and set[GetEntityModel(obj)] then
+            if att == r.gun then
                 gunClip = obj
-            elseif att == ped and reloading and set[GetEntityModel(obj)] then -- o carregador na mão
-                handClip = obj
+            elseif att == ped and reloading then
+                handClip = obj -- o carregador novo na mão
+            elseif att == 0 and reloading and #(GetEntityCoords(obj) - GetEntityCoords(ped)) < 3.0 then
+                SetEntityAlpha(obj, 0, false) -- o carregador do GTA que cai ao chão
             end
         end
     end
-    if gunClip then o.lastClip = gunClip end
-    if o.lastClip and DoesEntityExist(o.lastClip) then SetEntityAlpha(o.lastClip, 0, false) end -- o carregador do GTA que cai
-    -- ao recarregar: o carregador que a mão traz; fora disso (ou se a mão ainda não tem nenhum), o da arma
-    local target
-    if reloading then
-        target = handClip or gunClip -- sem carregador do GTA na mão: fica na arma (não segue o que cai, para não desaparecer)
-    else
-        target = gunClip
-    end
-    if gunClip and not reloading and not o.clipRel and o.clipOn ~= gunClip then
-        -- posição e rotação de cada peça no referencial do carregador do GTA (o osso do carregador pode estar rodado)
+    -- referência: onde fica cada peça em relação ao carregador do GTA quando está na arma (o osso pode estar rodado)
+    if gunClip and not reloading and not o.clipRel then
         local tr = GetEntityRotation(gunClip, 2)
         for _, m in ipairs(o.mags) do
             local w = GetOffsetFromEntityInWorldCoords(o.body, m.pos.x, m.pos.y, m.pos.z)
@@ -406,22 +404,20 @@ local function followClip(ped, r)
         end
         o.clipRel = true
     end
-    local key = target or 'body' -- sem carregador do GTA à vista: a peça fica na skin (nunca desaparece)
+    local target = (reloading and handClip and o.clipRel) and handClip or nil
+    local key = target or 'body'
+    for _, m in ipairs(o.mags) do -- nunca fica invisível
+        if GetEntityAlpha(m.ent) < 255 then ResetEntityAlpha(m.ent) end
+        if not IsEntityVisible(m.ent) then SetEntityVisible(m.ent, true, false) end
+    end
     if o.clipOn == key then return end
     o.clipOn = key
     for _, m in ipairs(o.mags) do
-        if DoesEntityExist(m.ent) then
-            DetachEntity(m.ent, false, false)
-            if key == 'hidden' then
-                SetEntityAlpha(m.ent, 0, false)
-            else
-                ResetEntityAlpha(m.ent)
-                if target and m.lp then
-                    AttachEntityToEntity(m.ent, target, -1, m.lp.x, m.lp.y, m.lp.z, m.lr.x, m.lr.y, m.lr.z, false, false, false, false, 2, true)
-                else
-                    AttachEntityToEntity(m.ent, o.body, -1, m.pos.x, m.pos.y, m.pos.z, m.rot.x, m.rot.y, m.rot.z, false, false, false, false, 2, true)
-                end
-            end
+        DetachEntity(m.ent, false, false)
+        if target then
+            AttachEntityToEntity(m.ent, target, -1, m.lp.x, m.lp.y, m.lp.z, m.lr.x, m.lr.y, m.lr.z, false, false, false, false, 2, true)
+        else
+            AttachEntityToEntity(m.ent, o.body, -1, m.pos.x, m.pos.y, m.pos.z, m.rot.x, m.rot.y, m.rot.z, false, false, false, false, 2, true)
         end
     end
 end
