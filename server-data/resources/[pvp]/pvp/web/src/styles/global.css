@@ -4170,3 +4170,96 @@ body.podium-view .watermark { display: none; }
 /* FFA: escolha de arma (TAB) — usa o visual do menu de compra; o número da tecla no canto. */
 .ffa-picker .buy-grid { grid-template-columns: repeat(4, 160px); }
 .ffa-picker .buy-price kbd { font-size: 10px; padding: 1px 6px; }
+
+/* === FFA da espera (retoque, 21/12) === */
+/* Mesmo visual do menu de compra e do lobby: painéis escuros com reflexo vermelho, traço em gradiente em cima, títulos
+   pesados em maiúsculas. Barra de cima com abates/mortes desta espera; abate confirmado no meio do ecrã com mira;
+   morte com contagem num anel; aviso da zona com o ecrã a avermelhar nas bordas. */
+.ffa-v2 { top: 16px; gap: 10px; }
+.ffa-v2 .ffa-pill { position: relative; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 8px 0 6px; overflow: hidden;
+  border-radius: 10px; border: 1px solid rgba(255,79,94,.28); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #fff;
+  background: linear-gradient(165deg, rgba(255,79,94,.16) 0%, rgba(255,79,94,.03) 45%), rgba(12,14,19,.9);
+  box-shadow: 0 14px 34px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05); backdrop-filter: blur(6px); }
+.ffa-v2 .ffa-pill::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg, #ff4f5e, #ff9a6b 55%, #ffb938); }
+.ffa-v2 .ffa-pill.found { border-color: rgba(255,79,94,.7); box-shadow: 0 0 0 1px rgba(255,79,94,.25), 0 0 34px rgba(255,79,94,.38), 0 14px 34px rgba(0,0,0,.45); }
+.ffa-v2 .ffa-tag { height: 30px; line-height: 30px; padding: 0 12px; border-radius: 7px; font-size: 13px; font-weight: 900; letter-spacing: .14em;
+  background: linear-gradient(135deg, #ff4f5e, #ff7a5c); box-shadow: 0 4px 14px rgba(255,79,94,.45), inset 0 1px 0 rgba(255,255,255,.25); }
+.ffa-v2 .ffa-status { display: inline-flex; align-items: center; gap: 8px; }
+.ffa-v2 .ffa-status .searching-pulse { margin: 0; }
+.ffa-v2 .ffa-mode { padding: 3px 8px; border-radius: 5px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.7); font-size: 11px; }
+.ffa-v2 .ffa-time { font-size: 15px; color: var(--warn); text-shadow: 0 0 12px rgba(245,185,66,.35); }
+.ffa-score { display: flex; align-items: stretch; height: 30px; margin-left: 2px; border-radius: 7px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); }
+.ffa-score > span { display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 10px; letter-spacing: .12em; color: rgba(255,255,255,.55); background: rgba(255,255,255,.04); }
+.ffa-score > span + span { border-left: 1px solid rgba(255,255,255,.1); }
+.ffa-score b { font-size: 15px; letter-spacing: 0; }
+.ffa-score .k b { color: var(--ok); }
+.ffa-score .d b { color: #ff7a85; }
+
+.ffa-v2 .ffa-hint { display: flex; gap: 14px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.8); text-shadow: 0 1px 4px rgba(0,0,0,.9); }
+.ffa-v2 .ffa-hint span, .ffa-v2 .ffa-keys span { display: inline-flex; align-items: center; gap: 7px; }
+.ffa-v2 kbd { min-width: 26px; height: 22px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 5px; font-family: var(--mono); font-size: 11px; font-weight: 800; color: #fff;
+  background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.05)); border: 1px solid rgba(255,255,255,.25); border-bottom-width: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+
+.ffa-v2 .ffa-prompt { position: relative; min-width: 460px; padding: 14px 22px 18px; overflow: hidden; text-align: center; border-radius: 10px;
+  border: 1px solid rgba(255,79,94,.45); background: linear-gradient(165deg, rgba(255,79,94,.2) 0%, rgba(255,79,94,.04) 50%), rgba(12,14,19,.94);
+  box-shadow: 0 0 40px rgba(255,79,94,.25), 0 20px 50px rgba(0,0,0,.55); animation: ffa-drop .28s cubic-bezier(.2,.9,.25,1.2) both; }
+.ffa-v2 .ffa-prompt::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, #ff4f5e, #ff9a6b 55%, #ffb938); }
+.ffa-prompt-kicker { font-size: 10px; font-weight: 900; letter-spacing: .22em; text-transform: uppercase; color: #ff8a7a; }
+.ffa-v2 .ffa-prompt-title { margin-top: 2px; display: flex; justify-content: center; align-items: baseline; gap: 12px; }
+.ffa-v2 .ffa-prompt-title b { font-size: 30px; font-weight: 900; letter-spacing: .02em; color: #fff; text-shadow: 0 2px 18px rgba(255,79,94,.5); }
+.ffa-v2 .ffa-prompt-title.small { font-size: 15px; font-weight: 800; text-transform: none; letter-spacing: 0; color: #fff; }
+.ffa-v2 .ffa-prompt-title .mono { font-size: 12px; color: rgba(255,255,255,.55); }
+.ffa-v2 .ffa-prompt-warn { margin: 6px auto 0; width: fit-content; padding: 3px 10px; border-radius: 5px; background: rgba(245,185,66,.12); border: 1px solid rgba(245,185,66,.35); }
+.ffa-v2 .ffa-keys { gap: 18px; margin-top: 12px; font-size: 12px; font-weight: 700; color: rgba(255,255,255,.75); }
+.ffa-v2 .ffa-keys .go { color: #fff; }
+.ffa-v2 .ffa-keys .go kbd { background: linear-gradient(135deg, #3ddc97, #2bb37a); border-color: rgba(61,220,151,.8); color: #06140d; box-shadow: 0 0 14px rgba(61,220,151,.45); }
+.ffa-v2 .ffa-bar { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: 4px; background: rgba(255,255,255,.06); }
+.ffa-v2 .ffa-bar span { display: block; height: 100%; background: linear-gradient(90deg, #ff4f5e, #ffb938); box-shadow: 0 0 10px rgba(255,79,94,.6); transition: width .25s linear; }
+@keyframes ffa-drop { from { opacity: 0; transform: translateY(-10px) scale(.96); } }
+
+/* Abate confirmado: mira a fechar-se e o nome ao lado, por cima da mira do jogo. */
+.ffa-kill { position: fixed; left: 50%; top: 28%; z-index: 41; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; margin: 0; padding: 10px 22px 10px 14px;
+  border-radius: 10px; border: 1px solid rgba(61,220,151,.5); background: linear-gradient(165deg, rgba(61,220,151,.18), rgba(61,220,151,.03) 55%), rgba(10,14,13,.88);
+  box-shadow: 0 0 30px rgba(61,220,151,.25), 0 14px 34px rgba(0,0,0,.5); text-transform: none; letter-spacing: 0; pointer-events: none;
+  animation: ffa-kill-in .32s cubic-bezier(.2,.9,.25,1.3) both, ffa-kill-out .4s ease-in 3.1s forwards; }
+.ffa-kill.hs { border-color: rgba(255,185,56,.6); background: linear-gradient(165deg, rgba(255,185,56,.2), rgba(255,79,94,.05) 55%), rgba(14,12,10,.9); box-shadow: 0 0 34px rgba(255,185,56,.3), 0 14px 34px rgba(0,0,0,.5); }
+.ffa-kill-mark { width: 46px; height: 46px; flex: none; fill: none; stroke: var(--ok); stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 8px rgba(61,220,151,.7)); animation: ffa-mark .45s cubic-bezier(.2,.9,.25,1.2) both; }
+.ffa-kill-mark .dot { fill: var(--ok); stroke: none; }
+.ffa-kill.hs .ffa-kill-mark { stroke: #ffb938; filter: drop-shadow(0 0 8px rgba(255,185,56,.7)); }
+.ffa-kill.hs .ffa-kill-mark .dot { fill: #ffb938; }
+.ffa-kill-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; }
+.ffa-kill-label { display: flex; align-items: center; font-size: 10px; font-weight: 900; letter-spacing: .22em; text-transform: uppercase; color: var(--ok); }
+.ffa-kill.hs .ffa-kill-label { color: #ffb938; }
+.ffa-kill-text b { margin: 2px 0 0; font-size: 22px; font-weight: 900; color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.6); }
+.ffa-streak { margin-top: 3px; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #ffb938; }
+.ffa-v2 ~ .ffa-kill .ffa-hs, .ffa-kill .ffa-hs { margin-left: 8px; padding: 2px 6px; border-radius: 4px; background: linear-gradient(135deg, #ff4f5e, #ffb938); color: #fff; font-size: 9px; letter-spacing: .1em; }
+@keyframes ffa-kill-in { from { opacity: 0; transform: translateX(-50%) scale(1.25); } }
+@keyframes ffa-kill-out { to { opacity: 0; transform: translateX(-50%) translateY(-8px); } }
+@keyframes ffa-mark { from { transform: scale(1.8) rotate(-45deg); opacity: 0; } }
+
+/* Aviso da zona: faixa vermelha a pulsar e as bordas do ecrã a avermelhar. */
+.ffa-edge-vignette { position: fixed; inset: 0; z-index: 39; pointer-events: none; box-shadow: inset 0 0 160px 40px rgba(255,40,60,.45); animation: ffa-blink 1s ease-in-out infinite; }
+.ffa-edge { position: fixed; left: 50%; top: 19%; z-index: 41; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 20px;
+  border-radius: 8px; background: linear-gradient(90deg, rgba(255,79,94,.92), rgba(220,40,58,.92)); border: 1px solid rgba(255,255,255,.25); color: #fff;
+  font-size: 14px; font-weight: 900; letter-spacing: .05em; text-transform: uppercase; box-shadow: 0 0 40px rgba(255,79,94,.55); animation: ffa-blink 1s ease-in-out infinite; }
+.ffa-edge svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Morte: ecrã a escurecer com reflexo vermelho, cartão com o anel da contagem até renascer. */
+.ffa-death-vignette { position: fixed; inset: 0; z-index: 38; pointer-events: none; animation: fade-in .35s ease both;
+  background: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(80,0,10,.08), rgba(40,0,6,.55)), linear-gradient(0deg, rgba(0,0,0,.35), transparent 45%); }
+.ffa-death { z-index: 40; bottom: 16%; flex-direction: row; gap: 20px; min-width: 440px; padding: 18px 28px 18px 20px; overflow: hidden; border-radius: 12px;
+  border: 1px solid rgba(255,79,94,.4); background: linear-gradient(165deg, rgba(255,79,94,.2) 0%, rgba(255,79,94,.04) 50%), rgba(12,14,19,.94);
+  box-shadow: 0 0 50px rgba(255,79,94,.25), 0 24px 60px rgba(0,0,0,.6); animation: ffa-drop .3s cubic-bezier(.2,.9,.25,1.2) both; }
+.ffa-death::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, #ff4f5e, #ff9a6b 55%, #ffb938); }
+.ffa-death-ring { position: relative; width: 76px; height: 76px; flex: none; display: grid; place-items: center; }
+.ffa-death-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.ffa-death-ring circle { fill: none; stroke-width: 6; }
+.ffa-death-ring .bg { stroke: rgba(255,255,255,.08); }
+.ffa-death-ring .fg { stroke: #ff4f5e; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(255,79,94,.7)); transition: stroke-dashoffset .25s linear; }
+.ffa-death-ring > span { font-size: 28px; font-weight: 800; color: #fff; }
+.ffa-death-info { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ffa-death-kicker { display: flex; align-items: center; font-size: 10px; font-weight: 900; letter-spacing: .22em; text-transform: uppercase; color: #ff8a7a; }
+.ffa-death-kicker .ffa-hs { margin-left: 8px; padding: 2px 6px; border-radius: 4px; background: linear-gradient(135deg, #ff4f5e, #ffb938); color: #fff; font-size: 9px; letter-spacing: .1em; }
+.ffa-death .ffa-death-title { font-size: 24px; font-weight: 900; letter-spacing: .02em; color: #fff; text-transform: uppercase; }
+.ffa-death .ffa-death-title b { margin-left: 6px; color: #ff4f5e; text-shadow: 0 0 18px rgba(255,79,94,.45); }
+.ffa-death .ffa-death-timer { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.6); }

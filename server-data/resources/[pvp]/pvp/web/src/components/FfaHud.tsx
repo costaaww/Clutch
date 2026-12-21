@@ -86,12 +86,23 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
   const [death, setDeath] = useState<Death | null>(null)
   const [kill, setKill] = useState<Kill | null>(null)
   const [edge, setEdge] = useState(false)
+  // Abates e mortes desta espera no FFA (só para mostrar; não contam para nada) e abates seguidos sem morrer.
+  const [stats, setStats] = useState({ kills: 0, deaths: 0 })
+  const [streak, setStreak] = useState(0)
+  useNuiEvent<Partial<Death>>('ffa:dead', d => {
+    // A morte chega duas vezes: primeiro do client (traz o tempo de respawn), depois do servidor (quem matou). Conta a 1.ª.
+    if (d.respawn !== undefined) { setStats(st => ({ ...st, deaths: st.deaths + 1 })); setStreak(0) }
+  })
   useNuiEvent<Partial<Death>>('ffa:dead', d => setDeath(prev => ({
     cause: d.cause ?? prev?.cause ?? 'other', killer: d.killer ?? prev?.killer, headshot: d.headshot ?? prev?.headshot,
     respawn: d.respawn ?? prev?.respawn ?? 3, at: prev?.at ?? Date.now(),
   })))
   useNuiEvent('ffa:alive', () => setDeath(null))
-  useNuiEvent<{ victim: string; headshot?: boolean }>('ffa:kill', k => setKill({ victim: k.victim, headshot: k.headshot, at: Date.now() }))
+  useNuiEvent<{ victim: string; headshot?: boolean }>('ffa:kill', k => {
+    setKill({ victim: k.victim, headshot: k.headshot, at: Date.now() })
+    setStats(st => ({ ...st, kills: st.kills + 1 }))
+    setStreak(n => n + 1)
+  })
   useNuiEvent<boolean>('ffa:edge', on => setEdge(on === true))
   const [picker, setPicker] = useState<Picker | null>(null)
   useNuiEvent<Picker>('ffa:weapons', d => setPicker(d && Array.isArray(d.weapons) ? d : null))
@@ -112,69 +123,114 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
   const left = prompt ? Math.max(0, prompt.deadline - now) : fill ? Math.max(0, fill.expiresAt - now) : 0
   const total = prompt ? (prompt.acceptTime ?? 12) * 1000 : fill ? fill.expiresIn * 1000 : 1
 
+  const ring = death ? Math.min(1, (now - death.at) / (death.respawn * 1000)) : 0
+  const C = 2 * Math.PI * 34 // perímetro do anel da contagem
+
   return (
     <>
-    <div className="ffa-hud">
+    <div className="ffa-hud ffa-v2">
       <div className={`ffa-pill ${prompt ? 'found' : ''}`}>
         <span className="ffa-tag">FFA</span>
-        <span className="searching-pulse" />
-        <span className="ffa-status">{status}</span>
+        <span className="ffa-status"><span className="searching-pulse" />{status}</span>
         {mode && <span className="ffa-mode">{mode.label}</span>}
         <span className="mono ffa-time">{clock(elapsed)}</span>
+        <span className="ffa-score" title={t('Abates e mortes nesta espera')}>
+          <span className="k"><b className="mono">{stats.kills}</b>{t('abates')}</span>
+          <span className="d"><b className="mono">{stats.deaths}</b>{t('mortes')}</span>
+        </span>
       </div>
 
       {prompt && !prompt.meAccepted && (
         <div className="ffa-prompt">
+          <div className="ffa-prompt-kicker">{alt ? t('Partida alternativa') : t('Partida encontrada')}</div>
           <div className="ffa-prompt-title">
-            {alt ? <>{t('Partida alternativa')} <b>{alt.mine}v{alt.theirs}</b></> : <>{t('Partida encontrada')} <b>{mode?.label ?? prompt.mode}</b></>}
-            <span className="mono">{prompt.accepted ?? 0}/{prompt.total ?? 0}</span>
+            <b>{alt ? `${alt.mine}v${alt.theirs}` : mode?.label ?? prompt.mode}</b>
+            <span className="mono">{t('{0}/{1} aceitaram', prompt.accepted ?? 0, prompt.total ?? 0)}</span>
           </div>
           {alt?.split && <div className="ffa-prompt-warn">{t('O teu grupo fica separado nesta partida.')}</div>}
           <div className="ffa-keys">
-            <span><kbd>F1</kbd>{t('Aceitar')}</span>
+            <span className="go"><kbd>F1</kbd>{t('Aceitar')}</span>
             <span><kbd>F2</kbd>{alt ? t('Continuar à procura') : t('Recusar')}</span>
             {alt && <span><kbd>F3</kbd>{t('Cancelar procura')}</span>}
           </div>
-          <div className="ffa-bar" style={{ width: `${(left / total) * 100}%` }} />
+          <div className="ffa-bar"><span style={{ width: `${(left / total) * 100}%` }} /></div>
         </div>
       )}
 
       {!prompt && fill && (
         <div className="ffa-prompt">
-          <div className="ffa-prompt-title">
+          <div className="ffa-prompt-kicker">{t('Lugar livre')}</div>
+          <div className="ffa-prompt-title small">
             {fill.missing === 1 ? t('Falta 1 jogador num {0}. Queres entrar?', fill.label) : t('Faltam {0} jogadores num {1}. Queres entrar?', fill.missing, fill.label)}
           </div>
           <div className="ffa-keys">
-            <span><kbd>F1</kbd>{t('Entrar')}</span>
+            <span className="go"><kbd>F1</kbd>{t('Entrar')}</span>
             <span><kbd>F2</kbd>{t('Continuar no {0}', fill.from)}</span>
           </div>
-          <div className="ffa-bar" style={{ width: `${(left / total) * 100}%` }} />
+          <div className="ffa-bar"><span style={{ width: `${(left / total) * 100}%` }} /></div>
         </div>
       )}
 
-      {!prompt && !fill && <div className="ffa-hint"><kbd>TAB</kbd>{t('escolher arma')} · <kbd>F3</kbd>{t('cancelar procura')}</div>}
-
-      {/* Também por cima do ecrã de morte: quem morre logo a seguir a matar continua a ver o "Mataste X". */}
-      {showKill && (
-        <div className="ffa-kill" key={showKill.at}>
-          {t('Mataste')} <b>{showKill.victim}</b>{showKill.headshot && <span className="ffa-hs">{t('Headshot')}</span>}
+      {!prompt && !fill && (
+        <div className="ffa-hint">
+          <span><kbd>TAB</kbd>{t('escolher arma')}</span>
+          <span><kbd>F3</kbd>{t('cancelar procura')}</span>
         </div>
       )}
-
-      {edge && !death && <div className="ffa-edge">{t('Estás a sair da zona. Volta para trás ou morres.')}</div>}
-
     </div>
-      {death && (
-        <div className="ffa-death">
-          <div className="ffa-death-title">
-            {death.cause === 'zone' ? t('Saíste da zona') : death.killer ? <>{t('Morreste para')} <b>{death.killer}</b></> : t('Morreste')}
-            {death.headshot && <span className="ffa-hs">{t('Headshot')}</span>}
-          </div>
-          <div className="ffa-death-timer">
-            {respawnLeft > 0 ? t('Renasces em {0} s', respawnLeft) : t('A renascer…')}
-          </div>
-          <div className="ffa-death-bar"><span style={{ width: `${Math.min(100, ((now - death.at) / (death.respawn * 1000)) * 100)}%` }} /></div>
+
+    {/* Confirmação do abate no meio do ecrã (também por cima do ecrã de morte: quem morre logo a seguir a matar
+        continua a ver o "Mataste X"). */}
+    {showKill && (
+      <div className={`ffa-kill ${showKill.headshot ? 'hs' : ''}`} key={showKill.at}>
+        <svg className="ffa-kill-mark" viewBox="0 0 64 64" aria-hidden>
+          <circle cx="32" cy="32" r="20" />
+          <path d="M32 4v14M32 46v14M4 32h14M46 32h14" />
+          <circle className="dot" cx="32" cy="32" r="3.5" />
+        </svg>
+        <div className="ffa-kill-text">
+          <span className="ffa-kill-label">{t('Mataste')}{showKill.headshot && <span className="ffa-hs">{t('Headshot')}</span>}</span>
+          <b>{showKill.victim}</b>
+          {streak > 1 && <span className="ffa-streak">{t('{0} seguidos', streak)}</span>}
         </div>
+      </div>
+    )}
+
+    {edge && !death && (
+      <>
+        <div className="ffa-edge-vignette" />
+        <div className="ffa-edge">
+          <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3 2 20h20zM12 10v4M12 17v.5" /></svg>
+          {t('Estás a sair da zona. Volta para trás ou morres.')}
+        </div>
+      </>
+    )}
+
+      {death && (
+        <>
+        <div className="ffa-death-vignette" />
+        <div className="ffa-death">
+          <div className="ffa-death-ring">
+            <svg viewBox="0 0 80 80" aria-hidden>
+              <circle className="bg" cx="40" cy="40" r="34" />
+              <circle className="fg" cx="40" cy="40" r="34" style={{ strokeDasharray: C, strokeDashoffset: C * (1 - ring) }} />
+            </svg>
+            <span className="mono">{respawnLeft > 0 ? respawnLeft : '…'}</span>
+          </div>
+          <div className="ffa-death-info">
+            <span className="ffa-death-kicker">
+              {death.cause === 'zone' ? t('Saíste da zona') : t('Eliminado')}
+              {death.headshot && <span className="ffa-hs">{t('Headshot')}</span>}
+            </span>
+            <div className="ffa-death-title">
+              {death.cause === 'zone' ? t('A barreira apanhou-te') : death.killer ? <>{t('Morreste para')} <b>{death.killer}</b></> : t('Morreste')}
+            </div>
+            <div className="ffa-death-timer">
+              {respawnLeft > 0 ? t('Renasces em {0} s', respawnLeft) : t('A renascer…')}
+            </div>
+          </div>
+        </div>
+        </>
       )}
       {picker && <FfaWeaponPicker picker={picker} />}
     </>
