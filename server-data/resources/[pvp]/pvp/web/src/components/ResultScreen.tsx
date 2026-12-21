@@ -6,6 +6,7 @@ import { FlagIcon } from './Icons'
 import { ReportModal } from './ReportModal'
 import { otherSide, TeamTable } from './GameHud'
 import { RankBadge } from './RankBadge'
+import { playRankChange, playRankTick } from '../sfx'
 
 /** Ecrã final da partida, mostrado por cima do lobby até o jogador continuar (Enter ou botão). */
 interface Props {
@@ -122,6 +123,21 @@ function RankProgress({ before, after, mmrBefore, mmrAfter, ranks }: { before: R
   const f = rankFrame(before, after, mmrBefore, mmrAfter, ms)
   const delta = mmrAfter - mmrBefore
   const up = delta >= 0
+
+  // Som a acompanhar a barra: um tic por cada ponto do contador (no máximo um a cada 45 ms) e uma fanfarra (ou notas
+  // graves) quando muda de rank. Nada nas pré-visualizações congeladas (?t=).
+  const sound = useRef({ shown: 0, at: 0, swapped: false })
+  useEffect(() => {
+    if (Number.isFinite(FROZEN)) return
+    const s = sound.current
+    if (f.swapped && !s.swapped) { s.swapped = true; playRankChange(up) }
+    const now = performance.now()
+    if (f.shown !== s.shown && now - s.at >= 45) {
+      s.shown = f.shown
+      s.at = now
+      playRankTick(delta ? Math.abs(f.shown / delta) : 1, up)
+    }
+  }, [f.shown, f.swapped, up, delta])
   const label = before.id === after.id ? '' : t(up ? 'Promovido a {0}' : 'Despromovido para {0}', t(after.name))
   const r = f.rank
   // Rank seguinte (da lista do lobby): emblema e nome no fim da barra.
