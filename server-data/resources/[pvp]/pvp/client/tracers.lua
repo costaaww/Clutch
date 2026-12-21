@@ -256,6 +256,7 @@ end
 -- A arma deixa atrás de si uma "fita" nas cores do tema (como o rasto de uma espada): guarda-se a posição da
 -- frente do cano e da pega em cada frame e desenha-se a superfície entre as posições recentes, a desvanecer.
 local BULLET_TRACERS = false -- rastros dos tiros: desligados a pedido do Antonio (21/12); true volta a ligá-los
+local WEAPON_RIBBON = false  -- fita desenhada atrás da arma: substituída pelo rastro de partículas (client/skintrails.lua)
 local TRAIL_MIN_SPEED = 0.8  -- m/s: parada (ou quase) a arma não deixa rastro
 local TRAIL_MAX_PTS = 40
 local trails = {} -- [entidade da arma] = { pts = { { f, b, t, k } }, theme, moved, k, seen }
@@ -271,7 +272,7 @@ local function trailLife(st) return 0.14 + st.life * 0.45 end
 -- Junta a posição deste frame ao rastro da arma gun (e larga partículas quando se mexe depressa).
 local function trailSample(gun, theme, now, dt)
     local st = Styles[theme]
-    if not st then return end
+    if not st or not WEAPON_RIBBON then return end
     local tr = trails[gun]
     if not tr or tr.theme ~= theme then
         tr = { pts = {}, theme = theme, moved = 0.0, k = 0 }
@@ -337,6 +338,7 @@ local nextDemo = 0
 local lastFrame = 0.0
 
 CreateThread(function()
+    if not BULLET_TRACERS and not WEAPON_RIBBON then return end -- tudo desligado: nem corre
     while true do
         local active = next(WS.rigs) ~= nil or WS.preview ~= nil or #tracers > 0 or #bits > 0 or next(trails) ~= nil
         if not active then

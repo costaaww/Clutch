@@ -84,7 +84,8 @@ client_scripts {
     'client/ruin.lua',
     'client/ruin_staff.lua',
     'client/weaponskins.lua',
-    'client/tracers.lua', -- rastros das balas a condizer com a skin da arma
+    'client/tracers.lua', -- rastros das balas a condizer com a skin da arma (desligados)
+    'client/skintrails.lua', -- rastro de partículas que a arma com skin deixa ao mexer
     'client/admin.lua',
     'client/restart.lua',
     'client/anticheat.lua',

@@ -76,11 +76,13 @@ local function build(model, coords, far)
             o.spins[#o.spins + 1] = { ent = spawn('w_vg_p_' .. p.p), at = p.at, ax = p.ax, w = p.w }
         end
     end
+    o.fx = WS.StartTrail and WS.StartTrail(o.body, s) or {}
     return o
 end
 
 local function destroy(o)
     if not o then return end
+    for _, h in ipairs(o.fx or {}) do StopParticleFxLooped(h, false) end
     for _, p in ipairs(o.spins) do if DoesEntityExist(p.ent) then DeleteEntity(p.ent) end end
     if DoesEntityExist(o.body) then DeleteEntity(o.body) end
 end
