@@ -255,7 +255,7 @@ end
 -- ===== Rastro da arma ao mexer =====
 -- A arma deixa atrás de si uma "fita" nas cores do tema (como o rasto de uma espada): guarda-se a posição da
 -- frente do cano e da pega em cada frame e desenha-se a superfície entre as posições recentes, a desvanecer.
-local BULLET_TRACERS = true  -- rastros dos tiros (falta o Antonio dizer se ficam)
+local BULLET_TRACERS = false -- rastros dos tiros: desligados a pedido do Antonio (21/12); true volta a ligá-los
 local TRAIL_MIN_SPEED = 0.8  -- m/s: parada (ou quase) a arma não deixa rastro
 local TRAIL_MAX_PTS = 40
 local trails = {} -- [entidade da arma] = { pts = { { f, b, t, k } }, theme, moved, k, seen }
