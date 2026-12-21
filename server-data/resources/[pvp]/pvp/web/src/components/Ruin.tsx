@@ -1,4 +1,4 @@
-// Modo Ruína: porte do modo extinction da LATINOS (os mesmos ecrãs, abas, fluxos e teclas) com as cores, as letras e o
+// Modo Ruína: os ecrãs, abas, fluxos e teclas do modo, com as cores, as letras e o
 // logótipo do Clutch. O Lua (client/ruin.lua) abre e alimenta cada ecrã e mostra os avisos com as notificações nativas do
 // GTA; aqui só se desenha e se pedem as ações (o servidor valida tudo).
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
@@ -75,7 +75,7 @@ function call(event: string, data: Record<string, unknown> = {}) {
   return fetchNui(event, data, isBrowser && mock ? mock(event, data) : undefined)
 }
 
-/** Imagem de um item (as dos itens do extinction da LATINOS, em web/public/ruin/items). */
+/** Imagem de um item (em web/public/ruin/items). */
 const IMAGE_ALIAS: Record<string, string> = { oppressor2: 'oppressor' }
 export const itemImage = (name: string) => {
   const key = name.toLowerCase()
@@ -85,7 +85,7 @@ const onImageError = (e: { currentTarget: HTMLImageElement }) => {
   if (!e.currentTarget.src.endsWith('/default.webp')) e.currentTarget.src = './ruin/items/default.webp'
 }
 
-/** 1500000 → "1 500 000" (como na LATINOS). */
+/** 1500000 → "1 500 000". */
 export const points = (n: number) => String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 const kg = (n: number) => String(Math.round(n * 10) / 10)
 
@@ -342,7 +342,7 @@ export function RuinHud({ view }: { view: RuinView }) {
 
 const pct = (v?: number) => Math.max(0, Math.min(100, Number(v) || 0))
 
-/** A squad (menu J), como o HUD de squad da LATINOS: um cartão por jogador com NOME #ID, a vida e o colete. Fica à
+/** A squad (menu J): um cartão por jogador com NOME #ID, a vida e o colete. Fica à
  *  esquerda, abaixo da ajuda do GTA (canto de cima), para não a tapar. */
 function SquadHud({ squad }: { squad: SquadMate[] }) {
   return (
@@ -403,7 +403,7 @@ function DeathCard({ death }: { death: DeathCam }) {
 export function RuinPanel({ view }: { view: RuinView }) {
   const { screen } = view
   // ESC fecha qualquer ecrã. TAB fecha a loja e o teleporte (no inventário e no stash é o Lua que trata do TAB,
-  // porque aí o jogo continua a receber as teclas: dá para andar com o inventário aberto, como na LATINOS).
+  // porque aí o jogo continua a receber as teclas: dá para andar com o inventário aberto).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || (e.key === 'Tab' && (screen === 'shop' || screen === 'teleport'))) view.close()
@@ -467,7 +467,7 @@ function ItemImage({ name }: { name: string }) {
 function MainScreen({ view }: { view: RuinView }) {
   const { inv, other, page, screen, move } = view
   const links = view.state?.links ?? {}
-  // Arrastar com o rato (como o jQuery UI draggable da LATINOS). A posição do item arrastado muda direto no DOM,
+  // Arrastar com o rato. A posição do item arrastado muda direto no DOM,
   // sem desenhar o ecrã outra vez a cada movimento do rato.
   const [dragging, setDragging] = useState<{ item: RuinItem; from: Zone; slot?: number } | null>(null)
   const dragRef = useRef<Drag | null>(null)
@@ -475,7 +475,7 @@ function MainScreen({ view }: { view: RuinView }) {
   const mouse = useRef({ x: 0, y: 0 })
   const hover = useRef<RuinItem | null>(null)
 
-  // Largar um item arrastado: as regras do inventory.js da LATINOS, mais duas: a mesma arma pode estar em vários
+  // Largar um item arrastado: as regras de sempre, mais duas: a mesma arma pode estar em vários
   // atalhos, e arrastar de um atalho para o contentor protegido guarda lá a arma.
   const drop = useCallback((d: Drag, target: string) => {
     const [zone, slotText] = target.split(':')
@@ -664,7 +664,7 @@ function MarketPage({ view }: { view: RuinView }) {
   const [price, setPrice] = useState(1)
   const { market, offers, myOffers, inv } = view
 
-  // Lista nova do servidor (UpdateMercadoItems): esconde a criação da oferta, como na LATINOS.
+  // Lista nova do servidor (UpdateMercadoItems): esconde a criação da oferta.
   useEffect(() => { setSell(null) }, [market])
 
   const rows = useMemo(() => [...market].sort((a, b) => b.offers - a.offers), [market])
@@ -933,7 +933,7 @@ function ProfilePage({ profile }: { profile: Profile | null }) {
   )
 }
 
-// ------------------------------------------------------------------ lojas (NPC das armas e dos carros)
+// ------------------------------------------------------------------ loja (NPC das armas)
 
 function ShopCard({ item, sell }: { item: ShopItem; sell: boolean }) {
   const max = sell ? Math.max(1, item.count ?? 1) : 10
@@ -982,7 +982,7 @@ function ShopScreen({ view, shop }: { view: RuinView; shop: Shop }) {
 // ------------------------------------------------------------------ teleporte (NPC das viagens)
 
 // Limites do mapa do GTA (coordenadas do mundo) para pôr os pontos no sítio certo enquanto o mapa desenhado não chega
-// do Lua. O mapa fica deitado, com o norte para a esquerda, como o do teleporte da LATINOS (Paleto à esquerda, a
+// do Lua. O mapa fica deitado, com o norte para a esquerda (Paleto à esquerda, a
 // cidade à direita).
 const MAP = { minX: -3800, maxX: 4400, minY: -4200, maxY: 8200 }
 

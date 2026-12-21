@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { emitNui } from '../hooks/useNui'
 import { setRuinMock, type Crew, type CrewMember, type SquadInfo, type MarketRow, type MyOfferRow, type OfferRow, type Other, type Place, type RuinInv, type RuinItem, type ShopItem, type StaffData } from './Ruin'
 
-// ------------------------------------------------------------------ dados de exemplo (preços e nomes da LATINOS)
+// ------------------------------------------------------------------ dados de exemplo
 
 const WEAPONS: [string, string, number, number][] = [
   ['weapon_pistol', 'Pistol', 100, 1], ['weapon_pistol_mk2', 'Pistol MK II', 200, 1], ['weapon_pistol50', 'Pistol .50', 600, 1],

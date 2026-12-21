@@ -1,8 +1,7 @@
--- Modo Ruína (servidor, autoritário): porte do extinction da LATINOS. Entrar/sair, safe zones, inventário de 40 kg,
--- contentor protegido de 25 kg, stash, atalhos 1–7 (armas e veículos), K para guardar o veículo, malas no chão de quem
--- morre fora de uma safe zone, lojas de armas e carros, teleporte, Farm Zone com zombies, mercado entre jogadores,
+-- Modo Ruína (servidor, autoritário). Entrar/sair, safe zones, inventário de 40 kg, contentor protegido de 25 kg,
+-- stash, atalhos 1–7 (armas), malas no chão de quem morre fora de uma safe zone, loja de armas, teleporte, Farm Zone com zombies, mercado entre jogadores,
 -- squads (usam os grupos do lobby), crews (gravadas, até 15, com cargos), perfil e comandos da staff. Ver shared/ruin.lua
--- (Config.Ruin).
+-- (Config.Ruin). O stand e a garagem dos carros estão em server/ruin_cars.lua.
 -- Os avisos vão para o client como texto e aparecem com as notificações nativas do GTA (nunca na NUI).
 local R = Config.Ruin
 local T = Config.Text
@@ -11,7 +10,6 @@ local ITEMS = Ruin.Items
 local players = {}  -- [src] = estado do jogador na Ruína
 local bags = {}     -- [id] = { id, items = { [nome] = n }, x, y, z, expires }
 local nextBag = 0
-local vehicles = {} -- [netId] = { item, owner } veículos tirados dos atalhos (guardam-se com K)
 local market = {}   -- [id] = { id, seller, sellerName, item, price, sold }
 local crews = {}    -- [id] = { id, name, members = { [identifier] = { pid, name, role } } } (gravadas na base de dados)
 local crewOf = {}   -- [identifier] = id da crew
@@ -263,24 +261,9 @@ end
 
 -- ------------------------------------------------------------------ veículos
 
---- Apaga os veículos de src que ainda existem e devolve-os ao inventário (ao sair, ao ir para a Farm Zone...).
+--- Tira do mundo os carros de src (ao sair, ao ir para a Farm Zone...). Continuam na garagem (server/ruin_cars.lua).
 local function returnVehicles(src, st)
-    for netId, v in pairs(vehicles) do
-        if v.owner == src then
-            vehicles[netId] = nil
-            local veh = NetworkGetEntityFromNetworkId(netId)
-            if veh and veh ~= 0 and DoesEntityExist(veh) then
-                DeleteEntity(veh)
-                add(st.inv, v.item, 1)
-                st.dirty = true
-            end
-        end
-    end
-    if st.pendingVehicle then
-        add(st.inv, st.pendingVehicle.item, 1)
-        st.pendingVehicle = nil
-        st.dirty = true
-    end
+    if Ruin.Cars then Ruin.Cars.Left(src, st) end
 end
 
 -- ------------------------------------------------------------------ squads (os grupos do lobby, dentro da Ruína)
@@ -526,7 +509,7 @@ end)
 local function leave(src, st, dropped)
     returnVehicles(src, st)
     if not dropped then
-        -- Como na LATINOS: quem volta ao lobby sai da squad, se lá ficarem outros a jogar.
+        -- Quem volta ao lobby sai da squad, se lá ficarem outros a jogar.
         local party = Party.Get(src)
         if party and #party.members > 1 then
             for _, m in ipairs(party.members) do
@@ -713,7 +696,7 @@ lib.callback.register('pvp:ruin:inv', function(src)
     return { ok = true, inv = invPayload(st) }
 end)
 
--- Atalhos 1–7: arma = tira/põe na mão (999 balas, como na LATINOS); veículo = sai do inventário e o client cria-o.
+-- Atalhos 1–7: arma = tira/põe na mão (999 balas).
 local function sameHash(a, b) return (a & 0xFFFFFFFF) == (b & 0xFFFFFFFF) end
 
 lib.callback.register('pvp:ruin:slot', function(src, data)
@@ -723,108 +706,33 @@ lib.callback.register('pvp:ruin:slot', function(src, data)
     local name = slot and st.fast[slot]
     if st.dead or not name or name == '' or not st.inv[name] then return { ok = false } end
     local it = ITEMS[name]
+    if it.type ~= 'weapon' then return { ok = false } end
     local ped = GetPlayerPed(src)
-    if it.type == 'weapon' then
-        local hash = GetHashKey(name)
-        if sameHash(GetSelectedPedWeapon(ped), hash) then
-            RemoveAllPedWeapons(ped, true)
-            st.given = {}
-        else
-            GiveWeaponToPed(ped, hash, 999, false, true)
-            st.given[name] = true
-        end
-        return OK
+    local hash = GetHashKey(name)
+    if sameHash(GetSelectedPedWeapon(ped), hash) then
+        RemoveAllPedWeapons(ped, true)
+        st.given = {}
+    else
+        GiveWeaponToPed(ped, hash, 999, false, true)
+        st.given[name] = true
     end
-    if GetVehiclePedIsIn(ped, false) ~= 0 then return { ok = false } end
-    if (st.vehicleCooldown or 0) > now() then return fail('Estás em cooldown') end
-    take(st.inv, name, 1)
-    st.vehicleCooldown = now() + R.VehicleCooldown * 1000
-    local token = ('%d-%d'):format(math.random(100000, 999999), now())
-    st.pendingVehicle = { token = token, item = name, at = now() }
-    changed(src, st)
-    return { ok = true, vehicle = name, token = token }
-end)
-
--- O client criou o veículo: fica registado para se poder guardar com K (por quem o estiver a conduzir).
--- O aviso do client chega muitas vezes antes do próprio veículo (a rede ainda não o passou ao servidor), por isso
--- espera-se até 5 s por ele. Se nunca aparecer, volta ao inventário e o client apaga o dele: nunca ficam dois.
-local SPAWN_WAIT = 5000
-
-RegisterNetEvent('pvp:ruin:vehicleSpawned', function(token, netId)
-    local src = source
-    local st = players[src]
-    local pending = st and st.pendingVehicle
-    if not pending or pending.token ~= token then return end
-    st.pendingVehicle = nil
-    netId = math.tointeger(tonumber(netId)) or 0
-    st.spawning = netId
-    CreateThread(function()
-        local veh, deadline = 0, now() + SPAWN_WAIT
-        while netId ~= 0 and players[src] == st do
-            local e = NetworkGetEntityFromNetworkId(netId)
-            if e and e ~= 0 and DoesEntityExist(e) then veh = e break end
-            if now() >= deadline then break end
-            Wait(100)
-        end
-        if st.spawning == netId then st.spawning = nil end
-        local cur = players[src]
-        if cur ~= st then
-            -- Saiu da Ruína (ou do jogo) enquanto se esperava: o veículo não fica no mundo e volta ao inventário.
-            if veh ~= 0 then DeleteEntity(veh) end
-            if cur then
-                add(cur.inv, pending.item, 1)
-                changed(src, cur)
-            else
-                add(st.inv, pending.item, 1)
-                save(st)
-            end
-            return
-        end
-        if veh ~= 0 and GetEntityType(veh) == 2 and sameHash(GetEntityModel(veh), GetHashKey(pending.item)) and not vehicles[netId] then
-            vehicles[netId] = { item = pending.item, owner = src }
-            return
-        end
-        if netId ~= 0 then TriggerClientEvent('pvp:ruin:vehicleGone', src, netId) end
-        add(st.inv, pending.item, 1) -- não apareceu: volta ao inventário
-        changed(src, st)
-    end)
-end)
-
-lib.callback.register('pvp:ruin:storeVehicle', function(src)
-    local st, err = guard(src, 'store', 400)
-    if not st then return err end
-    local ped = GetPlayerPed(src)
-    local veh = GetVehiclePedIsIn(ped, false)
-    if st.dead or veh == 0 or GetPedInVehicleSeat(veh, -1) ~= ped then return { ok = false } end
-    local netId = NetworkGetNetworkIdFromEntity(veh)
-    local v = vehicles[netId]
-    if not v and st.spawning == netId then return fail('O veículo ainda está a carregar. Tenta outra vez.') end
-    if not v then return fail('Este veículo não pode ser guardado') end
-    if #GetEntityVelocity(veh) * 3.6 >= R.StoreMaxSpeed then return fail('Estás a andar demasiado rápido!') end
-    if not fits(st.inv, R.MaxWeight, v.item, 1) then return fail('Não tens espaço suficiente') end
-    vehicles[netId] = nil
-    DeleteEntity(veh)
-    add(st.inv, v.item, 1)
-    -- Como na LATINOS: guardar dá 5 s de espera antes de tirar outro veículo (se não houver já uma espera maior).
-    if (st.vehicleCooldown or 0) < now() then st.vehicleCooldown = now() + R.StoreCooldown * 1000 end
-    changed(src, st)
     return OK
 end)
 
--- ------------------------------------------------------------------ lojas (NPCs ARMAS e CARROS)
+-- ------------------------------------------------------------------ loja de armas (NPC ARMAS)
 
 lib.callback.register('pvp:ruin:shop', function(src, data)
     local st, err = guard(src, 'shop', 300)
     if not st then return err end
     if not st.safe then return fail('Não estás em uma safe zone') end
-    local shopType = type(data) == 'table' and data.type == 'vehicles' and 'vehicles' or 'weapons'
+    local shopType = 'weapons'
     local items = {}
     for _, it in ipairs(Ruin.ShopItems(shopType)) do items[#items + 1] = { name = it.name, label = it.label, price = it.price } end
     return { ok = true, type = shopType, items = items }
 end)
 
-local function sellList(st, shopType)
-    local kind = shopType == 'vehicles' and 'vehicle' or 'weapon'
+local function sellList(st)
+    local kind = 'weapon'
     local out = {}
     for _, e in ipairs(list(st.inv)) do
         local it = ITEMS[e.name]
@@ -836,7 +744,7 @@ end
 lib.callback.register('pvp:ruin:shop:sellList', function(src, data)
     local st, err = guard(src, 'shop:list', 150)
     if not st then return err end
-    return { ok = true, items = sellList(st, type(data) == 'table' and data.type) }
+    return { ok = true, items = sellList(st) }
 end)
 
 lib.callback.register('pvp:ruin:shop:buy', function(src, data)
@@ -866,7 +774,7 @@ lib.callback.register('pvp:ruin:shop:sell', function(src, data)
     if not it or not it.price or not take(st.inv, name, n) then return fail('Algo de errado aconteceu') end
     st.points = st.points + math.floor(it.price / 2) * n
     changed(src, st)
-    return { ok = true, message = 'Venda feita com sucesso', items = sellList(st, it.type == 'vehicle' and 'vehicles' or 'weapons') }
+    return { ok = true, message = 'Venda feita com sucesso', items = sellList(st) }
 end)
 
 -- ------------------------------------------------------------------ teleporte e Farm Zone
@@ -886,7 +794,7 @@ lib.callback.register('pvp:ruin:farm', function(src, data)
     if st.dead then return fail('Algo de errado aconteceu') end
     if type(data) == 'table' and data.enter == true then
         if st.farm or not st.safe then return fail('Não estás em uma safe zone') end
-        returnVehicles(src, st) -- os veículos não passam para a Farm Zone (voltam ao inventário)
+        returnVehicles(src, st) -- os carros não passam para a Farm Zone (ficam na garagem)
         changed(src, st)
         st.farm, st.viewBag = true, nil
         SetPlayerRoutingBucket(src, R.FarmBucket)
@@ -965,7 +873,7 @@ local function offersOf(name)
     return out
 end
 
---- Como o UpdateMercadoForAllPlayer da LATINOS: quem tem o mercado aberto vê logo a mudança.
+--- Quem tem o mercado aberto vê logo a mudança.
 local function marketChanged()
     for src in pairs(players) do TriggerClientEvent('pvp:ruin:market:changed', src) end
 end
@@ -996,7 +904,7 @@ lib.callback.register('pvp:ruin:market:publish', function(src, data)
     if price > it.maxPrice then return fail(('O preço máximo de %s é %s Points'):format(it.label, fmt(it.maxPrice))) end
     if not take(st.inv, name, n) then return fail('Algo de errado aconteceu') end
     changed(src, st)
-    for _ = 1, n do -- uma oferta por unidade, como na LATINOS
+    for _ = 1, n do -- uma oferta por unidade
         local id = MySQL.insert.await("INSERT INTO pvp_ruin_market (seller, seller_name, item, qty, price, state) VALUES (?, ?, ?, 1, ?, 'open')",
             { st.identifier, st.name, name, price })
         if id then
@@ -1375,7 +1283,7 @@ local function died(src, st, ped)
     end
     st.given, st.combatUntil, st.lastAttacker, st.lastAttackerAt, st.viewBag, st.viewStash = {}, 0, nil, nil, nil, false
     RemoveAllPedWeapons(ped, true)
-    if ks then -- só as mortes entre jogadores contam no perfil (como na LATINOS)
+    if ks then -- só as mortes entre jogadores contam no perfil
         st.deaths = st.deaths + 1
         ks.kills = ks.kills + 1
         ks.dirty = true
@@ -1427,16 +1335,11 @@ CreateThread(function()
                     end
                 end
             end
-            if st.pendingVehicle and t - st.pendingVehicle.at > 15000 then -- o client nunca disse que criou o veículo
-                add(st.inv, st.pendingVehicle.item, 1)
-                st.pendingVehicle = nil
-                changed(src, st)
-            end
         end
     end
 end)
 
--- Gravação, malas que expiram, veículos que desapareceram e squads.
+-- Gravação, malas que expiram e squads.
 CreateThread(function()
     while true do
         Wait(5000)
@@ -1446,10 +1349,6 @@ CreateThread(function()
         local t = os.time()
         for _, bag in pairs(bags) do
             if bag.expires <= t then removeBag(bag) end
-        end
-        for netId in pairs(vehicles) do
-            local veh = NetworkGetEntityFromNetworkId(netId)
-            if not veh or veh == 0 or not DoesEntityExist(veh) then vehicles[netId] = nil end -- destruído ou apagado: perdeu-se
         end
         pushSquads()
     end
@@ -1491,4 +1390,5 @@ Ruin.Server = {
     players = players, add = add, take = take, fits = fits, changed = changed, save = save, leave = leave,
     notify = notify, fmt = fmt, list = list, fail = fail, now = now, setNpc = setNpc, sendBags = sendBags,
     pushSquads = pushSquads, returnVehicles = returnVehicles,
+    npcAt = function(zone, role) return npcPos[zone] and npcPos[zone][role] end, -- posição mudada pela staff, ou nil
 }

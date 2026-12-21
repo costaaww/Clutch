@@ -1,7 +1,6 @@
 -- Hitmarker (Definições → Gameplay → Hitmarker, desligado por defeito): o dano que fazes aparece a flutuar onde acertas,
 -- vermelho na vida e azul no colete, e desvanece (~2 s). Vale para todos os modos (partidas, tempestade, ruína...),
--- em jogadores e em NPCs/zombies. Copiado do hitmarker do LATINOS PVP (lobby/client/settings.lua): texto com os
--- natives do GTA (fonte 6, contorno, desvio aleatório), sem NUI nem sons.
+-- em jogadores e em NPCs/zombies. Texto com os natives do GTA (fonte 6, contorno, desvio aleatório), sem NUI nem sons.
 local FADE = 2          -- alfa perdido por frame (255 → 0 em ~128 frames)
 local RED = { 255, 0, 0 }
 local BLUE = { 20, 174, 255 }

@@ -56,6 +56,7 @@ server_scripts {
     'server/tournament_loadout.lua', -- sub-aba Loadout do torneio (tudo desbloqueado, só nas partidas do torneio)
     'server/discord_bot.js', -- bot do Discord: comando /playtime (ligação ao gateway do Discord)
     'server/ruin.lua',
+    'server/ruin_cars.lua', -- stand e garagem dos carros da Ruína
     'server/ruin_staff.lua',
     'server/admin.lua',
     'server/restart.lua',
@@ -87,6 +88,7 @@ client_scripts {
     'client/mapadmin.lua',
     'client/noclip.lua', -- noclip da staff (Ruína e fora do lobby)
     'client/ruin.lua',
+    'client/ruin_cars.lua', -- stand e garagem dos carros da Ruína
     'client/ruin_staff.lua',
     'client/weaponskins.lua',
     'client/tracers.lua', -- rastros das balas a condizer com a skin da arma (desligados)

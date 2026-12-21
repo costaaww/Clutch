@@ -1,8 +1,8 @@
--- Modo Ruína (client): porte do modo extinction da LATINOS (o servidor antigo do Antonio) com a identidade do Clutch.
--- Safe zones com NPCs (armas, carros, teleporte, Farm Zone e lobby), stashes, inventário (TAB), atalhos 1–7, K para
--- guardar o veículo, F1/F2 vida e colete, malas no chão (E), Farm Zone com zombies para vasculhar (E), câmara da morte,
+-- Modo Ruína (client), com a identidade do Clutch.
+-- Safe zones com NPCs (armas, garagem, stand, teleporte, Farm Zone e lobby), stashes, inventário (TAB), atalhos 1–7
+-- (armas), F1/F2 vida e colete, malas no chão (E), Farm Zone com zombies para vasculhar (E), câmara da morte,
 -- squads (J abre o painel da squad, ping no Z, nomes e barras de vida por cima, blips e HUD) e o chat (T), que só existe
--- aqui. Dentro de veículos não se dispara nem há armas dos veículos. O menu da staff está em client/ruin_staff.lua.
+-- aqui. Dentro de veículos não se dispara nem há armas dos veículos. O menu da staff está em client/ruin_staff.lua e o stand e a garagem em client/ruin_cars.lua.
 -- Os avisos são sempre os nativos do GTA (feed, ajuda no canto e textos 3D); a NUI (web/src/components/Ruin.tsx) só
 -- desenha os ecrãs. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
 local R = Config.Ruin
@@ -42,7 +42,7 @@ local ZOMBIE_GROUP = GetHashKey('zombie')
 local PLAYER_GROUP = GetHashKey('PLAYER')
 AddRelationshipGroup('zombie')
 
--- Teclas que não chegam ao jogo com o inventário ou o stash abertos (as mesmas da LATINOS).
+-- Teclas que não chegam ao jogo com o inventário ou o stash abertos.
 local INVENTORY_CONTROLS = { 1, 2, 3, 4, 5, 6, 18, 24, 25, 26, 29, 36, 38, 46, 47, 51, 58, 69, 73, 79, 80, 85, 92, 106,
     122, 135, 140, 141, 142, 143, 144, 156, 176, 177, 199, 200, 202, 223, 229, 237, 245, 257, 263, 264, 303, 322, 329, 346 }
 -- As teclas 1–9 e a roda das armas do GTA (TAB): quem escolhe a arma são os atalhos 1–7 da Ruína.
@@ -89,7 +89,7 @@ local function tr(text)
     return v
 end
 
---- Ajuda no canto (como o ESX.ShowHelpNotification da LATINOS): mostra ~INPUT_PICKUP~ com a tecla do jogador.
+--- Ajuda no canto: mostra ~INPUT_PICKUP~ com a tecla do jogador.
 local function help(text)
     AddTextEntry('ruinHelp', tr(text))
     DisplayHelpTextThisFrame('ruinHelp', false)
@@ -197,7 +197,7 @@ local function moveTo(pos, revive)
     return ped
 end
 
---- Como a LATINOS ao entrar e ao renascer: vida e colete cheios, sem ragdoll e sem dano de colisões.
+--- Ao entrar e ao renascer: vida e colete cheios, sem ragdoll e sem dano de colisões.
 local function setupPed(ped)
     SetEntityVisible(ped, true, false)
     SetEntityHealth(ped, 200)
@@ -316,7 +316,7 @@ end
 -- Mapa do teleporte, desenhado com os dados do próprio jogo (sem imagens): a altura do terreno (heightmap do GTA, que
 -- existe para o mapa todo mesmo longe) e a água. Uma letra por célula de MAP.Step metros: '.' água, '0'–'z' terra pela
 -- altura. Linhas de cima para baixo = x a descer (leste → oeste); colunas da esquerda para a direita = y a descer
--- (norte → sul): o mapa fica deitado com o norte à esquerda, como o teleporte da LATINOS.
+-- (norte → sul): o mapa fica deitado com o norte à esquerda.
 local MAP = R.Map
 local MAP_LEVELS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 local mapData, mapBuilding = nil, false
@@ -435,7 +435,7 @@ RegisterNUICallback('ruin:teleport:go', function(data, cb)
     moveTo(res.pos)
 end)
 
--- Mercado (aba MERCADO): como na LATINOS, só se compra e anuncia dentro de uma safe zone.
+-- Mercado (aba MERCADO): só se compra e anuncia dentro de uma safe zone.
 local function needSafe()
     if inSafe and not inFarm then return true end
     feed('Não estás em uma safe zone', 'error')
@@ -544,7 +544,7 @@ local function createNpc(zoneId, center, def)
     SetPedFleeAttributes(ped, 0, false)
     SetEntityInvincible(ped, true)
     FreezeEntityPosition(ped, true)
-    return { role = def.role, label = tr(def.label), ped = ped, x = x, y = y, z = z }
+    return { role = def.role, label = tr(def.label), ped = ped, x = x, y = y, z = z, h = h + 0.0 }
 end
 
 local function deleteNpc(n)
@@ -555,9 +555,9 @@ local function spawnZoneNpcs(zone)
     local list = {}
     zoneNpcs[zone.id] = list
     for _, def in ipairs(R.Npcs) do
-        local n = createNpc(zone.id, zone, def)
+        local n = Ruin.NpcInZone(def, zone.id) and createNpc(zone.id, zone, def) or nil
         if zoneNpcs[zone.id] ~= list then deleteNpc(n) return end -- apagados entretanto
-        list[#list + 1] = n
+        if n then list[#list + 1] = n end
     end
 end
 
@@ -655,6 +655,10 @@ end)
 -- ------------------------------------------------------------------ safe zones
 
 local function zoneTick(ped, pos)
+    if Ruin.carsBusy then
+        SetEntityInvincible(ped, true)
+        return
+    end
     if inFarm then
         SetEntityInvincible(ped, true)
         return
@@ -670,7 +674,7 @@ local function zoneTick(ped, pos)
             if entering then feed('Entraste numa safe zone', 'success') end
         end
     elseif inSafe and not leaving then
-        -- Ao sair: 5 s invencível e meio transparente, como na LATINOS.
+        -- Ao sair: 5 s invencível e meio transparente.
         leaving = true
         leaveToken = leaveToken + 1
         local token = leaveToken
@@ -717,7 +721,7 @@ local function pickClass()
     return Z.Classes[1]
 end
 
---- Um zombie à frente do jogador (40 m, com 3–5 m ao lado), como na LATINOS. Só existe neste client.
+--- Um zombie à frente do jogador (40 m, com 3–5 m ao lado). Só existe neste client.
 local function spawnZombie()
     local ped = PlayerPedId()
     local c = pickClass()
@@ -911,17 +915,18 @@ local function leaveFarm()
     removeAllZombies()
     moveTo(res.pos)
     createZoneBlips()
-    -- Fica na MAIN, ainda numa safe zone (sem aviso, como na LATINOS). As malas voltam pelo servidor.
+    -- Fica na MAIN, ainda numa safe zone (sem aviso). As malas voltam pelo servidor.
 end
 
 -- ------------------------------------------------------------------ NPCs: o que cada um faz
 
-local function npcAction(role)
-    if busy then return end
+local function npcAction(role, npc)
+    if busy or Ruin.carsBusy then return end
     busy = true
     CreateThread(function()
         if role == 'armas' then openShop('weapons')
-        elseif role == 'carros' then openShop('vehicles')
+        elseif role == 'carros' then Ruin.OpenGarage(npc)
+        elseif role == 'stand' then Ruin.OpenStand(npc)
         elseif role == 'teleportar' then openTeleport()
         elseif role == 'enterzone' then enterFarm()
         elseif role == 'leavezone' then leaveFarm()
@@ -943,12 +948,13 @@ end)
 --- O que está perto (calculado 4x por segundo; desenha-se em todos os frames).
 local function nearTick(pos)
     local labels, npcRole, npcDist, stash, stashDist, bag, bagDist = {}, nil, 2.2, nil, 3.0, nil, 2.0
+    local npcObj
     local function scan(n)
         if not n then return end
         local d = #(pos - vector3(n.x, n.y, n.z + 1.0))
         if d <= 15.0 then
             labels[#labels + 1] = { x = n.x, y = n.y, z = n.z + 2.2, text = tr(n.label) }
-            if d <= npcDist then npcRole, npcDist = n.role, d end
+            if d <= npcDist then npcRole, npcDist, npcObj = n.role, d, n end
         end
     end
     if inFarm then
@@ -971,57 +977,10 @@ local function nearTick(pos)
             if d < bagDist then bag, bagDist = b, d end
         end
     end
-    near = { labels = labels, npc = npcRole, stash = stash, bag = bag }
+    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash, bag = bag }
 end
 
--- ------------------------------------------------------------------ atalhos 1–7, veículos, K, F1 e F2
-
-local function spawnVehicle(model, token)
-    local netId = 0
-    local hash = loadModel(model)
-    local ped = PlayerPedId()
-    if hash and Ruin.active and not dead then
-        local vel = GetEntityVelocity(ped) * 2.5
-        ClearPedTasksImmediately(ped)
-        local pos = GetEntityCoords(ped)
-        local veh = CreateVehicle(hash, pos.x, pos.y, pos.z, GetEntityHeading(ped), true, true)
-        if veh ~= 0 then
-            SetVehicleNumberPlateText(veh, R.Plate)
-            SetVehicleHasBeenOwnedByPlayer(veh, true)
-            TaskWarpPedIntoVehicle(ped, veh, -1)
-            SetVehicleEngineOn(veh, true, true, false)
-            SetVehicleForwardSpeed(veh, 20.0)
-            SetEntityVelocity(veh, vel.x, vel.y, vel.z)
-            SetVehicleOnGroundProperly(veh)
-            local timeout = GetGameTimer() + 3000
-            while not NetworkGetEntityIsNetworked(veh) and GetGameTimer() < timeout do Wait(0) end
-            if NetworkGetEntityIsNetworked(veh) then
-                netId = NetworkGetNetworkIdFromEntity(veh)
-                SetNetworkIdCanMigrate(netId, true)
-            else
-                DeleteEntity(veh)
-            end
-        end
-    end
-    if hash then SetModelAsNoLongerNeeded(hash) end
-    TriggerServerEvent('pvp:ruin:vehicleSpawned', token, netId) -- 0 = não apareceu (o veículo volta ao inventário)
-end
-
--- O servidor nunca chegou a ver o veículo (a rede não o sincronizou a tempo): voltou ao inventário, por isso este
--- desaparece aqui (assim nunca ficam dois).
-RegisterNetEvent('pvp:ruin:vehicleGone', function(netId)
-    local veh = Ping.EntityOf(netId)
-    if veh == 0 or not DoesEntityExist(veh) or GetEntityType(veh) ~= 2 then return end
-    local ped = PlayerPedId()
-    if GetVehiclePedIsIn(ped, false) == veh then
-        local p = GetEntityCoords(ped)
-        ClearPedTasksImmediately(ped)
-        SetEntityCoordsNoOffset(ped, p.x, p.y, p.z + 0.5, false, false, false)
-    end
-    SetEntityAsMissionEntity(veh, true, true)
-    DeleteEntity(veh)
-    feed('O veículo não carregou e voltou ao inventário.', 'error')
-end)
+-- ------------------------------------------------------------------ atalhos 1–7 (armas), F1 e F2
 
 local function useSlot(i)
     if not Ruin.active or dead or screen or IsPauseMenuActive() then return end
@@ -1033,31 +992,20 @@ local function useSlot(i)
         if res.error then feed(res.error, 'error') end
         return
     end
-    if res.vehicle and res.token then spawnVehicle(res.vehicle, res.token) end
 end
 for i = 1, R.FastSlots do
     RegisterCommand('ruina_slot_' .. i, function() CreateThread(function() useSlot(i) end) end, false)
     RegisterKeyMapping('ruina_slot_' .. i, ('Ruína: usar o atalho %d'):format(i), 'keyboard', tostring(i))
 end
 
--- A arma saiu dos atalhos (arrastada para fora): fica desarmado, como no TakeFromFast da LATINOS.
+-- A arma saiu dos atalhos (arrastada para fora): fica desarmado.
 RegisterNetEvent('pvp:ruin:unequip', function(name)
     if not Ruin.active or type(name) ~= 'string' then return end
     local ped = PlayerPedId()
     if (GetSelectedPedWeapon(ped) & 0xFFFFFFFF) == (GetHashKey(name) & 0xFFFFFFFF) then SetCurrentPedWeapon(ped, UNARMED, true) end
 end)
 
-RegisterCommand('ruina_guardar', function()
-    if not Ruin.active or dead then return end
-    local ped = PlayerPedId()
-    local veh = GetVehiclePedIsIn(ped, false)
-    if veh == 0 or GetPedInVehicleSeat(veh, -1) ~= ped then return end
-    if GetEntitySpeed(veh) * 3.6 >= R.StoreMaxSpeed then return feed('Estás a andar demasiado rápido!') end
-    CreateThread(function() call('pvp:ruin:storeVehicle') end)
-end, false)
-RegisterKeyMapping('ruina_guardar', 'Ruína: guardar o veículo', 'keyboard', 'K')
-
---- F1 (vida) e F2 (colete): de joelhos 1,2 s e fica cheio. Grátis, como na LATINOS.
+--- F1 (vida) e F2 (colete): de joelhos 1,2 s e fica cheio. Grátis.
 local function heal(armour)
     if not Ruin.active or dead or healing then return end
     local ped = PlayerPedId()
@@ -1210,7 +1158,7 @@ local function weaponLabel(hash)
     return WEAPON_LABEL[hash & 0xFFFFFFFF] or tr('Desconhecida')
 end
 
---- Câmara da morte (4 s), como o zdeathcam da LATINOS: quem matou, a vida e o colete dele, a arma, os tiros, o dano
+--- Câmara da morte (4 s): quem matou, a vida e o colete dele, a arma, os tiros, o dano
 --- e a distância.
 local function showDeathCam(attacker, weaponHash)
     local player = NetworkGetPlayerIndexFromPed(attacker)
@@ -1240,6 +1188,7 @@ end
 
 local function onDeath(attacker, weaponHash)
     if dead then return end
+    if Ruin.CloseCars then Ruin.CloseCars() end
     dead, healing = true, false
     diedAt, diedSent = GetGameTimer(), GetGameTimer()
     TriggerServerEvent('pvp:ruin:died') -- o servidor confirma pela vida do ped e manda renascer
@@ -1250,7 +1199,7 @@ local function onDeath(attacker, weaponHash)
     end
 end
 
---- Dano de um tiro: args[3] traz os bits de um float (como lia o zdeathcam da LATINOS).
+--- Dano de um tiro: args[3] traz os bits de um float.
 local function damageOf(raw)
     local n = math.tointeger(tonumber(raw))
     if not n then return 0 end
@@ -1280,7 +1229,7 @@ RegisterNetEvent('pvp:ruin:respawn', function(spawn)
     dead, healing, hits, damageBy, lastShot = false, false, 0, {}, -100000
 end)
 
--- Matou um jogador: vida e colete cheios e o som de kill das definições (como na LATINOS).
+-- Matou um jogador: vida e colete cheios e o som de kill das definições.
 RegisterNetEvent('pvp:ruin:killReward', function()
     if not Ruin.active or dead then return end
     local ped = PlayerPedId()
@@ -1373,9 +1322,9 @@ local function frameLoop()
         if not screen and not dead then
             if IsDisabledControlJustPressed(0, PING_CONTROL) and not IsPauseMenuActive() then ping() end
             for _, l in ipairs(near.labels) do text3d(l.x, l.y, l.z, l.text, 2.25) end
-            if near.npc then
+            if near.npc and not Ruin.carsBusy then
                 help('Pressione ~INPUT_PICKUP~ para interagir')
-                if IsControlJustReleased(0, 38) then npcAction(near.npc) end
+                if IsControlJustReleased(0, 38) then npcAction(near.npc, near.npcObj) end
             elseif near.stash then
                 help('Pressione ~INPUT_PICKUP~ para interagir')
                 if IsControlJustPressed(0, 38) and not busy then
@@ -1421,7 +1370,7 @@ local function slowLoop()
         local hidden = Ruin.StaffHidden and Ruin.StaffHidden() -- a staff em noclip ou spectate não passa pelas zonas
         if not dead and not hidden then
             zoneTick(ped, pos)
-            -- Munições sem fim nas armas de fogo e stamina cheia, como na LATINOS.
+            -- Munições sem fim nas armas de fogo e stamina cheia.
             if IsPedArmed(ped, 4) then
                 local weapon = GetSelectedPedWeapon(ped)
                 if GetAmmoInPedWeapon(ped, weapon) < 250 then SetPedAmmo(ped, weapon, 250) end
@@ -1483,6 +1432,7 @@ function Ruin.Stop()
     if not Ruin.active then return end
     Ruin.active = false
     if Ruin.StaffStop then Ruin.StaffStop() end -- noclip e espectar da staff (client/ruin_staff.lua)
+    if Ruin.CloseCars then Ruin.CloseCars() end -- stand e test drive (client/ruin_cars.lua)
     closeScreen()
     stopDeathCam()
     removeAllZombies()
