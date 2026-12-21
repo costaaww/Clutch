@@ -517,6 +517,8 @@ function Lobby.Enter(members)
     RequestCollisionAtCoord(o.x, o.y, o.z)
     -- Texturas do topo da Maze Bank: às vezes o telhado aparecia liso/branco (modelos e texturas ainda em LOD).
     -- Força a área em alta definição e carrega a cena à volta antes de tirar o ecrã preto.
+    -- O filtro do Boost FPS (sem luz direta) deixava a cena lisa; no lobby fica desligado (volta em Lobby.Leave).
+    if PVP.Setting('boostFps') then PVP.BoostSceneFilter(false) end
     SetHdArea(o.x, o.y, o.z, 80.0)
     SetFocusPosAndVel(o.x, o.y, o.z, 0.0, 0.0, 0.0)
     NewLoadSceneStartSphere(o.x, o.y, o.z, 80.0, 0)
@@ -563,6 +565,7 @@ function Lobby.Leave()
     ClearOverrideWeather()
     NetworkClearClockTimeOverride()
     ClearHdArea()
+    if PVP.Setting('boostFps') then PVP.BoostSceneFilter(true) end
 
     local ped = PlayerPedId()
     if returnCoords then

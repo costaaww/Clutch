@@ -16,6 +16,19 @@ end
 -- Boost FPS (Definições): menos sombras, luzes, detalhe ao longe e efeitos de ecrã. Guardado no servidor com as outras
 -- definições e aplicado ao entrar (PVP.OpenLobby) e sempre que muda. O clima não é tocado: tem opção própria.
 local boost = false
+
+--- Filtro de imagem do Boost FPS (sem luz direta) e fim da área HD. Fora do lobby, com o Boost ligado.
+function PVP.BoostSceneFilter(on)
+    if on then
+        ClearHdArea()
+        ClearExtraTimecycleModifier()
+        SetTimecycleModifier('yell_tunnel_nodirect')
+        SetTimecycleModifierStrength(1.0) -- a 0.0 o filtro não tinha efeito nenhum
+    else
+        ClearTimecycleModifier()
+        ClearExtraTimecycleModifier()
+    end
+end
 function PVP.ApplyBoostFps(on)
     on = on == true
     if on == boost then return end
@@ -29,11 +42,10 @@ function PVP.ApplyBoostFps(on)
         ClearAllBrokenGlass()
         SetWindSpeed(0.0)
         SetRainLevel(0.0)
-        ClearHdArea()
         DisableVehicleDistantlights(true)
-        ClearExtraTimecycleModifier()
-        SetTimecycleModifier('yell_tunnel_nodirect')
-        SetTimecycleModifierStrength(1.0) -- a 0.0 o filtro não tinha efeito nenhum
+        -- No lobby não: o filtro sem luz direta e o ClearHdArea deixavam o topo da Maze Bank e as montanhas lisos,
+        -- como se não tivessem texturas. O lobby é uma cena parada; o filtro entra ao sair (PVP.BoostSceneFilter).
+        if not Lobby.open then PVP.BoostSceneFilter(true) end
         RopeDrawShadowEnabled(false)
         CascadeShadowsClearShadowSampleType()
         CascadeShadowsSetAircraftMode(false)
@@ -46,13 +58,12 @@ function PVP.ApplyBoostFps(on)
         SetLightsCutoffDistanceTweak(0.0)
         CreateThread(function()
             while boost do
-                OverrideLodscaleThisFrame(0.8) -- só vale para o frame em que é chamado
+                if not Lobby.open then OverrideLodscaleThisFrame(0.8) end -- só vale para o frame em que é chamado; no lobby, detalhe normal
                 Wait(0)
             end
         end)
     else
-        ClearTimecycleModifier()
-        ClearExtraTimecycleModifier()
+        PVP.BoostSceneFilter(false)
         DisableVehicleDistantlights(false)
         RopeDrawShadowEnabled(true)
         CascadeShadowsSetAircraftMode(true)
