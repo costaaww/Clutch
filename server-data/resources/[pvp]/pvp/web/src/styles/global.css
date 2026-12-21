@@ -3648,14 +3648,14 @@ kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; p
 
 /* JOGAR: trapézio que sai da barra. Ativo = vermelho Clutch com brilho; nas outras abas fica grafite e acende ao passar o rato. */
 .nav-play {
-  position: relative; z-index: 1; align-self: start; width: 264px; height: 74px; margin: 0 -28px; /* os lados inclinados ficam por cima dos trilhos */
+  position: relative; z-index: 1; align-self: start; width: 188px; height: 56px; margin: 0 -20px; /* os lados inclinados ficam por cima dos trilhos */
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .55));
   transition: filter .3s var(--ease), transform .2s var(--ease);
 }
 .nav-play > span {
   position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 2px;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 30px) 100%, 30px 100%);
-  font-size: 24px; font-weight: 900; letter-spacing: .32em; text-indent: .32em; text-transform: uppercase; color: #e9e5de;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 22px 100%);
+  font-size: 17px; font-weight: 900; letter-spacing: .28em; text-indent: .28em; text-transform: uppercase; color: #e9e5de;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, .07), transparent 40%),
     linear-gradient(180deg, #23262e 0%, #16181e 100%);
@@ -3749,12 +3749,11 @@ kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; p
 
 /* Aba Ranking: pódio 3D do top 3 em cima (client/podium.lua) e a tabela por baixo. O fundo abre-se em cima para se
    ver a cena do jogo; escurece em baixo, atrás da tabela. */
+/* Fundo igual ao das outras abas (pedido do Antonio: não se vê o GTA); só um recorte suave à volta das 3 plataformas
+   deixa ver os PEDs do pódio, cujo fundo no jogo é desenhado na mesma cor (#151820, client/podium.lua). */
 body.podium-view .lobby.covered .vignette::after {
-  background:
-    radial-gradient(ellipse 30% 40% at 50% 8%, rgba(255, 214, 150, .07), transparent 70%),
-    radial-gradient(ellipse 45% 55% at 0% 32%, rgba(255, 45, 58, .12), transparent 70%),
-    radial-gradient(ellipse 45% 50% at 100% 100%, rgba(255, 45, 58, .1), transparent 70%),
-    linear-gradient(180deg, rgba(8, 9, 13, 0) 0%, rgba(8, 9, 13, 0) 52%, rgba(8, 9, 13, .78) 64%, rgba(8, 9, 13, .96) 100%);
+  -webkit-mask-image: radial-gradient(ellipse 25% 31% at 50% 40%, transparent 68%, #000 100%);
+  mask-image: radial-gradient(ellipse 25% 31% at 50% 40%, transparent 68%, #000 100%);
 }
 body.podium-view .watermark { display: none; }
 .lobby.tab-ranking > .page { animation: fade-in .35s var(--ease); } /* sem transform: as camadas fixas não saltam */
@@ -3858,3 +3857,19 @@ body.podium-view .watermark { display: none; }
 .rk-empty b { color: var(--text); }
 .rk-pinned { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line-strong); }
 .rk-unranked { grid-column: 3 / -1; color: var(--muted); font-size: 12px; }
+
+/* Conta do jogador à parte da barra (Coins, amigos, perfil), encostada à direita. */
+.nav-account {
+  position: absolute; right: 32px; top: 0; height: 100%;
+  display: flex; align-items: center; gap: 10px;
+}
+.nav-account .nav-friends {
+  width: 38px; height: 38px; border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, .08); background: rgba(12, 14, 19, .7);
+}
+.nav-account .nav-friends::before { display: none; }
+.nav-account .nav-friends.active { border-color: var(--accent); }
+.nav-account .nav-profile {
+  padding: 4px 14px 4px 4px; margin-left: 4px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .08); background: rgba(12, 14, 19, .7);
+}

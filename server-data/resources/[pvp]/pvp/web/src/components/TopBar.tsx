@@ -73,14 +73,18 @@ function NavBar({ tab, onTab, profile, friendsOpen, onFriends, admin, avatar, on
         <nav className="nav-rail right">
           {NAV_RIGHT.map(item)}
           {admin && item(NAV_ADMIN)}
-          <button className={`nav-ico ${friendsOpen ? 'active' : ''}`} data-tip={t('Amigos')} aria-label={t('Amigos')} onClick={onFriends}>
-            <UsersIcon size={22} />
-          </button>
-          <button className="nav-coins" data-tip={t('Comprar Coins')} onClick={onCoins}>
-            <CoinIcon size={18} />
-            <span>{formatNumber(profile.coins)}</span>
-          </button>
         </nav>
+      </div>
+
+      {/* Conta do jogador, à parte da barra: Coins, amigos e perfil, encostados à direita. */}
+      <div className="nav-account">
+        <button className="nav-coins" data-tip={t('Comprar Coins')} onClick={onCoins}>
+          <CoinIcon size={18} />
+          <span>{formatNumber(profile.coins)}</span>
+        </button>
+        <button className={`nav-ico nav-friends ${friendsOpen ? 'active' : ''}`} data-tip={t('Amigos')} aria-label={t('Amigos')} onClick={onFriends}>
+          <UsersIcon size={20} />
+        </button>
         <div className="nav-profile">
           <Avatar src={avatar} name={profile.name} size={30} />
           <div className="profile-name">{profile.name}</div>

@@ -7,7 +7,7 @@ Podium = {}
 
 local cfg = Config.Lobby
 local HEIGHT = 150.0 -- metros acima do lobby: acima de todos os prédios, nada do mapa no enquadramento
-local BACKDROP = { 20, 24, 32 }       -- fundo e chão (perto do #151820 do fundo das abas)
+local BACKDROP = { 21, 24, 32 }       -- fundo e chão: o mesmo #151820 do centro do fundo das abas (a NUI só tem um recorte)
 local STEP_BODY = { 26, 31, 41 }      -- frente e lados das plataformas
 local STEP_TOP = { 40, 46, 58 }       -- tampo das plataformas
 local FADE = 220                      -- ms do fade do ecrã ao entrar/sair
