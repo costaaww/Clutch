@@ -124,6 +124,7 @@ function Actions.revive(_, _, data)
     if not ts.dead then return fail('Esse jogador não está morto.') end
     local p = GetEntityCoords(GetPlayerPed(target))
     ts.deathId = (ts.deathId or 0) + 1 -- o renascer na safe zone já não acontece
+    S.endDown(target, ts) -- deixa de estar no chão (já não se revista)
     ts.respawnAt = S.now()
     TriggerClientEvent('pvp:ruin:respawn', target, { x = p.x, y = p.y, z = p.z, h = GetEntityHeading(GetPlayerPed(target)) })
     S.notify(target, 'A staff reviveu-te.', 'success')

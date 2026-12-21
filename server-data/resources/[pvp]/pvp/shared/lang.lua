@@ -486,6 +486,14 @@ Lang.en = {
     ['CARROS A DINHEIRO'] = 'CARS FOR MONEY',
     ['EXCLUSIVOS'] = 'EXCLUSIVE',
 
+    -- Ruína: ficar no chão e revistar corpos
+    ['Renasces dentro de %d s'] = 'You respawn in %d s',
+    ['Pressione ~r~E~s~ para renascer'] = 'Press ~r~E~s~ to respawn',
+    ['A revistar...'] = 'Searching...',
+    ['Pressione ~INPUT_PICKUP~ para revistar'] = 'Press ~INPUT_PICKUP~ to search',
+    ['Não podes revistar este jogador.'] = "You can't search this player.",
+    ['O stand não tem carros neste momento.'] = 'The dealership has no cars right now.',
+
     -- Ruína: staff (menu F9, /ruina e Discord)
     ['Sai primeiro do spectate.'] = 'Leave spectate first.',
     ['Noclip ligado. Espaço sobe, Ctrl desce, Shift mais rápido.'] = 'Noclip on. Space goes up, Ctrl goes down, Shift is faster.',

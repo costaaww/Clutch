@@ -244,34 +244,75 @@ local function carMenu(cat, idx)
     lib.showMenu('ruin_stand_car')
 end
 
+--- Categorias e carros que este jogo tem: { { cat = índice em Ruin.Stand, cars = { índice do carro... } } }.
+local function visibleStand()
+    local out = {}
+    for ci, c in ipairs(Ruin.Stand) do
+        local cars = {}
+        for vi, car in ipairs(c.cars) do
+            local hash = GetHashKey(car.model)
+            if IsModelInCdimage(hash) and IsModelAVehicle(hash) then cars[#cars + 1] = vi end
+        end
+        if #cars > 0 then out[#out + 1] = { cat = ci, cars = cars } end
+    end
+    return out
+end
+
 openStand = function(cat, idx)
     if not preview then return end
-    local b = preview.balance or {}
-    local options = {}
-    for i, c in ipairs(Ruin.Stand) do
-        local values = {}
-        for _, car in ipairs(c.cars) do values[#values + 1] = { label = car.label, description = T('Preço') .. ': ' .. priceText(car) } end
-        options[i] = { label = T(c.label), values = values, defaultIndex = (i == cat and idx) or 1, icon = c.coin == 'coins' and 'gem' or 'car' }
+    preview.rows = preview.rows or visibleStand()
+    local rows = preview.rows
+    if #rows == 0 then
+        feed('O stand não tem carros neste momento.', 'error')
+        return closeStand()
     end
-    local scroll = {}
-    for i in ipairs(Ruin.Stand) do scroll[i] = (i == cat and idx) or 1 end
+    -- (cat, idx) de Ruin.Stand → linha e posição no menu
+    local row, pos = 1, 1
+    for r, entry in ipairs(rows) do
+        if entry.cat == cat then
+            row = r
+            for p, vi in ipairs(entry.cars) do if vi == idx then pos = p end end
+        end
+    end
+    local b = preview.balance or {}
+    local options, scroll = {}, {}
+    for r, entry in ipairs(rows) do
+        local c = Ruin.Stand[entry.cat]
+        local values = {}
+        for _, vi in ipairs(entry.cars) do
+            local car = c.cars[vi]
+            values[#values + 1] = { label = car.label, description = T('Preço') .. ': ' .. priceText(car) }
+        end
+        scroll[r] = (r == row) and pos or 1
+        options[r] = { label = T(c.label), values = values, defaultIndex = scroll[r], icon = c.coin == 'coins' and 'gem' or 'car' }
+    end
+    local function carAt(r, p)
+        local entry = rows[r]
+        local vi = entry and entry.cars[p or 1]
+        return entry and entry.cat, vi
+    end
+    local function show(r, p)
+        local ci, vi = carAt(r, p)
+        CreateThread(function() previewCar(Ruin.StandCar(ci, vi)) end)
+    end
     lib.registerMenu({
         id = STAND_MENU, title = T('STAND') .. ('  ·  %s € · %s Coins'):format(fmt(b.money), fmt(b.coins)),
         position = 'top-right', options = options,
         onSideScroll = function(selected, scrollIndex)
             scroll[selected] = scrollIndex
-            CreateThread(function() previewCar(Ruin.StandCar(selected, scrollIndex)) end)
+            show(selected, scrollIndex)
         end,
         onSelected = function(selected, scrollIndex)
             if scrollIndex then scroll[selected] = scrollIndex end
-            CreateThread(function() previewCar(Ruin.StandCar(selected, scroll[selected] or 1)) end)
+            show(selected, scroll[selected])
         end,
         onClose = function() if not testing then closeStand() end end,
     }, function(selected, scrollIndex)
-        carMenu(selected, scrollIndex or scroll[selected] or 1)
+        local ci, vi = carAt(selected, scrollIndex or scroll[selected])
+        carMenu(ci, vi)
     end)
-    lib.showMenu(STAND_MENU, cat or 1)
-    CreateThread(function() previewCar(Ruin.StandCar(cat or 1, idx or 1)) end)
+    lib.showMenu(STAND_MENU, row)
+    show(row, pos)
 end
 
 function Ruin.OpenStand(npc)

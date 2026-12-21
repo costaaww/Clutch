@@ -1,5 +1,6 @@
 -- Modo Ruína (servidor, autoritário). Entrar/sair, safe zones, inventário de 40 kg, contentor protegido de 25 kg,
--- stash, atalhos 1–7 (armas), malas no chão de quem morre fora de uma safe zone, loja de armas, teleporte, Farm Zone com zombies, mercado entre jogadores,
+-- stash, atalhos 1–7 (armas), corpos que se revistam (quem morre fora de uma safe zone fica no chão), malas no chão de
+-- quem sai do jogo no chão ou em combate, loja de armas, teleporte, Farm Zone com zombies, mercado entre jogadores,
 -- squads (usam os grupos do lobby), crews (gravadas, até 15, com cargos), perfil e comandos da staff. Ver shared/ruin.lua
 -- (Config.Ruin). O stand e a garagem dos carros estão em server/ruin_cars.lua.
 -- Os avisos vão para o client como texto e aparecem com as notificações nativas do GTA (nunca na NUI).
@@ -222,7 +223,9 @@ local function bagPayload(bag) return { kind = 'bag', id = bag.id, items = list(
 
 local function sendBags(src)
     local out = {}
-    for _, b in pairs(bags) do out[#out + 1] = { id = b.id, x = b.x, y = b.y, z = b.z } end
+    for _, b in pairs(bags) do
+        if not b.body then out[#out + 1] = { id = b.id, x = b.x, y = b.y, z = b.z } end
+    end
     TriggerClientEvent('pvp:ruin:bags', src, out)
 end
 
@@ -237,11 +240,30 @@ local function dropBag(items, pos)
 end
 
 local function removeBag(bag)
+    if bags[bag.id] ~= bag then return end
     bags[bag.id] = nil
     for src, st in pairs(players) do
         if st.viewBag == bag.id then st.viewBag = nil end
         TriggerClientEvent('pvp:ruin:bag:remove', src, bag.id)
     end
+end
+
+-- ------------------------------------------------------------------ corpos (morto fora de uma safe zone)
+
+--- O corpo é uma "mala" sem objeto no chão cujos itens SÃO o inventário do morto: o que se tira sai dele.
+local function openBody(src, st, pos)
+    nextBag = nextBag + 1
+    local bag = { id = nextBag, items = st.inv, body = src, x = pos.x, y = pos.y, z = pos.z, expires = math.huge }
+    bags[bag.id] = bag
+    st.body, st.down = bag.id, true
+    Player(src).state:set('ruinDown', true, true)
+end
+
+--- Acabou de estar no chão (renasceu, a staff reviveu-o, saiu): o corpo deixa de se poder revistar.
+local function endDown(src, st)
+    if st.body and bags[st.body] then removeBag(bags[st.body]) end
+    st.body, st.down, st.downUntil = nil, nil, nil
+    if GetPlayerPed(src) ~= 0 then Player(src).state:set('ruinDown', nil, true) end
 end
 
 local function nearBag(src, bag, range)
@@ -508,6 +530,7 @@ end)
 --- Sai da Ruína (dropped = saiu do jogo). Grava tudo e devolve o jogador ao lobby.
 local function leave(src, st, dropped)
     returnVehicles(src, st)
+    endDown(src, st)
     if not dropped then
         -- Quem volta ao lobby sai da squad, se lá ficarem outros a jogar.
         local party = Party.Get(src)
@@ -549,12 +572,16 @@ AddEventHandler('playerDropped', function()
     local src = source
     local st = players[src]
     if not st then return end
-    -- Sair do jogo a meio de um combate fora de uma safe zone: o inventário fica numa mala, como se morresse.
-    if not st.dead and not st.safe and not st.farm and inCombat(st, now()) and next(st.inv) and st.lastPos then
-        dropBag(st.inv, st.lastPos)
+    -- Sair do jogo no chão ou a meio de um combate fora de uma safe zone: o inventário fica numa mala (o contentor
+    -- protegido não), para ninguém fugir de ser revistado.
+    local fled = (st.dead and st.down) or (not st.dead and not st.safe and not st.farm and inCombat(st, now()))
+    local at = st.dead and st.deathPos or st.lastPos
+    if fled and next(st.inv) and at then
+        endDown(src, st)
+        dropBag(st.inv, at)
         st.inv = {}
         cleanSlots(st)
-        print(('[pvp] ruína: %s saiu do jogo em combate (o inventário ficou numa mala)'):format(st.name))
+        print(('[pvp] ruína: %s saiu do jogo no chão ou em combate (o inventário ficou numa mala)'):format(st.name))
     end
     leave(src, st, true)
 end)
@@ -654,12 +681,17 @@ lib.callback.register('pvp:ruin:move', function(src, data)
     elseif action == 'takeBag' then
         local bag = bags[math.tointeger(tonumber(data.id)) or -1]
         if not bag or st.viewBag ~= bag.id or st.farm or not nearBag(src, bag, 3.5) then return fail('Algo de errado aconteceu') end
+        local victim = bag.body and players[bag.body]
+        if bag.body and (not victim or not victim.dead or victim.body ~= bag.id or st.safe) then return fail('Algo de errado aconteceu') end
         if (bag.items[name] or 0) < n then return fail('Algo de errado aconteceu') end
         if not fits(st.inv, R.MaxWeight, name, n) then return fail('Não tens espaço suficiente') end
         take(bag.items, name, n)
         add(st.inv, name, n)
         changed(src, st)
-        if next(bag.items) then pushBag(bag) else removeBag(bag) end
+        if victim then
+            changed(bag.body, victim)
+            pushBag(bag)
+        elseif next(bag.items) then pushBag(bag) else removeBag(bag) end
     else
         return fail('Algo de errado aconteceu')
     end
@@ -679,7 +711,7 @@ lib.callback.register('pvp:ruin:bag:open', function(src, data)
     local st, err = guard(src, 'bag', 400)
     if not st then return err end
     local bag = bags[math.tointeger(tonumber(type(data) == 'table' and data.id)) or -1]
-    if st.dead or st.farm or not bag or not nearBag(src, bag, 3.0) then return fail('Algo de errado aconteceu') end
+    if st.dead or st.farm or not bag or bag.body or not nearBag(src, bag, 3.0) then return fail('Algo de errado aconteceu') end
     st.viewBag, st.viewStash = bag.id, false
     return { ok = true, inv = invPayload(st), other = bagPayload(bag) }
 end)
@@ -1257,6 +1289,7 @@ end)
 
 --- Renasce na safe zone de renascer mais perto de onde morreu (MAIN ou PALETO); na Farm Zone, no início dela.
 local function respawn(src, st)
+    endDown(src, st)
     local pos = st.deathPos or GetEntityCoords(GetPlayerPed(src))
     local z = (not st.farm) and Ruin.RespawnFor(pos.x, pos.y) or nil
     local spawn = z and { x = z.x, y = z.y, z = z.z, h = z.h } or R.Farm
@@ -1276,11 +1309,7 @@ local function died(src, st, ped)
     if (not killer or killer == src) and st.lastAttacker and now() - (st.lastAttackerAt or 0) < 10000 then killer = st.lastAttacker end
     local ks = killer and killer ~= src and players[killer] or nil
 
-    -- Fora de uma safe zone (e da Farm Zone) o inventário fica numa mala no chão. O contentor protegido e o stash ficam.
-    if not st.safe and not st.farm and next(st.inv) then
-        dropBag(st.inv, pos)
-        st.inv = {}
-    end
+    local down = not st.safe and not st.farm -- fora de uma safe zone e da Farm Zone: fica no chão e pode ser revistado
     st.given, st.combatUntil, st.lastAttacker, st.lastAttackerAt, st.viewBag, st.viewStash = {}, 0, nil, nil, nil, false
     RemoveAllPedWeapons(ped, true)
     if ks then -- só as mortes entre jogadores contam no perfil
@@ -1291,11 +1320,68 @@ local function died(src, st, ped)
     end
     changed(src, st)
     st.deathPos, st.respawnAt = pos, nil
+    if down then
+        openBody(src, st, pos)
+        st.downUntil = now() + R.DownSeconds * 1000
+        TriggerClientEvent('pvp:ruin:down', src, R.DownSeconds)
+        SetTimeout(R.DownMaxSeconds * 1000, function()
+            if players[src] ~= st or st.deathId ~= deathId or not st.dead or st.respawnAt then return end
+            respawn(src, st) -- nunca carregou no E
+        end)
+        return
+    end
     SetTimeout(R.RespawnSeconds * 1000, function()
         if players[src] ~= st or st.deathId ~= deathId or not st.dead then return end -- saiu ou a staff já o reviveu
         respawn(src, st)
     end)
 end
+
+-- E para renascer, depois dos DownSeconds no chão.
+lib.callback.register('pvp:ruin:respawnNow', function(src)
+    local st = players[src]
+    if not st or not st.dead or not st.down or st.respawnAt then return { ok = false } end
+    if (st.downUntil or 0) > now() then return { ok = false } end
+    respawn(src, st)
+    return OK
+end)
+
+-- Revistar um corpo: barra de RobSeconds no client e o servidor confirma tudo outra vez ao abrir.
+local function robTarget(src, st, target)
+    local vt = target and players[target]
+    if not vt or target == src or not vt.dead or not vt.down or not vt.body or not bags[vt.body] then return nil end
+    if st.dead or st.farm or st.safe or inVehicle(src) then return nil end
+    local a, b = GetEntityCoords(GetPlayerPed(src)), GetEntityCoords(GetPlayerPed(target))
+    local bag = bags[vt.body]
+    local ax, ay = a.x - bag.x, a.y - bag.y
+    if #(a - b) > R.RobRange + 1.0 and ax * ax + ay * ay > (R.RobRange + 1.0) ^ 2 then return nil end
+    return vt
+end
+
+lib.callback.register('pvp:ruin:rob:start', function(src, data)
+    local st, err = guard(src, 'rob', 1000)
+    if not st then return err end
+    local target = math.tointeger(tonumber(type(data) == 'table' and data.target))
+    if not robTarget(src, st, target) then return fail('Não podes revistar este jogador.') end
+    st.robbing = { target = target, at = now() }
+    return { ok = true, seconds = R.RobSeconds }
+end)
+
+lib.callback.register('pvp:ruin:rob:open', function(src, data)
+    local st, err = guard(src, 'rob:open', 300)
+    if not st then return err end
+    local target = math.tointeger(tonumber(type(data) == 'table' and data.target))
+    local r = st.robbing
+    st.robbing = nil
+    local waited = r and now() - r.at or 0
+    if not r or r.target ~= target or waited < R.RobSeconds * 1000 - 500 or waited > R.RobSeconds * 1000 + 10000 then
+        return fail('Algo de errado aconteceu')
+    end
+    local vt = robTarget(src, st, target)
+    if not vt then return fail('Não podes revistar este jogador.') end
+    local bag = bags[vt.body]
+    st.viewBag, st.viewStash = bag.id, false
+    return { ok = true, inv = invPayload(st), other = bagPayload(bag), bag = { id = bag.id, x = bag.x, y = bag.y, z = bag.z } }
+end)
 
 -- O client avisa quando morre: com o aviso, vida 0 também conta como morte (ver o ciclo de baixo).
 RegisterNetEvent('pvp:ruin:died', function()
@@ -1389,6 +1475,6 @@ end
 Ruin.Server = {
     players = players, add = add, take = take, fits = fits, changed = changed, save = save, leave = leave,
     notify = notify, fmt = fmt, list = list, fail = fail, now = now, setNpc = setNpc, sendBags = sendBags,
-    pushSquads = pushSquads, returnVehicles = returnVehicles,
+    pushSquads = pushSquads, returnVehicles = returnVehicles, endDown = endDown,
     npcAt = function(zone, role) return npcPos[zone] and npcPos[zone][role] end, -- posição mudada pela staff, ou nil
 }

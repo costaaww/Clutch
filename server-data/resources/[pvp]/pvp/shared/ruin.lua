@@ -1,6 +1,7 @@
 -- Modo Ruína: mundo aberto com a identidade do Clutch. Safe zones com NPCs (armas, garagem, stand de carros na MAIN,
 -- teleporte, lobby e Farm Zone), stashes, inventário de 40 kg que fica numa mala no chão quando se morre fora de uma
 -- safe zone, contentor protegido de 25 kg, atalhos 1–7 (armas), mercado entre jogadores, squads e zombies na Farm Zone.
+-- Quem morre fora de uma safe zone fica no chão DownSeconds e os outros podem revistá-lo (E no corpo).
 -- Os carros não são itens: compram-se no stand e ficam na garagem do jogador (nunca se perdem).
 -- Config.Ruin é usado no servidor (que decide tudo) e no client (zonas, NPCs, stashes, zombies e textos).
 -- Por agora só a staff entra (StaffOnly). Os avisos são sempre os nativos do GTA (feed, ajuda e textos 3D).
@@ -20,8 +21,12 @@ Config.Ruin = {
     SafeRadius = 100.0,
     ExitInvincible = 5,     -- segundos invencível (meio transparente) ao sair de uma safe zone
     CombatSeconds = 5,      -- depois de disparar fora de uma safe zone: não se guarda nada no contentor protegido
-    RespawnSeconds = 4,     -- câmara da morte e depois renasce na safe zone mais perto (MAIN ou PALETO)
-    BagSeconds = 180,       -- a mala de quem morre fica no chão este tempo
+    RespawnSeconds = 4,     -- morrer numa safe zone ou na Farm Zone: renasce logo a seguir
+    DownSeconds = 30,       -- morrer fora de uma safe zone: fica no chão este tempo (sem câmara) e depois E para renascer
+    DownMaxSeconds = 180,   -- renasce sozinho se ao fim disto ainda não carregou no E
+    RobSeconds = 5,         -- barra de revistar um corpo (o inventário do morto; o contentor protegido nunca)
+    RobRange = 3.0,         -- metros até ao corpo para revistar
+    BagSeconds = 180,       -- a mala de quem sai do jogo no chão ou em combate fica no chão este tempo
     Plate = 'CLUTCH',       -- matrícula dos carros grátis da garagem
     Discord = nil,          -- convite do Discord no ícone da barra lateral do inventário (nil = sem ícone)
     LootPerMinute = 15,     -- zombies vasculhados por minuto, no máximo (aparece 1 a cada 5 s)
@@ -77,14 +82,14 @@ Config.Ruin = {
 
     -- Stand (NPC STAND, só na MAIN): pré-visualização sentado no carro (setas para trocar), test drive num mundo só
     -- do jogador e compra. Carros a dinheiro (preço base / MoneyDivisor, a conta 'money' do ESX) e VIP a Coins do Clutch.
-    -- addon = modelo que não vem com o GTA: só aparece se Addons = true (o servidor tem de ter o modelo em stream).
+    -- Só modelos do GTA normal que existem no sv_enforceGameBuild (3258), sem armas, sem voar e sem mais blindagem que o
+    -- Kuruma Blindado. O client esconde qualquer modelo que o jogo não tenha (nunca aparece um carro invisível).
     Stand = {
         Zone = 'main',
         Range = 4.0,
         MoneyDivisor = 1000,
         Cooldown = 5,       -- segundos entre compras
         TestSeconds = 60,   -- duração do test drive
-        Addons = false,
         Categories = {
             { label = 'CARROS A DINHEIRO', coin = 'money', cars = {
                 { 'riata', 'Riata', 1000000 }, { 'manchez', 'Manchez', 1500000 }, { 'cypher', 'Cypher', 2500000 },
@@ -96,20 +101,18 @@ Config.Ruin = {
                 { 'kuruma2', 'Kuruma Blindado', 20000000 },
             } },
             { label = 'VIP 1000', coin = 'coins', cars = {
-                { 'sxr', 'SXR', 1000, addon = true }, { 'hycadeevo', 'Maibatsu X', 1000, addon = true },
-                { 'tenere1200', 'L12', 1000, addon = true }, { 's1000rr', 'Carbon RR', 1000, addon = true },
-                { 'r1200gs', 'L12GS', 1000, addon = true },
+                { 'bati', 'Bati 801', 1000 }, { 'sultanrs', 'Sultan RS', 1000 }, { 'manchez2', 'Manchez Scout', 1000 },
+                { 'hakuchou2', 'Hakuchou Drag', 1000 }, { 'shinobi', 'Shinobi', 1000 },
             } },
             { label = 'VIP 1500', coin = 'coins', cars = {
-                { 'obeyrs6key', 'LS6', 1500, addon = true }, { 'bcs_bm3n', 'Übermacht Cypher', 1500, addon = true },
-                { 'rmodskyline34', 'Elegy Retro 34', 1500, addon = true },
+                { 'vectre', 'Vectre', 1500 }, { 'euros', 'Euros', 1500 }, { 'elegy', 'Elegy Retro Custom', 1500 },
             } },
             { label = 'VIP 2500', coin = 'coins', cars = {
-                { 'gcb23x7', 'Rebla L7', 2500, addon = true }, { 'jubilee2', 'Jubilee', 2500, addon = true },
-                { 'reblax6', 'Rebla L6', 2500, addon = true }, { 'gstreb1', 'Rebla GTS', 2500, addon = true },
+                { 'baller7', 'Baller ST', 2500 }, { 'iwagen', 'I-Wagen', 2500 }, { 'astron', 'Astron', 2500 },
+                { 'granger2', 'Granger 3600LX', 2500 },
             } },
             { label = 'EXCLUSIVOS', coin = 'coins', cars = {
-                { 'zr390', 'Exclusivo Maio', 1000000, addon = true }, { 'dubmono2', 'Exclusivo Junho', 1000000, addon = true },
+                { 'ignus', 'Ignus', 1000000 }, { 'zeno', 'Zeno', 1000000 },
             } },
         },
     },
@@ -273,18 +276,16 @@ function Ruin.NpcInZone(def, zoneId)
     return false
 end
 
--- Stand: Ruin.Stand[i] = { label, coin, cars = { { model, label, price, coin } } }, só com os carros à venda (sem os
--- addon quando Stand.Addons = false). Os preços a dinheiro já vêm divididos por MoneyDivisor.
+-- Stand: Ruin.Stand[i] = { label, coin, cars = { { model, label, price, coin } } }. Os preços a dinheiro já vêm
+-- divididos por MoneyDivisor.
 Ruin.Stand = {}
 do
     local S = R.Stand
     for _, c in ipairs(S.Categories) do
         local cars = {}
         for _, v in ipairs(c.cars) do
-            if S.Addons or not v.addon then
-                local price = c.coin == 'money' and math.max(1, math.floor(v[3] / S.MoneyDivisor)) or v[3]
-                cars[#cars + 1] = { model = v[1], label = v[2], price = price, coin = c.coin }
-            end
+            local price = c.coin == 'money' and math.max(1, math.floor(v[3] / S.MoneyDivisor)) or v[3]
+            cars[#cars + 1] = { model = v[1], label = v[2], price = price, coin = c.coin }
         end
         if #cars > 0 then Ruin.Stand[#Ruin.Stand + 1] = { label = c.label, coin = c.coin, cars = cars } end
     end
@@ -309,6 +310,16 @@ assert(Ruin.Weight({ weapon_pistol = 2, weapon_mg = 1 }) == 6)
 assert(Ruin.SafeZoneAt(-599.0, -1121.0).id == 'main' and Ruin.SafeZoneAt(0.0, 0.0) == nil and Ruin.SafeZoneAt(-599.0 + 99.0, -1121.67).id == 'main')
 assert(Ruin.RespawnFor(2749.0, 3472.0).id == 'paleto' and Ruin.RespawnFor(368.0, -2124.0).id == 'main')
 assert(Ruin.StandCar(1, 1).model == 'riata' and Ruin.StandCar(1, 1).price == 1000 and Ruin.StandCar(1, 19).price == 20000)
+assert(#Ruin.Stand == 5 and Ruin.StandCar(2, 1).model == 'bati' and Ruin.StandCar(2, 1).price == 1000 and Ruin.StandCar(5, 2).price == 1000000)
+do -- nenhum carro repetido no stand
+    local seen = {}
+    for _, c in ipairs(Ruin.Stand) do
+        for _, car in ipairs(c.cars) do
+            assert(not seen[car.model], 'carro repetido no stand: ' .. car.model)
+            seen[car.model] = true
+        end
+    end
+end
 assert(Ruin.StandCar(1, 20) == nil and Ruin.StandCar('x', 1) == nil and Ruin.FreeCar('bf400') and not Ruin.FreeCar('riata'))
 assert(Ruin.NpcInZone(Ruin.NpcRoles.stand, 'main') and not Ruin.NpcInZone(Ruin.NpcRoles.stand, 'paleto') and Ruin.NpcInZone(Ruin.NpcRoles.carros, 'ikea'))
 assert(Ruin.LootItem(0) == 'weapon_pistol' and Ruin.LootItem(0.999999) == 'weapon_combatmg_mk2')

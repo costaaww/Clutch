@@ -1,8 +1,9 @@
 -- Modo Ruína (client), com a identidade do Clutch.
 -- Safe zones com NPCs (armas, garagem, stand, teleporte, Farm Zone e lobby), stashes, inventário (TAB), atalhos 1–7
--- (armas), F1/F2 vida e colete, malas no chão (E), Farm Zone com zombies para vasculhar (E), câmara da morte,
+-- (armas), F1/F2 vida e colete, malas no chão (E), Farm Zone com zombies para vasculhar (E),
 -- squads (J abre o painel da squad, ping no Z, nomes e barras de vida por cima, blips e HUD) e o chat (T), que só existe
--- aqui. Dentro de veículos não se dispara nem há armas dos veículos. O menu da staff está em client/ruin_staff.lua e o stand e a garagem em client/ruin_cars.lua.
+-- aqui. Dentro de veículos não se dispara nem há armas dos veículos. O menu da staff está em client/ruin_staff.lua, o stand e a garagem em client/ruin_cars.lua e
+-- morrer no chão e revistar corpos em client/ruin_body.lua.
 -- Os avisos são sempre os nativos do GTA (feed, ajuda no canto e textos 3D); a NUI (web/src/components/Ruin.tsx) só
 -- desenha os ecrãs. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
 local R = Config.Ruin
@@ -25,7 +26,6 @@ local lastMoveAt = 0
 local lastShot = -100000
 local healing, busy, looting = false, false, false
 local deathCam
-local hits, damageBy = 0, {} -- tiros levados desde a última morte e dano de cada atacante (câmara da morte)
 local npcOverrides = {}  -- [zona] = { [papel] = { x, y, z, h } } posições mudadas pela staff (/ruina npc)
 local zoneNpcs = {}      -- [zona] = { { role, label, ped, x, y, z } }
 local farmNpc
@@ -53,11 +53,6 @@ local SCROLL_CONTROLS = { 14, 15, 16, 17 }
 local VEHICLE_FIRE_CONTROLS = { 68, 69, 70, 91, 92, 99, 100, 114, 115, 116, 331, 345, 346, 347 }
 local PING_CONTROL = 20   -- Z (INPUT_MULTIPLAYER_INFO): ping da squad, fixo na Ruína
 local CHAT_CONTROL = 245  -- T do chat do FiveM (o chat da Ruína é o nosso, na tecla ruina_chat)
-
-local WEAPON_LABEL = {}
-for _, it in ipairs(Ruin.ItemList) do
-    if it.type == 'weapon' then WEAPON_LABEL[GetHashKey(it.name) & 0xFFFFFFFF] = it.label end
-end
 
 -- ------------------------------------------------------------------ avisos nativos do GTA
 
@@ -301,6 +296,18 @@ local function openBag(bag)
     if not res or not Ruin.active or dead or screen then return end
     setInv(res.inv)
     bagOpen, lastOther = bag.id, res.other
+    PVP.SendUI('ruin:stash', res.other)
+    openScreen('stash', true)
+end
+
+--- Inventário de um corpo revistado (client/ruin_body.lua): abre como uma mala, sem objeto no chão.
+function Ruin.OpenBody(res)
+    if not Ruin.active or dead or screen or type(res) ~= 'table' or type(res.bag) ~= 'table' then return end
+    local b = res.bag
+    if not tonumber(b.id) then return end
+    bags[b.id] = bags[b.id] or { id = b.id, x = b.x, y = b.y, z = b.z, body = true }
+    setInv(res.inv)
+    bagOpen, lastOther = b.id, res.other
     PVP.SendUI('ruin:stash', res.other)
     openScreen('stash', true)
 end
@@ -973,6 +980,7 @@ local function nearTick(pos)
         end
         for _, b in pairs(bags) do
             local dx, dy = pos.x - b.x, pos.y - b.y
+            if b.body then dx = 1e9 end -- corpo: só se revista (client/ruin_body.lua)
             local d = math.sqrt(dx * dx + dy * dy)
             if d < bagDist then bag, bagDist = b, d end
         end
@@ -1153,39 +1161,6 @@ local function stopDeathCam()
     deathCam = nil
 end
 
-local function weaponLabel(hash)
-    hash = math.tointeger(tonumber(hash)) or 0
-    return WEAPON_LABEL[hash & 0xFFFFFFFF] or tr('Desconhecida')
-end
-
---- Câmara da morte (4 s): quem matou, a vida e o colete dele, a arma, os tiros, o dano
---- e a distância.
-local function showDeathCam(attacker, weaponHash)
-    local player = NetworkGetPlayerIndexFromPed(attacker)
-    local st = Player(GetPlayerServerId(player)).state.ruin
-    local maxHp, hp = GetEntityMaxHealth(attacker), GetEntityHealth(attacker)
-    PVP.SendUI('ruin:deathcam', {
-        name = type(st) == 'table' and st.name or GetPlayerName(player) or '?',
-        health = maxHp > 100 and math.max(0, math.min(100, (hp - 100) * 100 / (maxHp - 100))) or 0,
-        armor = GetPedArmour(attacker),
-        weapon = weaponLabel(weaponHash ~= 0 and weaponHash or GetSelectedPedWeapon(attacker)),
-        hits = hits,
-        damage = damageBy[attacker] or 0,
-        distance = #(GetEntityCoords(PlayerPedId()) - GetEntityCoords(attacker)),
-    })
-    hits, damageBy = 0, {}
-    stopDeathCam()
-    local cam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
-    deathCam = cam
-    AttachCamToEntity(cam, attacker, 0.0, 5.0, 0.8, true)
-    SetCamFov(cam, 50.0)
-    PointCamAtEntity(cam, attacker, 0.0, 0.0, 0.0, true)
-    RenderScriptCams(true, true, 350, true, true)
-    local untilAt = GetGameTimer() + 4000
-    while deathCam == cam and GetGameTimer() < untilAt and DoesEntityExist(attacker) do Wait(0) end
-    if deathCam == cam then stopDeathCam() end
-end
-
 local function onDeath(attacker, weaponHash)
     if dead then return end
     if Ruin.CloseCars then Ruin.CloseCars() end
@@ -1194,18 +1169,6 @@ local function onDeath(attacker, weaponHash)
     TriggerServerEvent('pvp:ruin:died') -- o servidor confirma pela vida do ped e manda renascer
     PVP.SendUI('ruin:progress', false)
     closeScreen()
-    if attacker and attacker ~= PlayerPedId() and DoesEntityExist(attacker) and IsEntityAPed(attacker) and IsPedAPlayer(attacker) then
-        CreateThread(function() showDeathCam(attacker, weaponHash) end)
-    end
-end
-
---- Dano de um tiro: args[3] traz os bits de um float.
-local function damageOf(raw)
-    local n = math.tointeger(tonumber(raw))
-    if not n then return 0 end
-    local ok, v = pcall(function() return string.unpack('f', string.pack('i4', n)) end)
-    if not ok or v ~= v or v < 0 or v > 10000 then return 0 end
-    return v
 end
 
 AddEventHandler('gameEventTriggered', function(name, args)
@@ -1213,10 +1176,6 @@ AddEventHandler('gameEventTriggered', function(name, args)
     local victim, attacker = args[1], args[2]
     local me = PlayerPedId()
     if victim ~= me then return end
-    if attacker and attacker ~= me and attacker ~= 0 and DoesEntityExist(attacker) and IsEntityAPed(attacker) then
-        hits = hits + 1
-        damageBy[attacker] = (damageBy[attacker] or 0) + damageOf(args[3])
-    end
     if args[6] == 1 or isDead(me) then onDeath(attacker, math.tointeger(tonumber(args[7])) or 0) end
 end)
 
@@ -1226,7 +1185,7 @@ RegisterNetEvent('pvp:ruin:respawn', function(spawn)
     local ped = moveTo(spawn, true)
     setupPed(ped)
     RemoveAllPedWeapons(ped, true)
-    dead, healing, hits, damageBy, lastShot = false, false, 0, {}, -100000
+    dead, healing, lastShot = false, false, -100000
 end)
 
 -- Matou um jogador: vida e colete cheios e o som de kill das definições.
@@ -1401,7 +1360,7 @@ local function start(res)
     screen, page, keepInput, stashAt, bagOpen = nil, 'inventory', false, nil, nil
     inSafe, leaving, inFarm, dead, healing, busy, looting = false, false, false, false, false, false, false
     leaveToken = leaveToken + 1
-    hits, damageBy, squad, bags, zombies, near, hudSig = 0, {}, {}, {}, {}, { labels = {} }, nil
+    squad, bags, zombies, near, hudSig = {}, {}, {}, { labels = {} }, nil
     lastShot = -100000
     npcOverrides = type(res.npcs) == 'table' and res.npcs or {}
     SetRelationshipBetweenGroups(5, ZOMBIE_GROUP, PLAYER_GROUP)

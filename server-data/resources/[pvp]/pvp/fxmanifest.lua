@@ -89,6 +89,7 @@ client_scripts {
     'client/noclip.lua', -- noclip da staff (Ruína e fora do lobby)
     'client/ruin.lua',
     'client/ruin_cars.lua', -- stand e garagem dos carros da Ruína
+    'client/ruin_body.lua', -- Ruína: ficar no chão ao morrer e revistar corpos
     'client/ruin_staff.lua',
     'client/weaponskins.lua',
     'client/tracers.lua', -- rastros das balas a condizer com a skin da arma (desligados)
