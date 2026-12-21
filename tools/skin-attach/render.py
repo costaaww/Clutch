@@ -24,10 +24,10 @@ if mi.get('core'):
 else:
     bpy.ops.sollumz.import_assets(directory=STREAM, files=[{'name': MODEL + '.ydr'}])
 muzzle_on = any(p.startswith(('sup', 'mz_')) or p == 'barrel' for p in PARTS_ON)
-mag_on = any(p in ('mag_l', 'mag_m') or p.startswith('drum') for p in PARTS_ON)
+mag_on = any(p.startswith('mag_') or p.startswith('drum') for p in PARTS_ON)
 extra = []
 if mi.get('muzzle_piece') and not muzzle_on: extra.append(mi['muzzle_piece'])
-if mi.get('mag_piece'): extra.append(mi['magx'] if any(p in ('mag_l', 'mag_m') for p in PARTS_ON) else (None if mag_on else mi['mag_piece']))
+if mi.get('mag_piece'): extra.append(mi['magx'] if any(p.startswith('mag_') for p in PARTS_ON) else (None if mag_on else mi['mag_piece']))
 for n in extra:
     if n: bpy.ops.sollumz.import_assets(directory=SK, files=[{"name": n + ".ydr"}])
 if mi.get('grip_piece'):
@@ -35,7 +35,7 @@ if mi.get('grip_piece'):
     if 'grip' not in PARTS_ON: extra2 = mi['grip_piece']; bpy.ops.sollumz.import_assets(directory=SK, files=[{'name': extra2 + '.ydr'}])
 if mi.get('magwell'):
     a['mag'] = mi['magwell']
-PARTS_ON = [p for p in PARTS_ON if not (mi.get('magx') and p in ('mag_l', 'mag_m'))]
+PARTS_ON = [p for p in PARTS_ON if not (mi.get('magx') and p.startswith('mag_'))]
 for part in PARTS_ON:
     before = set(bpy.data.objects)
     bpy.ops.sollumz.import_assets(directory=os.path.join(OUT, theme), files=[{"name": f"w_vg_at_{part}_{theme}.ydr"}])
