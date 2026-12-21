@@ -195,6 +195,12 @@ for model in models:
             sides = [ray((mx_ + dx, dy, zcut - 0.1), (0, 0, 1)) for dy in (-0.045, -0.035, 0.035, 0.045) for dx in (-0.01, 0.01)]
             sides = [h.z for h in sides if h and zcut < h.z < zcut + 0.12]
             rec['drumwell'] = [round(mx_, 4), 0, round(min(sides) if sides else zcut, 4)]
+            # the real opening of the magazine well: the top of the skin's magazine. Drums line up their rear
+            # edge with its rear edge (as the GTA drum does with the GTA magazine)
+            topx = [v.co.x for f in mf for v in f.verts if v.co.z > zcut - 0.006]
+            if topx:
+                rec['opening'] = [round(min(topx), 4), round(max(topx), 4)]
+                rec['magwell'] = [round(min(topx), 4), 0, round(zcut, 4)]
             rec['mag_piece'] = 'w_vg_pc3_mag_' + model[5:]
             rec['magx'] = 'w_vg_at3_magx_' + model[5:]
             r1, rec['magbb'] = piece(bm, mf, rec['mag_piece'], None)
