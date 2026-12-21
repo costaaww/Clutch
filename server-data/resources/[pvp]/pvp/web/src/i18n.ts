@@ -307,6 +307,8 @@ const en: Record<string, string> = {
   'À espera do vencedor do outro jogo. Fica na fila.': 'Waiting for the winner of the other match. Stay in the queue.',
   'Os dois jogadores da equipa têm de estar no mesmo grupo.': 'Both team players must be in the same party.',
   'Na fila do torneio': 'In the tournament queue',
+  'Mudar o nome da equipa': 'Rename team',
+  'Não foi possível mudar o nome.': 'Could not rename the team.',
   'Estatísticas': 'Statistics',
   'Não foi possível carregar as estatísticas.': 'Could not load the statistics.',
   'Ainda não há estatísticas.': 'No statistics yet.',

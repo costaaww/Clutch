@@ -1362,6 +1362,70 @@ do local okPlan, errPlan = pcall(function() -- autoverificação: só avisa, nun
     assert(Tournament.TeamStatus(done, 1) == 'playing' and Tournament.TeamStatus(done, 2) == 'out')
 end) if not okPlan then print('^3[pvp] aviso: autoverificação da fila do torneio falhou: ' .. tostring(errPlan) .. '^7') end end
 
+-- ------------------------------------------------------------------ mudar o nome da equipa (os próprios membros)
+-- Aba Torneio → "A tua equipa" → lápis. Só os 2 da equipa (pelo Discord ligado à FiveM), no torneio aberto; 3 a 24
+-- caracteres (Tournament.CleanName), sem repetir o nome de outra equipa (sem contar maiúsculas nem espaços), uma vez
+-- a cada 60 s por equipa e nunca com uma partida dela a decorrer. A staff continua com /torneio equipa editar.
+local RENAME_COOLDOWN = 60
+local lastRename = {} -- [id da equipa] = os.time()
+
+--- Nome normalizado para comparar (minúsculas, sem espaços).
+function Tournament.NameKey(name) return (tostring(name or ''):lower():gsub('%s+', '')) end
+
+--- Valida o pedido (pura): devolve o nome limpo ou nil, erro. teams = equipas do torneio; now/last para o cooldown.
+function Tournament.CheckRename(teams, teamId, raw, playing, now, last)
+    local nome = cleanName(raw, 3, 24)
+    if not nome then return nil, 'O nome tem de ter entre 3 e 24 caracteres.' end
+    if playing then return nil, 'A tua equipa está a jogar: muda o nome depois da partida.' end
+    if last and now - last < RENAME_COOLDOWN then
+        return nil, ('Espera %d s para voltar a mudar o nome.'):format(RENAME_COOLDOWN - (now - last))
+    end
+    local key = Tournament.NameKey(nome)
+    for _, tm in ipairs(teams) do
+        if tm.id ~= teamId and Tournament.NameKey(tm.nome) == key then return nil, 'Já há uma equipa com esse nome.' end
+    end
+    return nome
+end
+do local okRn, errRn = pcall(function() -- autoverificação: só avisa
+    local teams = { { id = 1, nome = 'Clutch Kings' }, { id = 2, nome = 'Flick Masters' } }
+    assert(Tournament.CheckRename(teams, 1, '  Os  Novos  ', false, 100, nil) == 'Os Novos')
+    assert(select(2, Tournament.CheckRename(teams, 1, 'ab', false, 100, nil)) ~= nil, 'curto demais')
+    assert(select(2, Tournament.CheckRename(teams, 1, 'flickmasters', false, 100, nil)) ~= nil, 'repetido sem espaços/maiúsculas')
+    assert(Tournament.CheckRename(teams, 2, 'Flick Masters', false, 100, nil) == 'Flick Masters', 'o próprio nome pode ficar')
+    assert(select(2, Tournament.CheckRename(teams, 1, 'Outro Nome', true, 100, nil)) ~= nil, 'a jogar')
+    assert(select(2, Tournament.CheckRename(teams, 1, 'Outro Nome', false, 130, 100)) ~= nil, 'cooldown')
+    assert(Tournament.CheckRename(teams, 1, 'Outro <b>Nome</b>', false, 200, 100) == 'Outro bNome/b', 'tira caracteres estranhos')
+end) if not okRn then print('^3[pvp] aviso: autoverificação do nome da equipa falhou: ' .. tostring(errRn) .. '^7') end end
+
+lib.callback.register('pvp:tournament:rename', function(src, data)
+    if not Utils.Throttle(src, 'tournament:rename', 2000) then return fail(Config.Text.TooFast) end
+    local t = active()
+    if not t then return fail('Não há nenhum torneio aberto.') end
+    local tm = teamOfSource(src)
+    if not tm then return fail('Só os jogadores da equipa podem mudar o nome dela.') end
+    local playing = false
+    for _, m in ipairs(t.matches) do
+        if m.estado == 'a_jogar' and (m.a == tm.id or m.b == tm.id) then playing = true end
+    end
+    local now = os.time()
+    local nome, err = Tournament.CheckRename(t.teams, tm.id, type(data) == 'table' and data.nome, playing, now, lastRename[tm.id])
+    if not nome then return fail(err) end
+    if nome == tm.nome then return ok('O nome ficou igual.') end
+    if not MySQL.update.await('UPDATE pvp_tournament_teams SET nome = ? WHERE id = ?', { nome, tm.id }) then
+        return fail('Não consegui gravar o nome.')
+    end
+    lastRename[tm.id] = now
+    local old = tm.nome
+    -- Partidas a aceitar/no veto desta equipa (placar e espectador): o nome novo já aparece.
+    for _, match in pairs(live) do
+        if match.tournament and match.tournament.names and match.tournament.names[tm.id] then match.tournament.names[tm.id] = nome end
+    end
+    print(('[pvp] torneio: %s (#%d) mudou o nome da equipa "%s" para "%s"'):format(GetPlayerName(src) or '?', src, old, nome))
+    changed()
+    TriggerEvent('pvp:tournament:channel') -- bracket no Discord
+    return ok(('A tua equipa chama-se agora %s.'):format(nome))
+end)
+
 -- ------------------------------------------------------------------ estatísticas do torneio (só staff)
 -- Cada partida do bracket que acaba no jogo grava uma linha por jogador em pvp_tournament_stats (os testes não).
 -- Rejogar a mesma partida substitui as linhas (UNIQUE partida_id + identifier). Tournament.StatsSummary é pura.

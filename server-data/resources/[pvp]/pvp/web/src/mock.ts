@@ -300,6 +300,10 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     return { ok: true, top, me: { ...top[0], position: 87, name: 'Tomás', mmr: data.profile.mmr, rank: rankOf(data.profile.mmr), self: true }, profile: data.profile, season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 } } as Result
   } else if (event === 'loadout:get') {
     return { ok: true, weapons: mockLoadout, maxLevel: 10 } as Result
+  } else if (event === 'tournament:rename') { // mudar o nome da equipa (no jogo o servidor valida e grava)
+    const nome = String(payload.nome ?? '').trim().replace(/\s+/g, ' ')
+    if (nome.length < 3 || nome.length > 24) return { ok: false, error: 'O nome tem de ter entre 3 e 24 caracteres.' }
+    return { ok: true, message: `A tua equipa chama-se agora ${nome}.` }
   } else if (event === 'tournament:stats') { // Estatísticas do torneio (só staff): dados de exemplo
     const P = (name: string, teamName: string, matches: number, wins: number, kills: number, deaths: number, assists: number, headshots: number, damage: number, mvps: number) =>
       ({ name, teamName, matches, wins, kills, deaths, assists, headshots, damage, mvps, kd: Math.round((kills / Math.max(1, deaths)) * 100) / 100,
@@ -724,6 +728,32 @@ function mockTournament() {
   type M = { id: number; round: number; position: number; a?: number; b?: number; winner?: number; scoreA?: number; scoreB?: number; state: string; third: boolean }
   const m = (id: number, round: number, position: number, a?: number, b?: number, winner?: number, sa?: number, sb?: number, state = 'pendente', third = false): M =>
     ({ id, round, position, a, b, winner, scoreA: sa, scoreB: sb, state, third })
+  // ?torneio=grande: 24 equipas (bracket de 32 com 8 byes), 1.ª ronda a meio, um jogo ao vivo.
+  if (mode === 'grande') {
+    const names24 = ['Clutch Kings', 'Headhunters', 'Os Brabos', 'Last Round', 'Flick Masters', 'Zona Norte', 'Sem Plano', 'Night Owls',
+      'Equipa Vortex', 'Raiders', 'Lobos', 'Fénix', 'Os Tugas', 'Tiro Certo', 'Bala Perdida', 'Sniper Bros', 'Faca na Liga', 'Porto Boys',
+      'Lisboa Squad', 'Os Fantasmas', 'Dupla Fatal', 'Kings 2', 'Mira Laser', 'Os Calmos']
+    const teams24 = names24.map((name, i) => ({ id: i + 1, name, seed: i + 1, self: i === 2, players: [{ name: `J${i * 2 + 1}`, linked: true }, { name: `J${i * 2 + 2}`, linked: true }] }))
+    let order = [1, 2]
+    while (order.length < 32) { const n: number[] = []; for (const s of order) { n.push(s, order.length * 2 + 1 - s) } order = n }
+    let id = 0
+    const r1 = Array.from({ length: 16 }, (_, p) => {
+      const a = order[p * 2], b = order[p * 2 + 1]
+      id++
+      if (b > 24) return m(id, 1, p + 1, a, undefined, a, undefined, undefined, 'bye')
+      if (p % 3 === 0) return m(id, 1, p + 1, a, b, a, 6, 2, 'terminado')
+      if (p === 5) return m(id, 1, p + 1, a, b, undefined, undefined, undefined, 'a_jogar')
+      return m(id, 1, p + 1, a, b, undefined, undefined, undefined, 'pronto')
+    })
+    const later = (round: number, count: number) => Array.from({ length: count }, (_, p) => m(++id, round, p + 1))
+    const rounds = [r1, later(2, 8), later(3, 4), later(4, 2), later(5, 1)]
+    const labels = ['Ronda 1', 'Oitavos de final', 'Quartos de final', 'Meias-finais', 'Final']
+    const liveId = r1[5].id
+    return { ok: true, tournament: { ...base, teams: teams24, mine: 3, state: 'a_decorrer', rounds: rounds.map((ms, i) => ({ round: i + 1, label: labels[i], matches: ms })),
+      third: m(++id, 5, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: false, canWatch: new URLSearchParams(window.location.search).get('caster') === '1',
+      live: { id: liveId, a: r1[5].a ? names24[r1[5].a - 1] : '?', b: r1[5].b ? names24[r1[5].b - 1] : '?', playing: true, scoreA: 3, scoreB: 2, round: 6 },
+      lives: [{ id: liveId, a: r1[5].a ? names24[r1[5].a - 1] : '?', b: r1[5].b ? names24[r1[5].b - 1] : '?', playing: true, scoreA: 3, scoreB: 2, round: 6 }] } }
+  }
   if (mode === 'podio') {
     const r1 = [m(1, 1, 1, 1, 8, 1, 13, 4, 'terminado'), m(2, 1, 2, 4, 5, 4, 13, 11, 'terminado'), m(3, 1, 3, 2, 7, 2, 13, 6, 'terminado'), m(4, 1, 4, 3, 6, 3, 13, 9, 'terminado')]
     const r2 = [m(5, 2, 1, 1, 4, 1, 13, 10, 'terminado'), m(6, 2, 2, 2, 3, 3, 9, 13, 'terminado')]

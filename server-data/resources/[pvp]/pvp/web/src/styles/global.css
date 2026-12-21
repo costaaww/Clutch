@@ -4304,3 +4304,43 @@ body.podium-view .watermark { display: none; }
 .ffa-killed b { color: #ff3b3b; font-weight: 900; letter-spacing: .06em; margin-right: 4px; }
 @keyframes ffa-killed { 0% { opacity: 0; transform: translate(-50%, 4px); } 6% { opacity: 1; transform: translate(-50%, 0); }
   80% { opacity: 1; } 100% { opacity: 0; } }
+/* ---------------------------------------------------------------- bracket v2 (21/12): mais limpo e fácil de ler
+   Cartões compactos (2 linhas), o id e o "ao vivo" por cima do cartão, vencedor destacado e o vencido esbatido,
+   conectores finos, byes numa linha discreta. Alturas fixas em px (CEF antigo). */
+.tn-bracket { gap: 34px; }
+.tn-round { min-width: 210px; max-width: 280px; }
+.tn-round-head { position: sticky; top: 0; z-index: 2; height: 26px; margin-bottom: 10px; border-bottom: 0; background: linear-gradient(180deg, var(--panel-solid) 70%, transparent);
+  font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.tn-slot.feeds::after, .tn-slot.feeds::before, .tn-in { border-color: rgba(255,255,255,.12) !important; }
+.tn-slot.feeds::after, .tn-in { width: 17px; }
+.tn-slot.feeds::after, .tn-slot.feeds::before { right: -17px; }
+.tn-in { left: -17px; }
+.tn-match { position: relative; overflow: visible; border-color: rgba(255,255,255,.07); border-radius: 5px; background: rgba(20, 24, 31, .95); }
+.tn-match.pendente { opacity: .55; }
+.tn-match.a_jogar { border-color: rgba(255, 79, 94, .55); box-shadow: 0 0 0 1px rgba(255, 79, 94, .18), 0 0 16px rgba(255, 79, 94, .12); }
+.tn-match-head { display: none; }
+.tn-match-tag { position: absolute; left: 2px; right: 2px; top: -14px; height: 12px; display: flex; align-items: center; justify-content: space-between; font-size: 9px; font-weight: 700; color: var(--muted); letter-spacing: .06em; pointer-events: none; }
+.tn-live-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-transform: uppercase; }
+.tn-live-dot.small { width: 6px; height: 6px; box-shadow: none; }
+.tn-team { height: 23px; padding: 0 9px; font-size: 12.5px; font-weight: 600; gap: 6px; }
+.tn-team + .tn-team { border-top: 1px solid rgba(255,255,255,.05); }
+.tn-team.won { color: #fff; font-weight: 800; background: rgba(61, 220, 151, .08); box-shadow: inset 2px 0 0 var(--ok); }
+.tn-team.lost { color: var(--muted); opacity: .55; }
+.tn-team.lost .tn-team-name { text-decoration: none; }
+.tn-team.tbd { color: rgba(255,255,255,.35); font-style: normal; font-weight: 500; }
+.tn-team.self { background: rgba(245, 185, 66, .12); box-shadow: inset 2px 0 0 var(--warn); }
+.tn-score { width: 20px; font-size: 12px; }
+.tn-watch-hint { padding: 2px 8px 4px; font-size: 9px; }
+/* Bye: uma linha discreta (sem cartão). */
+.tn-bye { width: 100%; height: 22px; display: flex; align-items: center; gap: 8px; padding: 0 9px; border: 1px dashed rgba(255,255,255,.07); border-radius: 5px; font-size: 11.5px; color: var(--muted); }
+.tn-bye.self { color: var(--warn); border-color: rgba(245, 185, 66, .35); }
+.tn-bye-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-bye-tag { font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; opacity: .7; }
+.tn-bracket-wrap { scroll-behavior: smooth; }
+/* Mudar o nome da equipa (lápis no "A tua equipa"). */
+.tn-rename { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 4px; color: var(--muted); }
+.tn-rename:hover { color: var(--text); background: rgba(255,255,255,.08); }
+.tn-rename-form { display: inline-flex; align-items: center; gap: 6px; }
+.tn-rename-form input { width: 200px; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: rgba(0,0,0,.35); color: var(--text); font: inherit; font-weight: 700; }
+.tn-rename-error { font-size: 12px; color: var(--accent); }
+.tn-round-body { padding-top: 8px; }
