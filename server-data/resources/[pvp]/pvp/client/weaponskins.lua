@@ -382,17 +382,17 @@ local function followClip(ped, r)
             local att = GetEntityAttachedTo(obj)
             if att == r.gun and set[GetEntityModel(obj)] then
                 gunClip = obj
-            elseif att == ped and reloading then -- o carregador na mão (qualquer objeto na mão durante o recarregar)
+            elseif att == ped and reloading and set[GetEntityModel(obj)] then -- o carregador na mão
                 handClip = obj
             end
         end
     end
     if gunClip then o.lastClip = gunClip end
     if o.lastClip and DoesEntityExist(o.lastClip) then SetEntityAlpha(o.lastClip, 0, false) end -- o carregador do GTA que cai
-    -- ao recarregar: o carregador que cai (o antigo, já solto), depois o da mão; fora disso, o da arma
+    -- ao recarregar: o carregador que a mão traz; fora disso (ou se a mão ainda não tem nenhum), o da arma
     local target
     if reloading then
-        target = handClip or (o.lastClip and DoesEntityExist(o.lastClip) and o.lastClip) or gunClip
+        target = handClip or gunClip -- sem carregador do GTA na mão: fica na arma (não segue o que cai, para não desaparecer)
     else
         target = gunClip
     end
