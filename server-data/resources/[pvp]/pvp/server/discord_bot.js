@@ -9,6 +9,7 @@
 //   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar confirmar:True / ver / reabrir | resultado | terminar
 //            | partida iniciar (uma de cada vez) | teste (1v1 do modo torneio) | caster adicionar/remover/lista   (só staff, server/tournament.lua)
 //   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
+//   Mensagem de estado do servidor (jogadores, partidas, restart) editada a cada minuto no canal pvp_status_canal.
 // /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
 // mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
 // /ruina e /staff: só quem tem um dos cargos de Config.Screens.Roles (os do painel dos ecrãs); as respostas só as vê quem
@@ -747,6 +748,141 @@ async function onInteraction(it) {
     } catch (e) { console.log(`${TAG} ${e.message}`); }
 }
 
+// ---------------------------------------------------------------- mensagem de estado do servidor (canal)
+// Convar pvp_status_canal: ID do canal onde o bot mantém UMA mensagem com o estado do servidor, editada a cada
+// minuto (por defeito o "server status" do Discord do Clutch; "0" desliga). O ID da mensagem fica em KVP; sem ele,
+// procura a última mensagem de estado do bot no canal antes de criar outra, para não haver repetidas.
+// pvp_status_connect: link do botão "Entrar no servidor". O "atualizado há X" mostra quando o servidor parou de
+// atualizar (com o servidor em baixo a mensagem deixa de mudar).
+
+const STATUS_KVP = 'pvp:discord:status';
+const STATUS_MARK = 'Clutch PvP · estado do servidor';
+const STATUS_EVERY = 60000;
+
+function statusChannel() {
+    const id = GetConvar('pvp_status_canal', '1582402622294466791');
+    return /^\d{17,20}$/.test(id) ? id : '';
+}
+
+function fmtUptime(secs) {
+    const m = Math.floor(Math.max(0, secs) / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    if (d > 0) return `${d} d ${h % 24} h`;
+    if (h > 0) return `${h} h ${String(m % 60).padStart(2, '0')} min`;
+    return `${m} min`;
+}
+
+function statusData() {
+    try { return global.exports[RES].serverStatus() || null; } catch (e) { return null; }
+}
+
+function statusEmbed(st) {
+    const now = Math.floor(Date.now() / 1000);
+    if (!st) {
+        return { color: 0xff4f5e, title: '🟠 Clutch PvP · a arrancar', description: `O servidor está a ligar.\nAtualizado <t:${now}:R>`,
+            footer: { text: STATUS_MARK } };
+    }
+    const c = st.counts || {};
+    const players = Math.max(Number(st.connected || 0), Number(c.players || 0));
+    const max = Number(st.max || 0);
+    const loading = Math.max(0, players - Number(c.players || 0));
+    const head = st.staffOnly ? '🟠 Clutch PvP · só staff' : '🟢 Clutch PvP · online';
+    const lines = [`**${players}${max > 0 ? ` / ${max}` : ''}** jogadores online`];
+    if (st.staffOnly) lines.push(`🔒 Entrada só para a staff${st.reopen ? ` · voltamos a abrir às ${clean(st.reopen, 16)}` : ''}`);
+    if (st.restartAt) lines.push(`🔁 Restart agendado <t:${st.restartAt}:R> (<t:${st.restartAt}:t>)`);
+    lines.push(`Atualizado <t:${now}:R>`);
+    const fields = [
+        { name: '🏠 Lobby', value: String(c.lobby || 0), inline: true },
+        { name: '🔎 Na fila', value: String(c.queue || 0), inline: true },
+        { name: '⚔️ Em partida', value: String(c.match || 0), inline: true },
+        { name: '🧟 Ruína', value: String(c.ruin || 0), inline: true },
+    ];
+    if (loading > 0) fields.push({ name: '⏳ A entrar', value: String(loading), inline: true });
+    fields.push({ name: '⏱️ Ligado há', value: fmtUptime(Number(st.uptime || 0)), inline: true });
+    const matches = arr(st.matches);
+    let text = '';
+    if (matches.length === 0) text = 'Nenhuma partida agora.';
+    else {
+        let shown = 0;
+        for (const m of matches) {
+            const line = `**${clean(m.mode || '?', 16)}** · ${clean(m.map || '?', 24)} · ${m.phase === 'loading' ? 'a carregar' : `ronda ${m.round || 1}`}` +
+                ` · ${m.a || 0}–${m.d || 0} · ${m.players || 0} jog.${m.spectators ? ` · 👁️ ${m.spectators}` : ''}`;
+            if (text.length + line.length + 1 > 1000) break;
+            text += (text ? '\n' : '') + line;
+            shown++;
+        }
+        if (shown < matches.length) text += `\n… e mais ${matches.length - shown}`;
+    }
+    fields.push({ name: `🎮 Partidas a decorrer (${matches.length})`, value: text, inline: false });
+    return { color: st.staffOnly ? 0xff9f1c : 0x3ddc84, title: head, description: lines.join('\n'), fields,
+        footer: { text: `${STATUS_MARK} · atualiza a cada minuto` }, timestamp: new Date().toISOString() };
+}
+
+function statusBody() {
+    const body = { embeds: [statusEmbed(statusData())], allowed_mentions: { parse: [] } };
+    const link = GetConvar('pvp_status_connect', 'https://cfx.re/join/7b3ko8r');
+    if (/^https:\/\/\S+$/.test(link)) {
+        body.components = [{ type: 1, components: [{ type: 2, style: 5, label: 'Entrar no servidor', emoji: { name: '🎮' }, url: link }] }];
+    }
+    return body;
+}
+
+function statusSaved(channel) {
+    try {
+        const v = JSON.parse(GetResourceKvpString(STATUS_KVP) || 'null');
+        return v && v.channel === channel ? v.message : null;
+    } catch (e) { return null; }
+}
+
+/** Última mensagem de estado deste bot no canal (se o KVP se perdeu). */
+async function statusFind(channel) {
+    const me = await rest('GET', '/users/@me');
+    const list = await rest('GET', `/channels/${channel}/messages?limit=50`);
+    const found = (list || []).find((m) => m.author && me && m.author.id === me.id
+        && (m.embeds || []).some((e) => e.footer && String(e.footer.text || '').startsWith(STATUS_MARK)));
+    return found ? found.id : null;
+}
+
+let statusMessage = null;
+let statusBusy = false;
+let statusFails = 0;
+
+async function updateStatusChannel() {
+    const channel = statusChannel();
+    if (!channel || !token || statusBusy) return;
+    statusBusy = true;
+    try {
+        const body = statusBody();
+        if (!statusMessage) statusMessage = statusSaved(channel) || await statusFind(channel);
+        if (statusMessage) {
+            try { await rest('PATCH', `/channels/${channel}/messages/${statusMessage}`, body); statusFails = 0; return; } catch (e) {
+                if (!/HTTP 404/.test(e.message)) throw e; // apagada: cria outra
+                statusMessage = null;
+            }
+        }
+        const msg = await rest('POST', `/channels/${channel}/messages`, body);
+        if (msg && msg.id) {
+            statusMessage = String(msg.id);
+            SetResourceKvp(STATUS_KVP, JSON.stringify({ channel, message: statusMessage }));
+            console.log(`${TAG} mensagem de estado criada no canal ${channel}`);
+        }
+        statusFails = 0;
+    } catch (e) {
+        statusFails++;
+        if (statusFails === 1 || statusFails % 30 === 0) console.log(`${TAG} não consegui atualizar a mensagem de estado: ${e.message}`);
+    } finally { statusBusy = false; }
+}
+
+let statusTimer = null;
+function startStatus() {
+    if (!statusChannel() || statusTimer) return;
+    setTimeout(() => updateStatusChannel(), 10000); // deixa o pvp carregar os jogadores primeiro
+    statusTimer = setInterval(() => updateStatusChannel(), STATUS_EVERY);
+}
+
+on('onResourceStop', (resource) => {
+    if (resource === RES && statusTimer) { clearInterval(statusTimer); statusTimer = null; }
+});
+
 // ---------------------------------------------------------------- gateway
 
 const FATAL = { 4004: 'token inválido', 4010: 'shard inválido', 4011: 'precisa de shards', 4012: 'versão da API inválida', 4013: 'intents inválidos', 4014: 'intents não autorizados' };
@@ -864,6 +1000,7 @@ on('onResourceStop', (resource) => {
 
 setTimeout(() => {
     token = GetConvar('discord:botToken', '');
+    if (token && typeof fetch === 'function') startStatus(); // a mensagem de estado só precisa da API REST
     if (GetConvar('pvp_discord_comandos', '1') === '0') return console.log(`${TAG} comandos desligados (pvp_discord_comandos 0)`);
     if (!token) return console.log(`${TAG} falta a convar discord:botToken; o /playtime fica desligado`);
     if (typeof WebSocket !== 'function' || typeof fetch !== 'function') {
@@ -874,6 +1011,6 @@ setTimeout(() => {
 
 // Para testes fora do FXServer (node): module.exports só existe aí.
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { playtimeCommand, jogadoresCommand, formatTime, clean, ruinaCommand, staffCommand, autocompleteChoices, isStaff, COMMANDS,
+    module.exports = { statusEmbed, playtimeCommand, jogadoresCommand, formatTime, clean, ruinaCommand, staffCommand, autocompleteChoices, isStaff, COMMANDS,
         torneioCommand, torneioChoices, bracketEmbed, teamsEmbed, tourneySub };
 }
