@@ -1,6 +1,7 @@
 import { Avatar } from '../components/Avatar'
 import { t } from '../i18n'
 import { useEffect, useState } from 'react'
+import { fetchNui, isBrowser, useNuiEvent } from '../hooks/useNui'
 import { RankBadge, rankLabel } from '../components/RankBadge'
 import { timeLeft } from './ShopPage'
 import type { Leaderboard, LeaderboardEntry, Profile, RankDef, Result } from '../types'
@@ -13,15 +14,51 @@ interface Props {
 
 type View = 'all' | 'near'
 
+/** Posição de um lugar do pódio no ecrã (0-1): por cima da cabeça (x, y) e no meio da frente da plataforma (bx, by). */
+interface PodiumPlate { place: number; x: number; y: number; bx: number; by: number }
+
+// No browser não há cena 3D: o pódio de exemplo fica onde o jogo o põe (client/podium.lua, câmara horizontal a 11 m).
+const DEMO_PLATES: PodiumPlate[] = [
+  { place: 1, x: 0.5, y: 0.203, bx: 0.5, by: 0.536 },
+  { place: 2, x: 0.388, y: 0.24, bx: 0.379, by: 0.556 },
+  { place: 3, x: 0.612, y: 0.271, bx: 0.621, by: 0.573 },
+]
+// Plataformas de exemplo (fração do ecrã): topo e largura iguais às do jogo.
+const DEMO_BLOCKS = [
+  { place: 1, x: 0.5, top: 0.476 },
+  { place: 2, x: 0.379, top: 0.516 },
+  { place: 3, x: 0.621, top: 0.55 },
+]
+const DEMO_FLOOR = 0.596
+
 const winRate = (e: LeaderboardEntry) => (e.wins + e.losses ? Math.round((e.wins / (e.wins + e.losses)) * 100) : 0)
 /** Quantos lugares acima e abaixo do jogador mostra a vista "Perto de mim". */
 const NEAR = 5
 
-/** Ranking geral: um só MMR para todas as partidas competitivas (1v1, 2v2 e 5v5). */
+/**
+ * Pódio 3D (client/podium.lua): pede ao jogo os 3 primeiros com a aparência deles numa câmara própria e recebe
+ * a posição de cada lugar no ecrã. Enquanto existe, o fundo da NUI abre-se em cima (classe podium-view no body).
+ */
+function usePodium() {
+  const [plates, setPlates] = useState<PodiumPlate[]>(isBrowser ? DEMO_PLATES : [])
+  useNuiEvent<PodiumPlate[]>('ranking:podiumPlates', data => setPlates(Array.isArray(data) ? data : []))
+  useEffect(() => {
+    document.body.classList.add('podium-view')
+    fetchNui('ranking:podium', { show: true })
+    return () => {
+      document.body.classList.remove('podium-view')
+      fetchNui('ranking:podium', { show: false })
+    }
+  }, [])
+  return plates
+}
+
+/** Ranking geral: pódio do top 3 em cima, a tabela em baixo (um só MMR para 1v1, 2v2 e 5v5). */
 export function RankingPage({ profile, ranks, run }: Props) {
   const [board, setBoard] = useState<Leaderboard | null>(null)
   const [query, setQuery] = useState('')
   const [view, setView] = useState<View>('all')
+  const plates = usePodium()
 
   useEffect(() => {
     let alive = true
@@ -46,10 +83,11 @@ export function RankingPage({ profile, ranks, run }: Props) {
   let list = top
   if (near && me) list = list.filter(e => Math.abs(e.position - me.position) <= NEAR)
   if (q) list = list.filter(e => e.name.toLowerCase().includes(q))
-  const showTop3 = !q && !near && top.length > 0
-  const rows = showTop3 ? list.slice(3) : list
-  // A linha do jogador fica fixa em baixo quando não aparece no que está à vista.
-  const pinMe = !!board && !rows.some(e => e.self) && !(showTop3 && top.slice(0, 3).some(e => e.self))
+  // Os 3 primeiros estão no pódio: a tabela começa no 4.º (a não ser a procurar ou em "Perto de mim").
+  const rows = !q && !near ? list.slice(3) : list
+  // A linha do jogador fica fixa em baixo quando não aparece no que está à vista (nem no pódio).
+  const onPodium = !q && !near && top.slice(0, 3).some(e => e.self)
+  const pinMe = !!board && !rows.some(e => e.self) && !onPodium
 
   // Quanto falta para passar o jogador logo acima (só se ele estiver no top enviado pelo servidor).
   const above = me && me.position > 1 ? top.find(e => e.position === me.position - 1) : undefined
@@ -60,46 +98,77 @@ export function RankingPage({ profile, ranks, run }: Props) {
 
   return (
     // Cor do rank com transparência em hex de 8 dígitos (o CEF do FiveM pode não ter color-mix).
-    <div className="rb" style={{ ['--rank' as string]: rank.color, ['--rank-soft' as string]: `${rank.color}1f`, ['--rank-mid' as string]: `${rank.color}66` }}>
-      {/* O teu cartão: rank, progresso e estatísticas numa só faixa. */}
-      <section className="rb-me">
-        <div className="rb-me-rank">
-          <RankBadge rank={rank} size={84} />
-          <div className="rb-me-title">
-            <span className="rb-kicker">{t('Rank atual')}</span>
-            <b className="rb-rank-name">{rankLabel(rank)}</b>
-            <span className="rb-mmr"><span className="mono">{rank.mmr}</span> MMR</span>
-          </div>
+    <div className="rk" style={{ ['--rank' as string]: rank.color, ['--rank-soft' as string]: `${rank.color}24` }}>
+      {isBrowser && <DemoStage />}
+
+      {/* Pódio: nome, rank e MMR por cima de cada lugar; número grande na frente de cada plataforma. */}
+      <div className="rk-podium">
+        {plates.map(p => {
+          const e = top[p.place - 1]
+          return (
+            <div key={p.place}>
+              <div className={`rk-plate m${p.place} ${e?.self ? 'self' : ''}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, animationDelay: `${0.15 + (p.place - 1) * 0.12}s` }}>
+                {e ? (
+                  <>
+                    {p.place === 1 && <span className="rk-crown"><TrophyIcon /> {t('Campeão da temporada')}</span>}
+                    <div className="rk-plate-id">
+                      <Avatar src={e.avatar} name={e.name} size={p.place === 1 ? 34 : 28} />
+                      <b className="rk-plate-name">{e.name}</b>
+                    </div>
+                    <div className="rk-plate-rank">
+                      <RankBadge rank={e.rank} size={p.place === 1 ? 22 : 18} />
+                      <span style={{ color: e.rank.color }}>{rankLabel(e.rank)}</span>
+                      <span className="rk-plate-mmr mono">{e.mmr} <small>MMR</small></span>
+                    </div>
+                  </>
+                ) : board ? <span className="rk-plate-empty">{t('Lugar livre')}</span> : null}
+              </div>
+              <span className={`rk-place-num m${p.place}`} style={{ left: `${p.bx * 100}%`, top: `${p.by * 100}%` }}>{p.place}</span>
+            </div>
+          )
+        })}
+      </div>
+
+      <header className="rk-head">
+        <div className="rk-title">
+          <span className="rk-kicker">{t('Classificação geral')}</span>
+          <h2>Ranking</h2>
+          {board?.season && <span className="rk-season">{t(board.season.name)} · {t('Termina em {0}', timeLeft(board.season.endsIn))}</span>}
         </div>
 
-        <div className="rb-me-progress">
-          <div className="rb-progress-top">
-            <span>{rank.toNext !== undefined
-              ? <><span className="mono">{rank.toNext}</span> {t('pontos para a próxima divisão')}</>
-              : t('Rank máximo alcançado')}</span>
-            {next && <span className="rb-next"><RankBadge rank={next} size={18} /> {t(next.name)} · <span className="mono">{next.min}</span></span>}
+        <section className="rk-me">
+          <RankBadge rank={rank} size={64} />
+          <div className="rk-me-info">
+            <div className="rk-me-top">
+              <b className="rk-me-rank">{rankLabel(rank)}</b>
+              <span className="rk-me-pos mono">{me ? `#${me.position}` : '—'}</span>
+            </div>
+            <div className="rk-me-bar"><i style={{ width: `${Math.round(rank.progress * 100)}%` }} /></div>
+            <div className="rk-me-sub">
+              <span><span className="mono">{rank.mmr}</span> MMR</span>
+              <span>{rank.toNext !== undefined
+                ? <><span className="mono">{rank.toNext}</span> {t('para a próxima divisão')}</>
+                : t('Rank máximo alcançado')}</span>
+            </div>
+            <div className="rk-me-foot">
+              <span>{board ? gap : ''}</span>
+              {next && <span className="rk-next"><RankBadge rank={next} size={14} /> {t(next.name)} · <span className="mono">{next.min}</span></span>}
+            </div>
+            <div className="rk-me-stats">
+              <span><b className="mono">{stats.wins}</b>V</span>
+              <span><b className="mono">{stats.losses}</b>D</span>
+              <span><b className="mono">{stats.winRate}%</b>WR</span>
+              <span><b className="mono">{stats.kd.toFixed(2)}</b>K/D</span>
+              <span><b className="mono">{stats.peakMmr}</b>{t('Pico')}</span>
+            </div>
           </div>
-          <div className="rb-bar"><i style={{ width: `${Math.round(rank.progress * 100)}%` }} /></div>
-          <div className="rb-gap">{board ? gap : ''}</div>
-        </div>
+        </section>
+      </header>
 
-        <div className="rb-stats">
-          <Stat label={t('Posição')} value={me ? `#${me.position}` : '—'} accent />
-          <Stat label={t('V / D')} value={`${stats.wins} / ${stats.losses}`} />
-          <Stat label="Win Rate" value={`${stats.winRate}%`} />
-          <Stat label="K/D" value={stats.kd.toFixed(2)} />
-          <Stat label={t('Melhor sequência')} value={stats.bestStreak} />
-          <Stat label={t('MMR máximo')} value={stats.peakMmr} />
-        </div>
-      </section>
-
-      <section className="rb-board">
-        <header className="rb-head">
-          <div className="rb-head-title">
-            <h3>{t('Classificação geral')}</h3>
-            {board?.season && <span className="rb-season">{t(board.season.name)} · {t('Termina em {0}', timeLeft(board.season.endsIn))}</span>}
-          </div>
-          <div className="rb-tools">
+      <section className="rk-board">
+        <header className="rk-board-head">
+          <h3>{q || near ? t('Resultados') : t('Do 4.º lugar para baixo')}</h3>
+          <div className="rk-tools">
             {meInTop && (
               <div className="rb-seg">
                 <button className={view === 'all' ? 'active' : ''} onClick={() => setView('all')}>{t('Top {0}', top.length)}</button>
@@ -107,39 +176,33 @@ export function RankingPage({ profile, ranks, run }: Props) {
               </div>
             )}
             {top.length > 0 && (
-              <input className="rb-search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Procurar jogador')} maxLength={20} spellCheck={false} />
+              <input className="rk-search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Procurar jogador')} maxLength={20} spellCheck={false} />
             )}
           </div>
         </header>
 
-        {showTop3 && (
-          <div className="rb-top3">
-            {top.slice(0, 3).map(e => <TopCard key={e.position} entry={e} />)}
-          </div>
-        )}
-
-        <div className="rb-row rb-cols">
+        <div className="rk-row rk-cols">
           <span>#</span><span>{t('Jogador')}</span><span>{t('Rank')}</span><span className="num">MMR</span><span className="num">{t('Partidas')}</span><span>Win Rate</span>
         </div>
-        <div className="rb-list">
-          {!board && Array.from({ length: 8 }, (_, i) => <div key={i} className="rb-row rb-skeleton" />)}
+        <div className="rk-list">
+          {!board && Array.from({ length: 6 }, (_, i) => <div key={i} className="rk-row rk-skeleton" />)}
           {board && top.length === 0 && (
-            <div className="rb-empty">
+            <div className="rk-empty">
               <b>{t('Ainda ninguém jogou partidas competitivas.')}</b>
               <span>{t('Joga uma partida competitiva para seres o primeiro da tabela.')}</span>
             </div>
           )}
-          {rows.map(e => <Row key={e.position} entry={e} />)}
-          {board && top.length > 0 && rows.length === 0 && !showTop3 && <div className="rb-empty"><span>{t('Nenhum jogador com esse nome no top.')}</span></div>}
+          {rows.map((e, i) => <Row key={e.position} entry={e} index={i} />)}
+          {board && top.length > 0 && rows.length === 0 && (q || near) && <div className="rk-empty"><span>{t('Nenhum jogador com esse nome no top.')}</span></div>}
         </div>
 
         {pinMe && (
-          <div className="rb-pinned">
-            {me ? <Row entry={me} /> : (
-              <div className="rb-row self">
-                <span className="rb-pos mono">—</span>
-                <span className="rb-player"><Avatar name={profile.name} size={26} /><span className="rb-player-name">{profile.name}</span></span>
-                <span className="rb-unranked">{t('Sem classificação: joga uma partida competitiva')}</span>
+          <div className="rk-pinned">
+            {me ? <Row entry={me} index={0} /> : (
+              <div className="rk-row self">
+                <span className="rk-pos mono">—</span>
+                <span className="rk-player"><Avatar name={profile.name} size={26} /><span className="rk-player-name">{profile.name}</span><span className="rk-you">{t('Tu')}</span></span>
+                <span className="rk-unranked">{t('Sem classificação: joga uma partida competitiva')}</span>
               </div>
             )}
           </div>
@@ -149,44 +212,44 @@ export function RankingPage({ profile, ranks, run }: Props) {
   )
 }
 
-/** Top 3: cartões discretos lado a lado; a cor da medalha só no número e na borda de cima. */
-function TopCard({ entry }: { entry: LeaderboardEntry }) {
-  return (
-    <div className={`rb-top m${entry.position} ${entry.self ? 'self' : ''}`}>
-      <span className="rb-top-pos mono">{entry.position}</span>
-      <Avatar src={entry.avatar} name={entry.name} size={44} />
-      <div className="rb-top-info">
-        <b className="rb-top-name">{entry.name}</b>
-        <span className="rb-top-rank"><RankBadge rank={entry.rank} size={16} /><span style={{ color: entry.rank.color }}>{rankLabel(entry.rank)}</span></span>
-      </div>
-      <div className="rb-top-mmr"><b className="mono">{entry.mmr}</b><span>MMR</span></div>
-    </div>
-  )
-}
-
-function Row({ entry }: { entry: LeaderboardEntry }) {
+function Row({ entry, index }: { entry: LeaderboardEntry; index: number }) {
   const wr = winRate(entry)
   const medal = entry.position <= 3 ? ` m${entry.position}` : ''
   return (
-    <div className={`rb-row ${entry.self ? 'self' : ''}`}>
-      <span className={`rb-pos mono${medal}`}>{entry.position}</span>
-      <span className="rb-player"><Avatar src={entry.avatar} name={entry.name} size={26} /><span className="rb-player-name">{entry.name}</span></span>
-      <span className="rb-rank"><RankBadge rank={entry.rank} size={22} /><span style={{ color: entry.rank.color }}>{rankLabel(entry.rank)}</span></span>
-      <span className="num mono">{entry.mmr}</span>
-      <span className="num rb-games"><span className="mono">{entry.wins + entry.losses}</span><small className="mono">{entry.wins}V · {entry.losses}D</small></span>
-      <span className="rb-wr">
-        <span className={`rb-wr-bar ${wr >= 50 ? 'good' : 'bad'}`}><i style={{ width: `${wr}%` }} /></span>
+    <div className={`rk-row ${entry.self ? 'self' : ''}`} style={{ animationDelay: `${Math.min(index, 12) * 0.03}s` }}>
+      <span className={`rk-pos mono${medal}`}>{entry.position}</span>
+      <span className="rk-player">
+        <Avatar src={entry.avatar} name={entry.name} size={26} />
+        <span className="rk-player-name">{entry.name}</span>
+        {entry.self && <span className="rk-you">{t('Tu')}</span>}
+      </span>
+      <span className="rk-rank"><RankBadge rank={entry.rank} size={22} /><span style={{ color: entry.rank.color }}>{rankLabel(entry.rank)}</span></span>
+      <span className="num mono rk-mmr">{entry.mmr}</span>
+      <span className="num rk-games"><span className="mono">{entry.wins + entry.losses}</span><small className="mono">{entry.wins}V · {entry.losses}D</small></span>
+      <span className="rk-wr">
+        <span className={`rk-wr-bar ${wr >= 50 ? 'good' : 'bad'}`}><i style={{ width: `${wr}%` }} /></span>
         <span className="mono">{wr}%</span>
       </span>
     </div>
   )
 }
 
-function Stat({ label, value, accent }: { label: string; value: string | number; accent?: boolean }) {
+function TrophyIcon() {
   return (
-    <div className={`rb-stat ${accent ? 'accent' : ''}`}>
-      <b className="mono">{value}</b>
-      <span>{label}</span>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" />
+    </svg>
+  )
+}
+
+/** Só no browser: fundo e plataformas de exemplo no lugar da cena 3D do jogo (sem PEDs). */
+function DemoStage() {
+  return (
+    <div className="rk-demo" aria-hidden="true">
+      <div className="rk-demo-floor" style={{ top: `${DEMO_FLOOR * 100}%` }} />
+      {DEMO_BLOCKS.map(b => (
+        <div key={b.place} className={`rk-demo-block m${b.place}`} style={{ left: `${b.x * 100}%`, top: `${b.top * 100}%`, height: `${(DEMO_FLOOR - b.top) * 100}%` }} />
+      ))}
     </div>
   )
 }

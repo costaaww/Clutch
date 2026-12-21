@@ -1611,6 +1611,7 @@ local function finishGame(game)
             mmrBefore = pl.mmrBefore,
             mmrAfter = pl.mmrAfter,
             rank = Ranks.FromMMR(pl.mmrAfter),
+            rankBefore = Ranks.FromMMR(pl.mmrBefore), -- ecrã final: a barra do rank anima de antes para depois
             mmrLines = pl.mmrLines,
             stats = { kills = pl.kills, deaths = pl.deaths, assists = pl.assists, headshots = pl.headshots,
                 damage = math.floor(pl.damage or 0), mvp = pl.mvp or false },

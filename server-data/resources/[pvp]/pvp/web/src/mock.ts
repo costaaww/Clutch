@@ -8,6 +8,7 @@ const rank = (id: string, name: string, color: string, mmr: number, division: nu
 
 
 let data: LobbyOpen
+const PREVIEW_SKIP_NAME = ['resultado', 'aba'].some(k => new URLSearchParams(window.location.search).has(k))
 
 /** Simula as respostas do servidor no browser: procura → partida → banimentos. */
 const skin = (weapon: string, weaponLabel: string, theme: string, label: string, rarity: string, color: string, price: number, owned = false): ShopItem =>
@@ -554,7 +555,7 @@ export function loadMock() {
     profile: {
       id: 1,
       name: 'Jogador #1',
-      needsName: true,
+      needsName: !PREVIEW_SKIP_NAME, // pré-visualizações do Ranking (?resultado, ?aba=ranking) saltam o nome
       coins: 2450,
       mmr: 1340,
       rank: rank('gold', 'Ouro', '#e6b84a', 1340, 2, 0.4),
@@ -606,7 +607,7 @@ export function loadMock() {
   document.body.classList.add('browser-preview')
   emitNui('lobby:open', data)
   emitNui('lobby:nameplates', [{ id: 1, x: 0.5, y: 0.3 }, { id: 12, x: 0.4, y: 0.33 }, { id: 15, x: 0.6, y: 0.33 }])
-  setTimeout(() => emitNui('party:invited', { partyId: 99, from: { id: 4, pid: 18, name: 'Kaze' }, expiresIn: 60 }), 1200)
+  if (!PREVIEW_SKIP_NAME) setTimeout(() => emitNui('party:invited', { partyId: 99, from: { id: 4, pid: 18, name: 'Kaze' }, expiresIn: 60 }), 1200)
 }
 
 // Pré-visualização: K simula a minha morte e mostra o relatório de combate (no jogo vem do servidor).
@@ -792,3 +793,40 @@ if (new URLSearchParams(window.location.search).get('jogo') === 'compra') setTim
   mockBuy = true
   setTimeout(() => emitNui('game:buy', true), 300)
 }, 1200)
+
+// Pré-visualização do ecrã final: ?resultado=vitoria (sobe de Prata III para Ouro I) ou ?resultado=derrota
+// (desce de Platina I para Ouro III); &t=ms congela a animação da barra do rank nesse instante.
+const mockResultKind = new URLSearchParams(window.location.search).get('resultado')
+if (mockResultKind) {
+  const wait = setInterval(() => { // espera pelo lobby simulado (loadMock) para o App já estar a ouvir
+    if (!data) return
+    clearInterval(wait)
+    const win = mockResultKind !== 'derrota'
+    const full = (r: Rank, min: number, toNext: number) => ({ ...r, min, toNext })
+    const before = win ? full(rank('silver', 'Prata', '#b4bec8', 742, 3, 0.9), 500, 8) : full(rank('platinum', 'Platina', '#46c1c4', 1012, 1, 0.14), 1000, 72)
+    const after = win ? full(rank('gold', 'Ouro', '#e6b84a', 775, 1, 0.3), 750, 59) : full(rank('gold', 'Ouro', '#e6b84a', 992, 3, 0.9), 750, 8)
+    const players = ['Tomás', 'Rafa', 'Inês', 'Kaze', 'Leo'].map((name, i) => ({ id: i === 0 ? 1 : 40 + i, name, alive: true, kills: 7 - i, deaths: 3 + i % 2, assists: i, money: 0, mvp: win && i === 0 }))
+    const enemies = ['Nyx', 'Vortex', 'Duarte', 'Sara', 'Miguel'].map((name, i) => ({ id: 60 + i, name, alive: true, kills: 5 - i, deaths: 4, assists: 1, money: 0, mvp: !win && i === 0 }))
+    emitNui('game:result', {
+      won: win, winner: win ? 'attackers' : 'defenders', myTeam: 'attackers', score: win ? { attackers: 13, defenders: 9 } : { attackers: 8, defenders: 13 },
+      map: 'Pedreira', mode: '5v5', mmrBefore: before.mmr, mmrAfter: after.mmr, rankBefore: before, rank: after,
+      mmrLines: win
+        ? [{ label: 'Vitória', value: 25 }, { label: 'Abates ({0})', arg: 7, value: 7 }, { label: 'MVP da partida', value: 3 }, { label: 'Limite do bónus ({0})', arg: 8, value: -2 }]
+        : [{ label: 'Derrota', value: -20 }],
+      stats: win ? { kills: 7, deaths: 3, assists: 2, headshots: 4, damage: 1284, mvp: true } : { kills: 4, deaths: 6, assists: 3, headshots: 1, damage: 702, mvp: false },
+      xp: win ? 250 : 100,
+      drops: win ? mockDrops(2) : undefined,
+      teams: { attackers: players, defenders: enemies },
+    })
+  }, 150)
+}
+
+// ?aba=ranking: abre a aba Ranking (clica no separador da barra de topo).
+if (new URLSearchParams(window.location.search).get('aba') === 'ranking') {
+  const wait = setInterval(() => {
+    const tab = [...document.querySelectorAll('button')].find(b => b.textContent?.trim().toLowerCase() === 'ranking')
+    if (!tab) return
+    clearInterval(wait)
+    tab.click()
+  }, 150)
+}

@@ -68,6 +68,7 @@ server_scripts {
 client_scripts {
     'client/appearance.lua',
     'client/lobby.lua',
+    'client/podium.lua', -- pódio 3D do top 3 na aba Ranking
     'client/main.lua',
     'client/party.lua',
     'client/matchmaking.lua',

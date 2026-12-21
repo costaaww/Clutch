@@ -1,6 +1,7 @@
 import { t } from '../i18n'
-import { useEffect, useState } from 'react'
-import type { GameResult, MatchDrop, Result } from '../types'
+import { useEffect, useRef, useState } from 'react'
+import type { GameResult, MatchDrop, Rank, Result } from '../types'
+import { isBrowser } from '../hooks/useNui'
 import { FlagIcon } from './Icons'
 import { ReportModal } from './ReportModal'
 import { otherSide, TeamTable } from './GameHud'
@@ -56,6 +57,106 @@ function Rewards({ drops }: { drops: MatchDrop[] }) {
   )
 }
 
+// ---------------------------------------------------------------- barra do rank animada
+// Linha do tempo (ms desde que o ecrã abre): espera, a barra anda de antes para depois e, se mudar de divisão,
+// enche (ou esvazia) até ao fim, troca o emblema com um brilho e continua na divisão nova. Tudo com ease.
+const RANK_START = 1000
+const RANK_FILL = 1500 // sem mudar de divisão
+const RANK_A = 1100 // até ao limite da divisão
+const RANK_PAUSE = 550 // troca do emblema
+const RANK_B = 1000 // na divisão nova
+const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2)
+const easeOut = (x: number) => 1 - Math.pow(1 - x, 3)
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+/** Pré-visualização no browser: ?t=ms congela a animação nesse instante (prints). */
+const FROZEN = isBrowser ? Number(new URLSearchParams(window.location.search).get('t') ?? NaN) : NaN
+
+interface RankFrame { pct: number; trail: number; rank: Rank; mmr: number; shown: number; swapped: boolean; done: boolean }
+
+/** Estado da barra no instante ms (função pura: o mesmo instante dá sempre o mesmo frame). */
+function rankFrame(before: Rank, after: Rank, mmrBefore: number, mmrAfter: number, ms: number): RankFrame {
+  const delta = mmrAfter - mmrBefore
+  const crossed = before.id !== after.id || (before.division ?? 0) !== (after.division ?? 0)
+  const up = delta >= 0
+  const p0 = clamp01(before.progress), p1 = clamp01(after.progress)
+  const total = crossed ? RANK_A + RANK_PAUSE + RANK_B : RANK_FILL
+  const e = ms - RANK_START
+  const overall = easeInOut(clamp01(e / total))
+  const mmr = Math.round(mmrBefore + delta * overall)
+  const shown = Math.round(delta * overall)
+  if (!crossed) {
+    const pct = p0 + (p1 - p0) * overall
+    return { pct, trail: up ? pct : p0, rank: after, mmr, shown, swapped: false, done: e >= total }
+  }
+  const edge = up ? 1 : 0
+  if (e < RANK_A) {
+    const k = easeInOut(clamp01(e / RANK_A))
+    const pct = p0 + (edge - p0) * k
+    return { pct, trail: up ? pct : p0, rank: before, mmr, shown, swapped: false, done: false }
+  }
+  const k = easeOut(clamp01((e - RANK_A - RANK_PAUSE) / RANK_B))
+  const start = 1 - edge
+  const pct = start + (p1 - start) * k
+  return { pct, trail: up ? pct : start, rank: after, mmr, shown, swapped: true, done: e >= total }
+}
+
+/** Rank em destaque: emblema, divisão, barra a encher/esvaziar com o MMR ganho ou perdido e a subida/descida. */
+function RankProgress({ before, after, mmrBefore, mmrAfter }: { before: Rank; after: Rank; mmrBefore: number; mmrAfter: number }) {
+  const [ms, setMs] = useState(Number.isFinite(FROZEN) ? FROZEN : 0)
+  const startRef = useRef(0)
+  useEffect(() => {
+    if (Number.isFinite(FROZEN)) return
+    let frame = 0
+    const tick = (now: number) => {
+      if (!startRef.current) startRef.current = now
+      const e = now - startRef.current
+      setMs(e)
+      if (e < RANK_START + RANK_A + RANK_PAUSE + RANK_B + 200) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  const f = rankFrame(before, after, mmrBefore, mmrAfter, ms)
+  const delta = mmrAfter - mmrBefore
+  const up = delta >= 0
+  const tierChanged = before.id !== after.id
+  const crossed = tierChanged || (before.division ?? 0) !== (after.division ?? 0)
+  const label = !crossed ? '' : tierChanged ? t(up ? 'Promovido a {0}' : 'Despromovido para {0}', t(after.name))
+    : t(up ? 'Subiste de divisão' : 'Desceste de divisão')
+  const r = f.rank
+  const toNext = f.done ? r.toNext : undefined
+
+  return (
+    <section className={`rsr ${up ? 'up' : 'down'} ${f.swapped ? 'swapped' : ''}`} style={{ '--rc': r.color } as React.CSSProperties}>
+      <div className="rsr-badge" key={`${r.id}${r.division ?? 0}`}>
+        <RankBadge rank={r} size={118} />
+      </div>
+      <div className="rsr-main">
+        <div className="rsr-top">
+          <div className="rsr-title">
+            <span className="rsr-kicker">{t('Rank competitivo')}</span>
+            <b className="rsr-name" key={r.id + (r.division ?? 0)}>{t(r.name)} {r.divisionLabel}</b>
+          </div>
+          <div className={`rsr-delta mono ${up ? 'up' : 'down'}`}>
+            <b>{signed(f.shown)}</b><small>MMR</small>
+          </div>
+        </div>
+        <div className="rsr-bar">
+          <i className="rsr-trail" style={{ width: `${Math.max(f.trail, f.pct) * 100}%` }} />
+          <i className="rsr-fill" style={{ width: `${f.pct * 100}%` }} />
+          <span className="rsr-head" style={{ left: `${f.pct * 100}%` }} />
+        </div>
+        <div className="rsr-foot">
+          <span className="mono rsr-mmr">{f.mmr} MMR</span>
+          {f.swapped && label && <span className={`rsr-change ${up ? 'up' : 'down'}`}>{label}</span>}
+          <span className="rsr-next">{toNext !== undefined && toNext > 0 ? t('faltam {0} para subir', toNext) : r.toNext === undefined && f.done ? t('Rank máximo') : ''}</span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
   const [reporting, setReporting] = useState(false)
   const [details, setDetails] = useState(false)
@@ -76,11 +177,18 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
 
   return (
     <div className={`result ${result.won ? 'win' : 'loss'}`}>
+      {/* Logo do Clutch PvP grande e suave ao fundo. */}
+      <div className="res-logo" aria-hidden="true"><img src="./logo.webp" alt="" draggable={false} /></div>
       <header className="res-head">
         <div className="eyebrow">{t('Relatório da partida')} · {t(result.map)} · {result.mode}</div>
         <h1>{t(result.won ? 'Vitória' : 'Derrota')}</h1>
         <div className="res-score mono"><b className="mine">{result.score[mine]}</b><span>:</span><b>{result.score[enemy]}</b></div>
+        {s?.mvp && <div className="res-mvp">{t('MVP da partida')}</div>}
       </header>
+
+      {rank && result.mmrAfter !== undefined && result.mmrBefore !== undefined && (
+        <RankProgress before={result.rankBefore ?? rank} after={rank} mmrBefore={result.mmrBefore} mmrAfter={result.mmrAfter} />
+      )}
 
       {details ? (
         <div className="result-teams">
@@ -92,7 +200,7 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
           <section className="res-card res-points">
             <h4>{t('Pontos aplicados')}</h4>
             {(result.mmrLines ?? []).map((l, i) => (
-              <div key={i} className="res-line" style={{ animationDelay: `${0.25 + i * 0.12}s` }}>
+              <div key={i} className="res-line" style={{ animationDelay: `${0.9 + i * 0.1}s` }}>
                 <span>{t(l.label, l.arg ?? '')}</span>
                 <b className={l.value >= 0 ? 'up' : 'down'}>{signed(l.value)}</b>
               </div>
@@ -103,16 +211,6 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
                 <b className={delta >= 0 ? 'up' : 'down'}>{signed(delta)} MMR</b>
               </div>
             )}
-          </section>
-
-          <section className="res-card res-center">
-            {delta !== null && (
-              <div className={`res-delta ${delta >= 0 ? 'up' : 'down'}`}>
-                <b>{signed(delta)}</b>
-                <small>MMR</small>
-              </div>
-            )}
-            {s?.mvp && <div className="res-mvp">{t('MVP da partida')}</div>}
           </section>
 
           <section className="res-card res-summary">
@@ -138,19 +236,6 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
       )}
 
       {!details && result.drops && result.drops.length > 0 && <Rewards drops={result.drops} />}
-
-      {rank && result.mmrAfter !== undefined && (
-        <div className="res-rank">
-          <RankBadge rank={rank} size={52} />
-          <div className="res-rank-info">
-            <div className="res-rank-name" style={{ color: rank.color }}>{t(rank.name)} {rank.divisionLabel}</div>
-            <div className="res-bar"><i style={{ width: `${Math.round(rank.progress * 100)}%`, background: rank.color }} /></div>
-            <small className="mono">
-              {result.mmrAfter} MMR{rank.toNext !== undefined && rank.toNext > 0 ? ` · ${t('faltam {0} para subir', rank.toNext)}` : ''}
-            </small>
-          </div>
-        </div>
-      )}
 
       <div className="result-actions">
         <button className="btn ghost" onClick={() => setDetails(d => !d)}>{t(details ? 'Resumo' : 'Detalhes da partida')}</button>

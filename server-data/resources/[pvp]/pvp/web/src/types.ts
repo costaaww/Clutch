@@ -297,6 +297,8 @@ export interface GameResult {
   mmrBefore?: number
   mmrAfter?: number
   rank?: Rank
+  /** Rank antes da partida (a barra do ecrã final anima de rankBefore para rank). */
+  rankBefore?: Rank
   teams: Record<Side, GamePlayer[]>
   drops?: MatchDrop[]
   /** Linhas do MMR aplicado (label é texto da NUI, arg entra no {0}). */

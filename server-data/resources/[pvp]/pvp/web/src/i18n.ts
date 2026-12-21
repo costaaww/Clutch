@@ -970,6 +970,19 @@ const en: Record<string, string> = {
   'Ainda não há nenhum torneio marcado.': "No tournament scheduled yet.",
   'Quando a staff abrir um torneio, as equipas e o bracket aparecem aqui.': "When staff opens a tournament, the teams and the bracket show up here.",
   'Partida de torneio (sem MMR)': "Tournament match (no MMR)",
+  // Ranking: ecrã final (barra do rank) e aba com o pódio
+  'Rank competitivo': 'Competitive rank',
+  'Promovido a {0}': 'Promoted to {0}',
+  'Despromovido para {0}': 'Demoted to {0}',
+  'Subiste de divisão': 'Division up',
+  'Desceste de divisão': 'Division down',
+  'Rank máximo': 'Max rank',
+  'Campeão da temporada': 'Season champion',
+  'para a próxima divisão': 'to the next division',
+  'Pico': 'Peak',
+  'Resultados': 'Results',
+  'Do 4.º lugar para baixo': 'From 4th place down',
+  'Tu': 'You',
 }
 
 const DICTS: Record<string, Record<string, string>> = { en }

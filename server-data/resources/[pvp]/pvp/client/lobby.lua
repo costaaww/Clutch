@@ -344,6 +344,15 @@ local function sendNameplates()
     PVP.SendUI('lobby:nameplates', list)
 end
 
+--- Volta a pôr a câmara do lobby (a do membro focado ou a geral), depois de uma câmara própria (pódio do Ranking).
+function Lobby.RestoreCamera()
+    local back = focusCam or mainCam
+    if Lobby.open and back and DoesCamExist(back) then
+        SetCamActive(back, true)
+        RenderScriptCams(true, false, 0, true, true)
+    end
+end
+
 --- Aproxima a câmara a um membro (id) ou volta à vista geral (nil). def/transition: câmara do editor.
 function Lobby.Focus(id, def, transition)
     if not Lobby.open then return end
@@ -530,6 +539,7 @@ function Lobby.Leave()
     -- SetWind(-1) devolve o vento ao jogo; com o Boost FPS ligado fica a 0 (como em PVP.ApplyBoostFps).
     if PVP.Setting('boostFps') then SetWindSpeed(0.0) else SetWind(-1.0) end
     Lobby.ClearWeapon()
+    if Podium then Podium.Hide() end -- pódio da aba Ranking (client/podium.lua)
 
     for _, entry in pairs(peds) do
         if entry.ped and DoesEntityExist(entry.ped) then DeleteEntity(entry.ped) end
