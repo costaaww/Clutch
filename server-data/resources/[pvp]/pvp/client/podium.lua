@@ -20,16 +20,25 @@ local PLACES = {
     { x = -1.6, h = 0.35, color = { 205, 127, 74 } },
 }
 local HALF_W, HALF_D = 0.75, 0.75 -- metade da largura e da profundidade de cada plataforma
+-- Fundo (parede 3,5 m atrás dos PEDs) e chão: largura e altura da parede, fim do chão (antes da câmara), azulejo.
+local WALL_W, WALL_H, FLOOR_END, TILE = 10.5, 7.0, 7.0, 1.5
 -- Câmara: à frente, horizontal, longe o suficiente para o pódio ficar na metade de cima do ecrã (a tabela fica em baixo).
 local CAMERA = { y = 11.0, z = 0.72, fov = 40.0 }
 
--- 1.º lugar: segura o troféu com as duas mãos à frente do peito (animação de levar uma caixa do GTA, a mesma que
--- o rpemotes usa no emote "box", com a mesma posição do objeto na mão esquerda). Troféus da Arena War / Casino,
--- o primeiro que existir no jogo (todos fazem parte da build 3258 do servidor).
+-- 1.º lugar: segura a taça com as duas mãos à frente do peito, de pé e direita (animação de levar uma caixa do GTA,
+-- a do emote "box" do rpemotes: as duas mãos ficam paradas à frente, afastadas como de lado a lado de um objeto).
+-- A taça NÃO vai presa a uma mão (a rotação da mão deixava-a pequena, de lado e fora das mãos): vai presa ao PED
+-- (osso 0, o referencial do próprio PED, como nos scripts de levar alguém às costas), direita, com o meio dela no
+-- ponto entre as duas mãos medido na própria animação (GetPedBoneCoords).
+-- Das taças abaixo (todas da build 3258: Arena War, Nightclub, Diamond Casino) usa a mais vistosa que caiba entre as
+-- mãos, escolhida pelo tamanho real do modelo (GetModelDimensions).
 local TROPHY_ANIM = { dict = 'anim@heists@box_carry@', clip = 'idle' }
-local TROPHY_MODELS = { 'xs_prop_trophy_champ_01a', 'xs_prop_trophy_cup_01a', 'ba_prop_battle_trophy_no1' }
-local TROPHY_BONE = 60309 -- SKEL_L_Hand
-local TROPHY_OFFSET = { 0.025, 0.08, 0.255, -145.0, 290.0, 0.0 }
+local TROPHY_MODELS = {
+    'xs_prop_trophy_champ_01a', 'xs_prop_trophy_cup_01a', 'xs_prop_arena_trophy_single_01a',
+    'ch_prop_ch_trophy_racer_01a', 'ba_prop_battle_trophy_no1',
+}
+local HAND_L, HAND_R = 18905, 57005 -- SKEL_L_Hand, SKEL_R_Hand
+local GRIP = 0.4 -- altura da pega: fração da altura da taça (a partir de baixo) que fica entre as mãos
 -- 2.º e 3.º: a bater palmas (cenário de festejar do GTA).
 local CLAP_ANIM = { dict = 'amb@world_human_cheering@male_a', clip = 'base' }
 
@@ -54,8 +63,16 @@ end
 local function buildScene()
     local quads = {}
     local function add(col, a, b, c, d) quads[#quads + 1] = { a, b, c, d, col } end
-    add(BACKDROP, at(-14, -3.5, -0.5), at(14, -3.5, -0.5), at(14, -3.5, 7.5), at(-14, -3.5, 7.5)) -- fundo
-    add(BACKDROP, at(-14, -3.5, 0.0), at(14, -3.5, 0.0), at(14, CAMERA.y + 1.0, 0.0), at(-14, CAMERA.y + 1.0, 0.0)) -- chão
+    -- Fundo e chão em azulejos de TILE metros: no jogo, um DrawPoly grande (cantos fora do ecrã ou atrás da câmara)
+    -- não aparecia e via-se o céu. Azulejos pequenos ficam inteiros dentro do ecrã; o chão acaba antes da câmara.
+    for x = -WALL_W, WALL_W - TILE, TILE do
+        for z = -0.5, WALL_H - TILE, TILE do
+            add(BACKDROP, at(x, -3.5, z), at(x + TILE, -3.5, z), at(x + TILE, -3.5, z + TILE), at(x, -3.5, z + TILE))
+        end
+        for y = -3.5, FLOOR_END - TILE, TILE do
+            add(BACKDROP, at(x, y, 0.0), at(x + TILE, y, 0.0), at(x + TILE, y + TILE, 0.0), at(x, y + TILE, 0.0))
+        end
+    end
     for _, p in ipairs(PLACES) do
         local x0, x1, y0, y1, h = p.x - HALF_W, p.x + HALF_W, -HALF_D, HALF_D, p.h
         add(STEP_TOP, at(x0, y0, h), at(x1, y0, h), at(x1, y1, h), at(x0, y1, h))           -- tampo
@@ -124,22 +141,59 @@ local function spawnPed(place, skin)
     return ped
 end
 
+--- Ponto entre as duas mãos (coordenadas locais do PED) e a distância entre elas, já com a animação a correr.
+local function handsGrip(ped)
+    local limit = GetGameTimer() + 1500
+    while not IsEntityPlayingAnim(ped, TROPHY_ANIM.dict, TROPHY_ANIM.clip, 3) and GetGameTimer() < limit do Wait(0) end
+    Wait(250) -- fim da transição para a pose
+    local l = GetPedBoneCoords(ped, HAND_L, 0.0, 0.0, 0.0)
+    local r = GetPedBoneCoords(ped, HAND_R, 0.0, 0.0, 0.0)
+    local gap = #(l - r)
+    local mid = GetOffsetFromEntityGivenWorldCoords(ped, (l.x + r.x) / 2, (l.y + r.y) / 2, (l.z + r.z) / 2)
+    -- Pose estranha (a animação não carregou): à frente da barriga, como na pose de levar a caixa.
+    if gap < 0.15 or gap > 0.9 or #mid > 1.0 then return vec3(0.0, 0.35, 0.05), 0.42 end
+    return mid, gap
+end
+
 local function giveTrophy(ped)
+    local mid, gap = handsGrip(ped)
+    if not DoesEntityExist(ped) then return end
+    -- Mede as taças (carregadas: sem modelo carregado as dimensões podem vir a zero). Largura = de lado a lado (x),
+    -- que é o sentido em que as mãos a seguram. Fica a mais larga que caiba entre as mãos; se nenhuma couber, a mais estreita.
+    local list = {}
     for _, name in ipairs(TROPHY_MODELS) do
         local hash = loadModel(joaat(name))
         if hash then
-            local c = GetEntityCoords(ped)
-            local obj = CreateObject(hash, c.x, c.y, c.z, false, false, false)
-            SetModelAsNoLongerNeeded(hash)
-            if obj and obj ~= 0 then
-                SetEntityCollision(obj, false, false)
-                local o = TROPHY_OFFSET
-                AttachEntityToEntity(obj, ped, GetPedBoneIndex(ped, TROPHY_BONE), o[1], o[2], o[3], o[4], o[5], o[6],
-                    true, true, false, true, 1, true)
-                return obj
-            end
+            local min, max = GetModelDimensions(hash)
+            local w, h = max.x - min.x, max.z - min.z
+            if w > 0.02 and h > 0.05 and h < 0.9 then list[#list + 1] = { hash = hash, w = w, min = min, max = max } end
         end
     end
+    local best
+    for _, t in ipairs(list) do
+        if t.w < gap - 0.04 and (not best or t.w > best.w) then best = t end
+    end
+    if not best then
+        for _, t in ipairs(list) do
+            if not best or t.w < best.w then best = t end
+        end
+    end
+    for _, name in ipairs(TROPHY_MODELS) do
+        if not best or joaat(name) ~= best.hash then SetModelAsNoLongerNeeded(joaat(name)) end
+    end
+    if not best or not DoesEntityExist(ped) then return end
+    local c = GetEntityCoords(ped)
+    local obj = CreateObject(best.hash, c.x, c.y, c.z, false, false, false)
+    SetModelAsNoLongerNeeded(best.hash)
+    if not obj or obj == 0 then return end
+    SetEntityCollision(obj, false, false)
+    local min, max = best.min, best.max
+    -- Direita (sem rotação em relação ao PED), com o meio da largura entre as mãos e a pega à altura delas.
+    local ox = mid.x - (min.x + max.x) / 2
+    local oy = mid.y - (min.y + max.y) / 2
+    local oz = mid.z - (min.z + (max.z - min.z) * GRIP)
+    AttachEntityToEntity(obj, ped, 0, ox, oy, oz, 0.0, 0.0, 0.0, false, false, false, false, 2, true)
+    return obj
 end
 
 --- Posições no ecrã (0-1) por cima da cabeça de cada lugar e no meio da frente de cada plataforma.
