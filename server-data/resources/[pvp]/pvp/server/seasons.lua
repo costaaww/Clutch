@@ -109,4 +109,5 @@ RegisterCommand('pvp_newseason', function(source)
 end, true)
 
 assert(Seasons.SoftReset(Ranks.StartMMR) == Ranks.StartMMR and Seasons.SoftReset(Ranks.StartMMR + 1000) == math.floor(Ranks.StartMMR + 1000 * C.Keep))
-assert(rankCase():find("WHEN mmr >= 1750 THEN 'master'", 1, true))
+local top = Ranks.List[#Ranks.List] -- o rank mais alto vem primeiro no CASE (segue a tabela de shared/ranks.lua)
+assert(rankCase():find(("CASE WHEN mmr >= %d THEN '%s'"):format(top.min, top.id), 1, true))
