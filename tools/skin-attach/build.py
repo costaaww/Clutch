@@ -69,7 +69,7 @@ VAN = os.path.normpath(os.path.join(HERE, '..', 'van'))  # GTA models extracted 
 # (vanbones.json: GTA bones and surfaces in the skin frame, from vb.py). New names when the shape changes (cache).
 VB = json.load(open(os.path.join(HERE, 'vanbones.json')))
 VANILLA = {
-    'drum7_pdw': ('w_sb_pdw_boxmag', 'w_sb_pdw_mag1', ['combatpdw']),
+    'drum8_pdw': ('w_sb_pdw_boxmag', 'w_sb_pdw_mag1', ['combatpdw']),
     'drum7_sc': ('w_ar_specialcarbine_boxmag', 'w_ar_specialcarbine_mag1', ['specialcarbine']),
     'gripv': ('w_at_ar_afgrip', None, ['combatpdw', 'specialcarbine', 'bullpuprifle']),
     'gripv2': ('w_at_afgrip_2', None, ['bullpuprifle_mk2', 'specialcarbine_mk2']),
@@ -114,6 +114,8 @@ def vanilla_part(bm, part):
                     # centre of the drum body (in GTA it is centred under the magazine, not under its feed tower)
                     body = [v.co.x for v in tmp.verts if top - 0.03 < v.co.z < top]
                     nx = (min(body) + max(body)) / 2  # centre of the drum body: goes at the centre of the magazine opening
+                    if 'pdw' in part:  # the PDW drum has a feed neck that goes into the gun: the neck is what lines up with the opening
+                        nx = (min(c.x for c in neck) + max(c.x for c in neck)) / 2
                     break
                 z -= 0.002
             off = Vector((nx, 0, top - 0.004))
