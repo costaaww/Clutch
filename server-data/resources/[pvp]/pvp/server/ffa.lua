@@ -197,6 +197,20 @@ RegisterNetEvent('pvp:ffa:respawn', function()
     TriggerClientEvent('pvp:ffa:respawn', src, Ffa.Spawn(Ffa.Count(), src))
 end)
 
+-- Morte no FFA: o client diz quem o matou (ou que saiu da zona). Só serve para os avisos "Morreste para X" /
+-- "Mataste X": nada disto conta para estatísticas. O assassino tem de estar no FFA agora.
+RegisterNetEvent('pvp:ffa:died', function(killer, headshot, zone)
+    local src = source
+    if not players[src] or not Utils.Throttle(src, 'ffa:died', 1500) then return end
+    local function name(id) local p = PVP.Players[id] return p and p.name or GetPlayerName(id) or ('#' .. id) end
+    killer = math.tointeger(tonumber(killer)) or 0
+    if zone == true then return TriggerClientEvent('pvp:ffa:killedBy', src, { cause = 'zone' }) end
+    if killer == src or not players[killer] then return TriggerClientEvent('pvp:ffa:killedBy', src, { cause = 'other' }) end
+    headshot = headshot == true
+    TriggerClientEvent('pvp:ffa:killedBy', src, { cause = 'player', killer = name(killer), headshot = headshot })
+    TriggerClientEvent('pvp:ffa:kill', killer, { victim = name(src), headshot = headshot })
+end)
+
 AddEventHandler('playerDropped', function() leave(source, true) end)
 
 -- Spawns do FFA pela staff (Admin.Is): menu na NUI (/pvpffa sem nada, como o gestor de mapas) ou comandos.

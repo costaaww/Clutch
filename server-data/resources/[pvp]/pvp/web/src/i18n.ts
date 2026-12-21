@@ -633,6 +633,15 @@ const en: Record<string, string> = {
   'Pool': "Pool",
   'sem pool': "no pool",
   'Pool de mapas (veto)': "Map pool (veto)",
+  // FFA: mortes e barreira
+  'Mataste': "You killed",
+  'Headshot': "Headshot",
+  'Estás a sair da zona. Volta para trás ou morres.': "You're leaving the zone. Turn back or you die.",
+  'Saíste da zona': "You left the zone",
+  'Morreste para': "Killed by",
+  'Morreste': "You died",
+  'Renasces em {0} s': "Respawning in {0} s",
+  'A renascer…': "Respawning…",
   // Spawns do FFA (/pvpffa)
   'Spawns do FFA': 'FFA spawns',
   'Cada spawn fica onde estás e virado para onde olhas. Vai ao sítio com o menu fechado e volta com /pvpffa.': 'Each spawn is saved where you stand, facing where you look. Go there with the menu closed and come back with /pvpffa.',

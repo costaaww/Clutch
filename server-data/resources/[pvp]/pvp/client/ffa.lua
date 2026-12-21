@@ -4,6 +4,7 @@ Ffa = { active = false, fill = nil }
 
 local F = Config.Ffa
 local token = 0
+local headKill = nil -- { attacker, at } do tiro na cabeça do antitank que me matou
 local info = nil -- { bounds, center, respawn }
 
 local KEY_ACCEPT, KEY_WAIT, KEY_CANCEL = 288, 289, 170 -- F1, F2, F3
@@ -195,13 +196,31 @@ AddEventHandler('entityDamaged', function(victim, attacker, weapon)
     local hit, bone = GetPedLastDamageBone(victim)
     if not hit or not AT_HEAD[bone] then return end
     if #(GetPedBoneCoords(me, bone, 0.0, 0.0, 0.0) - GetEntityCoords(attacker)) > maxDist then return end
+    headKill = { attacker = GetPlayerServerId(NetworkGetPlayerIndexFromPed(attacker)), at = GetGameTimer() }
     SetPedArmour(victim, 0)
     SetEntityHealth(victim, 0)
 end)
 
+--- Quem me matou (id do servidor) ou 0: o antitank guarda-o (o GTA pode não saber, fui eu a pôr a vida a 0).
+local function killerOf(ped)
+    if headKill and GetGameTimer() - headKill.at < 3000 then return headKill.attacker, true end
+    local src = GetPedSourceOfDeath(ped)
+    if src and src ~= 0 and src ~= ped then
+        if IsEntityAVehicle(src) then src = GetPedInVehicleSeat(src, -1) end
+        if src and src ~= 0 and IsEntityAPed(src) and IsPedAPlayer(src) then
+            return GetPlayerServerId(NetworkGetPlayerIndexFromPed(src)), false
+        end
+    end
+    return 0, false
+end
+
+-- Barreira invisível (pedido do Antonio, 21/12): quem passa o limite da zona morre (conta como morte normal, com
+-- o tempo de respawn). Perto do limite aparece o aviso para voltar.
+local EDGE_WARN = 20.0
+
 local function loop()
     local my = token
-    local deadSince, outSent, ammoAt = nil, 0, 0
+    local deadSince, ammoAt, edge, outZone = nil, 0, false, false
     while Ffa.active do
         local ped = PlayerPedId()
         promptKeys()
@@ -217,17 +236,30 @@ local function loop()
             keepAmmo(ped)
         end
         if isDead(ped) then
-            deadSince = deadSince or GetGameTimer()
+            if not deadSince then
+                deadSince = GetGameTimer()
+                local killer, head = killerOf(ped)
+                if outZone then killer, head = 0, false end
+                headKill = nil
+                -- O servidor confirma e devolve o nome de quem matou (e avisa quem matou: "Mataste X").
+                TriggerServerEvent('pvp:ffa:died', killer, head == true, outZone)
+                PVP.SendUI('ffa:dead', { respawn = info.respawn or 3, cause = outZone and 'zone' or (killer ~= 0 and 'player' or 'other') })
+                if edge then edge = false; PVP.SendUI('ffa:edge', false) end
+            end
             if GetGameTimer() - deadSince > (info.respawn or 3) * 1000 then
                 deadSince = GetGameTimer() + 4000 -- não volta a pedir enquanto o servidor responde
                 TriggerServerEvent('pvp:ffa:respawn')
             end
         else
-            deadSince = nil
+            if deadSince then deadSince = nil; outZone = false; PVP.SendUI('ffa:alive') end
             local p, c = GetEntityCoords(ped), info.center
-            if math.sqrt((p.x - c.x) ^ 2 + (p.y - c.y) ^ 2) > (info.bounds or 170.0) and GetGameTimer() - outSent > 5000 then
-                outSent = GetGameTimer()
-                TriggerServerEvent('pvp:ffa:respawn')
+            local dist, bounds = math.sqrt((p.x - c.x) ^ 2 + (p.y - c.y) ^ 2), info.bounds or 170.0
+            local near = dist > bounds - EDGE_WARN
+            if near ~= edge then edge = near; PVP.SendUI('ffa:edge', near) end
+            if dist > bounds and not IsScreenFadedOut() then
+                outZone = true
+                SetPedArmour(ped, 0)
+                SetEntityHealth(ped, 0)
             end
         end
         Wait(0)
@@ -244,6 +276,15 @@ RegisterNetEvent('pvp:ffa:start', function(data)
     DisplayRadar(false)
     CreateThread(loop)
     spawnAt(data.spawn)
+end)
+
+-- Resposta do servidor à morte: quem me matou (nome do PVP) / a quem eu matei.
+RegisterNetEvent('pvp:ffa:killedBy', function(data)
+    if Ffa.active and type(data) == 'table' then PVP.SendUI('ffa:dead', data) end
+end)
+
+RegisterNetEvent('pvp:ffa:kill', function(data)
+    if Ffa.active and type(data) == 'table' then PVP.SendUI('ffa:kill', data) end
 end)
 
 RegisterNetEvent('pvp:ffa:respawn', function(spawn)
