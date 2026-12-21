@@ -403,7 +403,7 @@ local function followClip(ped, r)
     local reloading = IsPedReloading(ped)
     local ours = { [o.body] = true, [r.gun] = true }
     for _, e in ipairs(o.parts) do ours[e] = true end
-    local gunClip, handClip
+    local gunClip, handClip, dropClip
     local pc = GetEntityCoords(ped)
     for _, obj in ipairs(GetGamePool('CObject')) do
         if not ours[obj] and set[GetEntityModel(obj)] then
@@ -414,6 +414,7 @@ local function followClip(ped, r)
                 handClip = obj -- o carregador novo na mão
             elseif att == 0 and #(GetEntityCoords(obj) - pc) < 3.0 then
                 SetEntityAlpha(obj, 0, false) -- o carregador do GTA que cai ao chão
+                if reloading then dropClip = obj end
             end
         end
     end
@@ -427,16 +428,19 @@ local function followClip(ped, r)
         end
         o.clipRel = true
     end
-    local inHand = reloading and handClip and o.clipRel and DoesEntityExist(handClip)
+    -- ao recarregar, segue o carregador do GTA onde quer que ele esteja: a sair da arma (o osso mexe-se), na mão,
+    -- a cair; sem nenhum à vista, fica na skin
+    local follow = reloading and o.clipRel and (handClip or gunClip or dropClip) or nil
+    local inHand = follow and DoesEntityExist(follow) and follow or nil
     for _, m in ipairs(o.mags) do
         if not DoesEntityExist(m.ent) then
             remakeMag(o, m)
             m.free = false
         elseif inHand and m.lp then
             if not m.free then DetachEntity(m.ent, false, false) m.free = true end
-            local w = GetOffsetFromEntityInWorldCoords(handClip, m.lp.x, m.lp.y, m.lp.z)
+            local w = GetOffsetFromEntityInWorldCoords(inHand, m.lp.x, m.lp.y, m.lp.z)
             SetEntityCoordsNoOffset(m.ent, w.x, w.y, w.z, false, false, false)
-            local cr = GetEntityRotation(handClip, 2)
+            local cr = GetEntityRotation(inHand, 2)
             SetEntityRotation(m.ent, cr.x + m.lr.x, cr.y + m.lr.y, cr.z + m.lr.z, 2, false)
         elseif m.free or not IsEntityAttachedToEntity(m.ent, o.body) then
             DetachEntity(m.ent, false, false)
