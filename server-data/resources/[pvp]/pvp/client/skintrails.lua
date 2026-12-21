@@ -1,39 +1,14 @@
--- Rastro das skins ao mexer: efeitos de partículas do próprio GTA presos à arma com skin, sempre a emitir.
+-- Bolhas das skins: efeitos de partículas do próprio GTA presos à arma com skin, sempre a emitir.
 -- As partículas ficam no mundo depois de saírem da arma, por isso ao mexer a arma deixam um rasto atrás dela
 -- (é a mesma ideia das skins de outros servidores, que põem fumo e bolhas nos modelos das armas).
 -- Cada tema tem a sua lista de efeitos, por ordem de preferência: se um não existir no jogo, tenta o seguinte.
--- O último de cada lista é o fumo de rasto dos aviões (scr_ar_planes), que aceita qualquer cor.
 local WS = WeaponSkins
 
-local SMOKE = { 'scr_ar_planes', 'scr_ar_trail_smoke' }
-
+-- Sem fumos (pedido do Antonio, 21/12). Fica só a Sunken com bolhas; o resto do rastro é a linha fina do client/tracers.lua.
 -- fx = { asset, efeito }, scale = tamanho, color = cor (só nos efeitos que a aceitam), alpha = opacidade.
--- Cada tema pode ter várias camadas (ex.: chama + fumo); cada camada tem alternativas por ordem.
+-- Cada tema pode ter várias camadas; cada camada tem alternativas por ordem.
 local Trails = {
-    field = { { { fx = SMOKE, scale = 0.10, color = { 160, 140, 110 }, alpha = 0.35 } } },
-    heirloom = { { { fx = SMOKE, scale = 0.10, color = { 230, 190, 90 }, alpha = 0.45 } } },
-    rally = { { { fx = SMOKE, scale = 0.14, color = { 140, 140, 150 }, alpha = 0.6 } } },
-    crew = {
-        { { fx = { 'core', 'exp_grd_flare' }, scale = 0.18 } },
-        { { fx = SMOKE, scale = 0.10, color = { 255, 170, 0 }, alpha = 0.5 } },
-    },
-    sunken = {
-        { { fx = { 'core', 'ent_amb_tnl_bubbles_sml' }, scale = 0.6 } },
-        { { fx = SMOKE, scale = 0.12, color = { 60, 210, 200 }, alpha = 0.55 } },
-    },
-    coin = {
-        { { fx = { 'scr_bike_adversary', 'scr_adversary_trail_lightning' }, scale = 0.35, color = { 150, 110, 255 } } },
-        { { fx = SMOKE, scale = 0.12, color = { 150, 110, 255 }, alpha = 0.6 } },
-    },
-    boiler = { { { fx = SMOKE, scale = 0.16, color = { 240, 240, 240 }, alpha = 0.65 } } },
-    cryo = { { { fx = SMOKE, scale = 0.15, color = { 140, 210, 255 }, alpha = 0.65 } } },
-    ossuary = { { { fx = SMOKE, scale = 0.17, color = { 70, 255, 140 }, alpha = 0.75 } } },
-    gala = { { { fx = SMOKE, scale = 0.15, color = { 255, 225, 160 }, alpha = 0.7 } } },
-    sugar = { { { fx = SMOKE, scale = 0.16, color = { 255, 120, 200 }, alpha = 0.75 } } },
-    ember = {
-        { { fx = { 'core', 'ent_amb_torch_fire' }, scale = 0.22 } },
-        { { fx = SMOKE, scale = 0.17, color = { 60, 40, 35 }, alpha = 0.8 } },
-    },
+    sunken = { { { fx = { 'core', 'ent_amb_tnl_bubbles_sml' }, scale = 0.6 } } },
 }
 
 local loaded = {}
