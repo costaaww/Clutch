@@ -24,7 +24,7 @@ html, body {
 }
 
 /* Vídeo do Blender a ocupar o ecrã todo (16:9, corta as sobras noutros formatos). */
-#intro {
+#intro, #loop {
     position: fixed;
     inset: 0;
     width: 100%;
@@ -32,6 +32,9 @@ html, body {
     object-fit: cover;
     background: #07080b;
 }
+
+/* Quando o loop já está a tocar, a intro (parada no último frame, igual ao primeiro do loop) desaparece. */
+#intro.done { visibility: hidden; }
 
 .vignette {
     position: fixed;

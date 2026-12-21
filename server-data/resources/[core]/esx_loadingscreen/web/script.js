@@ -136,17 +136,73 @@ window.addEventListener('message', (event) => {
     if (!finished) update()
 })
 
+// ---------- vídeo: intro uma vez, depois loop; som só se o browser deixar ----------
+const INTRO_SECONDS = 3
+const video = {}
+let loopStarted = false
+let testFreeze = false
+
+function startLoop() {
+    if (loopStarted || testFreeze) return
+    loopStarted = true
+    const { intro, loop } = video
+    loop.currentTime = 0
+    // A intro fica parada no último frame (igual ao 1.º do loop) até o loop estar mesmo a tocar.
+    loop.addEventListener('playing', () => intro.classList.add('done'), { once: true })
+    const p = loop.play()
+    if (p) p.catch(() => intro.classList.add('done')) // sem vídeo: fica o poster do loop
+}
+
+function playSfx() {
+    const { intro, sfx } = video
+    if (testFreeze || !sfx) return
+    sfx.volume = 0.35
+    try { sfx.currentTime = intro.currentTime } catch (e) { /* ainda sem dados */ }
+    // O áudio pode arrancar uns ms depois do vídeo: quando começa, acerta-se pelo vídeo.
+    sfx.addEventListener('playing', () => {
+        if (Math.abs(sfx.currentTime - intro.currentTime) > 0.04 && !intro.ended) sfx.currentTime = intro.currentTime
+    }, { once: true })
+    // Se o CEF bloquear som sem interação, a promessa falha e fica tudo em silêncio (o vídeo é muted).
+    const p = sfx.play()
+    if (p) p.catch(() => {})
+}
+
+function setupVideo() {
+    for (const id of ['intro', 'loop', 'sfx']) video[id] = document.getElementById(id)
+    const { intro, loop } = video
+    intro.src = 'intro.webm'
+    loop.src = 'loop.webm'
+    loop.preload = 'auto'
+    intro.addEventListener('ended', startLoop)
+    intro.addEventListener('error', () => { intro.classList.add('done'); startLoop() })
+    intro.addEventListener('playing', playSfx, { once: true })
+    // Se a intro não arrancar (autoplay bloqueado, ficheiro em falta), passa ao loop na mesma.
+    setTimeout(() => { if (intro.paused && intro.currentTime === 0) { intro.classList.add('done'); startLoop() } }, 4000)
+    const p = intro.play()
+    if (p) p.catch(() => {})
+}
+
 // ---------- só no browser (fora do FiveM): simulação para testes ----------
-// ?pct=47 fixa a barra em 47%; ?simular=1 corre uma sequência de eventos falsa; ?t=4 fixa o vídeo.
+// ?pct=47 fixa a barra em 47%; ?simular=1 corre uma sequência de eventos falsa; ?t=4 fixa a animação.
 function browserTest() {
     if (typeof GetParentResourceName === 'function') return
     const params = new URLSearchParams(location.search)
     const send = (data) => window.postMessage(data, '*')
     if (params.has('t')) {
-        // ?t=4 congela o vídeo nesse segundo (para prints).
-        const video = document.getElementById('intro')
-        video.pause()
-        video.currentTime = Number(params.get('t')) || 0
+        // ?t=4 congela a animação nesse segundo (0-3 s: intro; depois: loop), para prints.
+        testFreeze = true
+        const t = Number(params.get('t')) || 0
+        const seek = (v, time) => {
+            if (v.readyState >= 1) v.currentTime = time
+            else v.addEventListener('loadedmetadata', () => { v.currentTime = time }, { once: true })
+        }
+        video.intro.pause()
+        if (t < INTRO_SECONDS) {
+            seek(video.intro, t)
+        } else {
+            video.intro.classList.add('done')
+            seek(video.loop, (t - INTRO_SECONDS) % 8)
+        }
     }
     if (params.has('pct')) {
         // Mostra logo o valor pedido (sem a animação da barra) para tirar prints.
@@ -183,5 +239,6 @@ function browserTest() {
 window.addEventListener('load', () => {
     for (const id of ['fill', 'percent', 'loader']) el[id] = document.getElementById(id)
     render()
+    setupVideo()
     browserTest()
 })
