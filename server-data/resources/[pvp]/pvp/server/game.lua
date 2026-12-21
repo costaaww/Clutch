@@ -1761,6 +1761,23 @@ function Game.Spectate(src, matchId)
         state = spectatorState(game) })
 end
 
+--- Posição de um jogador da partida que src está a assistir (o servidor sabe sempre onde está, mesmo quando o PED
+--- ainda não chegou ao cliente de quem assiste). nil se não estiver a assistir ou o jogador não for dessa partida.
+function Game.SpectateCoords(src, target)
+    local game = spectating[src]
+    local pl = game and game.players[target]
+    if not pl or pl.left then return nil end
+    local ped = GetPlayerPed(target)
+    if ped == 0 then return nil end
+    local c = GetEntityCoords(ped)
+    return { x = c.x, y = c.y, z = c.z }
+end
+
+lib.callback.register('pvp:admin:spectateCoords', function(src, target)
+    if not Utils.Throttle(src, 'spectateCoords', 300) then return nil end
+    return Game.SpectateCoords(src, math.tointeger(tonumber(target)))
+end)
+
 function Game.StopSpectate(src)
     if spectating[src] then releaseSpectator(src, spectating[src]) end
 end

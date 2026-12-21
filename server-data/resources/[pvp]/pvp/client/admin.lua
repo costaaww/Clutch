@@ -150,6 +150,8 @@ end
 -- para o OneSync continuar a enviar os jogadores. O modo espectador nativo preso a um PED remoto fazia o GTA crashar
 -- (ecrã preto e fecho do jogo, 21/12) quando esse PED desaparecia do cliente: a cada ronda o servidor refaz as cópias
 -- dos jogadores (resync: saem do bucket 300 ms), ao trocar de lado/morrer, ou quando a partida acaba.
+local lastSwitch = 0 -- GetGameTimer() da última troca de jogador (Q/E)
+
 local function spectateLoop()
     local ped = PlayerPedId()
     local lastHud
@@ -173,6 +175,14 @@ local function spectateLoop()
             local c = GetEntityCoords(tped)
             SetEntityCoordsNoOffset(ped, c.x + 0.0, c.y + 0.0, c.z - 8.0, false, false, false)
             SetFocusPosAndVel(c.x + 0.0, c.y + 0.0, c.z + 0.0, 0.0, 0.0, 0.0)
+        elseif target and not free then
+            -- Q/E para alguém longe: o PED dele ainda não chegou a este cliente. Vai para a posição que o servidor diz
+            -- (o OneSync passa a enviá-lo); nenhuma native recebe a entidade até ela existir.
+            local c = lib.callback.await('pvp:admin:spectateCoords', false, target)
+            if c and watching then
+                SetEntityCoordsNoOffset(ped, c.x + 0.0, c.y + 0.0, c.z - 8.0, false, false, false)
+                SetFocusPosAndVel(c.x + 0.0, c.y + 0.0, c.z + 0.0, 0.0, 0.0, 0.0)
+            end
         end
 
         -- HUD do observado (vida, colete, munição, arma na mão): só vai para a NUI quando muda.
@@ -201,7 +211,8 @@ local function spectateLoop()
             end
             local goNext = IsDisabledControlJustPressed(0, 175) or IsDisabledControlJustPressed(0, 38)  -- seta direita / E
             local prev = IsDisabledControlJustPressed(0, 174) or IsDisabledControlJustPressed(0, 44)  -- seta esquerda / Q
-            if goNext or prev then
+            if (goNext or prev) and GetGameTimer() - lastSwitch >= 250 then -- no máximo uma troca a cada 250 ms
+                lastSwitch = GetGameTimer()
                 if free then stopFree() end -- Q / E na câmara livre: volta a seguir um jogador
                 cycle(goNext and 1 or -1)
                 break
