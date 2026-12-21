@@ -262,7 +262,7 @@ Separadores: **Jogar**, **Loadout**, **Passe**, **Vestuário**, **Loja**, **Defi
   - Acessórios por slot, bloqueados até ao nível da arma.
   - **Todas** as skins dessa arma: as compradas primeiro, as outras com cadeado. Uma skin bloqueada pode ser vista no clone 3D mas não equipada ("🔒 Não comprada", "Compra na Loja para equipar").
 - **Passe (`PassPage`):** níveis grátis e premium, botão de comprar o premium, desafios diários e semanais.
-- **Vestuário (`WardrobePage`):** editor de personagem com as secções de `Config.Wardrobe`. Grava pelo esx_skin.
+- **Vestuário (`WardrobePage`):** editor de personagem com as secções de `Config.Wardrobe`, em três áreas (cartões no topo): **Físico** (secções `base`, `face`, `hair`, em pílulas; campos agrupados por tema com barra do valor), **Roupa** (`clothes`) e **Acessórios** (`props`); uma secção com outro id vai para a Roupa (`AREA_OF` no WardrobePage). Cada secção continua a escolher a sua câmara. Grava pelo esx_skin.
 - **Loja (`ShopPage`):** 4 ofertas diárias pessoais e o pacote do mês, numa vista grande ao estilo Valorant com o clone 3D.
 - **Definições (`SettingsPage`):**
   - Geral: idioma, pedidos de amizade.

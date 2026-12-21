@@ -1,4 +1,4 @@
-import { t } from '../i18n'
+import { getLanguage, t } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { fetchNui, useNuiEvent } from '../hooks/useNui'
 import { CoinIcon, LockIcon } from '../components/Icons'
@@ -80,6 +80,15 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
   const openSection = (s: WardrobeSection) => {
     setSection(s.id)
     if (s.camera && s.camera !== camera) pickCamera(s.camera)
+  }
+
+  /** Muda de área (Físico / Roupa / Acessórios): abre a 1.ª secção dela, com a câmara dessa secção. */
+  const openArea = (id: AreaId) => {
+    const first = sections.find(s => areaOf(s) === id)
+    if (!first || areaOf(current) === id) return
+    setSlot(undefined)
+    setSearch('')
+    openSection(first)
   }
 
   // A / D rodam o boneco enquanto estiverem carregados (exceto a escrever num campo).
@@ -201,6 +210,71 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
     )
   }
 
+  /** Físico: uma linha por campo (nome, seletor e barra com a posição do valor entre o mínimo e o máximo do modelo). */
+  const renderRow = (f: WardrobeField, showLabel: boolean) => {
+    const [min, max] = limits[f.key] ?? [0, 0]
+    const value = skin[f.key] ?? min
+    const fixed = max <= min
+    // Campos com nomes e poucas opções (ex.: sexo): botões lado a lado em vez de setas.
+    if (f.names && !fixed && max - min <= 2) {
+      const options: number[] = []
+      for (let n = min; n <= max; n++) options.push(n)
+      return (
+        <div key={f.key} className="wd-row">
+          {showLabel && <span className="wd-row-label">{t(f.label)}</span>}
+          <div className="wd-seg">
+            {options.map(n => (
+              <button key={n} className={n === value ? 'active' : ''} onClick={() => n !== value && set(f, n)}>{display(f, n, min, max)}</button>
+            ))}
+          </div>
+        </div>
+      )
+    }
+    const pct = fixed ? 0 : Math.max(0, Math.min(1, (value - min) / (max - min)))
+    const centered = min < 0 && max > 0 // traços da cara: a barra parte do meio
+    const zero = centered ? -min / (max - min) : 0
+    const from = Math.min(zero, pct)
+    return (
+      <div key={f.key} className={`wd-row ${fixed ? 'fixed' : ''}`}>
+        <div className="wd-row-main">
+          {showLabel && <span className="wd-row-label">{t(f.label)}</span>}
+          <div className={`picker ${fixed ? 'disabled' : ''}`}>
+            <button className="picker-arrow" disabled={fixed} onClick={() => change(f, -1)} aria-label={t('{0} anterior', t(f.label))}>‹</button>
+            {f.names || fixed ? (
+              <span className="picker-value">{display(f, value, min, max)}</span>
+            ) : (
+              <NumberInput key={value} value={value} max={max} step={f.step} onCommit={text => type(f, text)} />
+            )}
+            <button className="picker-arrow" disabled={fixed} onClick={() => change(f, 1)} aria-label={t('{0} seguinte', t(f.label))}>›</button>
+          </div>
+        </div>
+        {!fixed && (
+          <div className={`wd-track ${centered ? 'centered' : ''}`}>
+            <i style={{ left: `${from * 100}%`, width: `${Math.abs(pct - zero) * 100}%` }} />
+            <b style={{ left: `${pct * 100}%` }} />
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  /** Campos de uma secção do Físico, juntos em cartões por tema (Herança, Nariz, Barba...). */
+  const renderBody = (s: WardrobeSection) => {
+    const groups: { title: string; fields: WardrobeField[] }[] = []
+    for (const f of s.fields.filter(x => !x.hidden)) {
+      const title = groupOf(f.key) ?? s.label
+      const last = groups[groups.length - 1]
+      if (last && last.title === title) last.fields.push(f)
+      else groups.push({ title, fields: [f] })
+    }
+    return groups.map((g, i) => (
+      <div key={`${g.title}_${i}`} className="wd-group" style={{ animationDelay: `${Math.min(i, 6) * 40}ms` }}>
+        <div className="wd-group-title">{t(g.title)}</div>
+        {g.fields.map(f => renderRow(f, !(g.fields.length === 1 && f.label === g.title)))}
+      </div>
+    ))
+  }
+
   const renderGrid = (f: WardrobeField) => {
     const [min, max] = limits[f.key] ?? [0, -1]
     const worn = skin[f.key] ?? min
@@ -302,13 +376,38 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
       </>
     )
   }
+  const area = areaOf(current)
+  const areaInfo = AREAS.find(a => a.id === area) ?? AREAS[0]
+  const areaSections = sections.filter(s => areaOf(s) === area)
+  // Resumo de cada área tirado da config: secções do Físico, peças da Roupa e dos Acessórios.
+  const summary = (id: AreaId) => {
+    const list = sections.filter(s => areaOf(s) === id)
+    const names = id === 'body' ? list.map(s => s.label) : list.flatMap(s => s.fields.filter(f => !f.hidden && f.kind !== 'texture' && f.kind !== 'propTexture').map(f => f.label))
+    return names.map(n => tw(n)).join(' · ')
+  }
   return (
-    <section className="panel wardrobe-editor">
-      <div className="wardrobe-sections">
-        {sections.map(s => (
-          <button key={s.id} className={`section-tab ${s.id === current?.id ? 'active' : ''}`} onClick={() => openSection(s)}>{t(s.label)}</button>
+    <section className="panel wardrobe-editor" style={{ '--wd-c': areaInfo.color } as React.CSSProperties}>
+      <div className="wd-areas">
+        {AREAS.filter(a => sections.some(s => areaOf(s) === a.id)).map(a => (
+          <button key={a.id} className={`wd-area ${a.id === area ? 'active' : ''}`} style={{ '--c': a.color } as React.CSSProperties} onClick={() => openArea(a.id)}>
+            <span className="wd-area-ic">{a.icon}</span>
+            <span className="wd-area-text">
+              <b>{tw(a.label)}</b>
+              <small>{summary(a.id)}</small>
+            </span>
+          </button>
         ))}
       </div>
+      {areaSections.length > 1 && (
+        <div className="wd-subnav">
+          {areaSections.map(s => (
+            <button key={s.id} className={s.id === current?.id ? 'active' : ''} onClick={() => openSection(s)}>
+              {SECTION_ICONS[s.id]}
+              <span>{tw(s.label)}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {cameras.length > 0 && (
         <div className="edit-cameras">
           {cameras.map(c => (
@@ -320,16 +419,57 @@ function CharacterEditor({ sections, saved, run, admin }: { sections: WardrobeSe
         </div>
       )}
 
-      <div className={`wardrobe-fields ${active ? 'cloth-view' : ''}`}>
-        {active ? renderGrid(active) : current?.fields.filter(f => !f.hidden).map(renderField)}
+      <div key={current?.id} className={`wardrobe-fields wd-body ${active ? 'cloth-view' : 'body-view'}`}>
+        {active ? renderGrid(active) : current && renderBody(current)}
       </div>
 
       <div className="wardrobe-actions">
+        <span className={`wd-status ${dirty ? 'dirty' : ''}`}>{t(dirty ? 'Alterações por guardar' : 'Tudo guardado')}</span>
         <button className="btn ghost" disabled={!dirty || saving} onClick={reset}>{t('Desfazer')}</button>
         <button className="btn" disabled={!dirty || saving} onClick={save}>{t(saving ? 'A guardar…' : 'Guardar')}</button>
       </div>
     </section>
   )
+}
+
+/** As três áreas do editor: o corpo (Físico), a roupa e os acessórios. As secções de Config.Wardrobe ficam na área do seu id;
+ *  uma secção nova sem área conhecida vai para a Roupa. */
+type AreaId = 'body' | 'clothes' | 'acc'
+const AREA_OF: Record<string, AreaId> = { base: 'body', face: 'body', hair: 'body', props: 'acc' }
+const areaOf = (s?: WardrobeSection): AreaId => (s && AREA_OF[s.id]) || 'clothes'
+
+/** "Acessórios" no dicionário da NUI é o das armas (Attachments); aqui é o de vestir. */
+const tw = (text: string) => (text === 'Acessórios' && getLanguage() === 'en' ? 'Accessories' : t(text))
+
+/** Cartões do Físico: junta campos seguidos com o mesmo tema (chaves do esx_skin). Sem tema = nome da secção. */
+const GROUPS: [RegExp, string][] = [
+  [/^sex$/, 'Sexo'],
+  [/^(dad|mom|face_md_weight|skin_md_weight)$/, 'Herança'],
+  [/^eye_color$/, 'Olhos'],
+  [/^nose_/, 'Nariz'],
+  [/^(eyebrows_[56]|eye_squint)$/, 'Olhos e sobrancelhas'],
+  [/^(cheeks_|lip_)/, 'Bochechas e lábios'],
+  [/^(jaw_|chin_|neck_)/, 'Maxilar, queixo e pescoço'],
+  [/^hair_/, 'Cabelo'],
+  [/^eyebrows_/, 'Sobrancelhas'],
+  [/^beard_/, 'Barba'],
+]
+const groupOf = (key: string) => GROUPS.find(([re]) => re.test(key))?.[1]
+
+const areaSvg = (children: JSX.Element) => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+)
+const AREAS: { id: AreaId; label: string; color: string; icon: JSX.Element }[] = [
+  { id: 'body', label: 'Físico', color: '63, 196, 216', icon: areaSvg(<><circle cx="12" cy="7" r="4" /><path d="M4.5 21c.8-4.2 3.8-7 7.5-7s6.7 2.8 7.5 7" /></>) },
+  { id: 'clothes', label: 'Roupa', color: '255, 79, 94', icon: areaSvg(<path d="M8 3 3 6.5l2 3.5 2-1V21h10V9l2 1 2-3.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3Z" />) },
+  { id: 'acc', label: 'Acessórios', color: '255, 185, 56', icon: areaSvg(<><circle cx="6.5" cy="14" r="3.5" /><circle cx="17.5" cy="14" r="3.5" /><path d="M10 14c1.3-1 2.7-1 4 0M3 14 2 9M21 14l1-5" /></>) },
+]
+
+/** Ícones das secções do Físico (ids de Config.Wardrobe). */
+const SECTION_ICONS: Record<string, JSX.Element> = {
+  base: areaSvg(<><circle cx="12" cy="4" r="2" /><path d="M12 6.5v7M7 9.5h10M12 13.5l-3 7.5M12 13.5l3 7.5" /></>),
+  face: areaSvg(<><circle cx="12" cy="11" r="7" /><circle cx="9.5" cy="10" r=".6" fill="currentColor" /><circle cx="14.5" cy="10" r=".6" fill="currentColor" /><path d="M9.5 14c1.4 1.2 3.6 1.2 5 0" /></>),
+  hair: areaSvg(<><path d="M5 14c-1-6 2.5-10 7-10s8 4 7 10" /><path d="M5 14c2-1 3.5-3.5 4-6 1.5 2.5 5 4 10 6" /><path d="M7 14v3c0 2.5 2.2 4 5 4s5-1.5 5-4v-3" /></>),
 }
 
 /** Só para a pré-visualização no browser; no jogo a lista vem de Config.Lobby.EditCameras. */

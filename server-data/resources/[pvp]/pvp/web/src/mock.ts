@@ -325,7 +325,11 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     return { ok: true, message: payload.item ? 'Pintura equipada.' : 'Pintura removida.', equipped: { ...mockEquipped } } as Result
   } else if (event === 'wardrobe:preview') {
     const limits: Record<string, [number, number]> = {}
-    for (const s of data.wardrobe) for (const f of s.fields) limits[f.key] = f.kind === 'prop' ? [-1, 20] : f.kind === 'gloves' ? [0, 11] : f.names ? [0, 1] : f.step ? [0, 100] : [0, 30]
+    for (const s of data.wardrobe) for (const f of s.fields) limits[f.key] = f.kind === 'prop' ? [-1, 20] : f.kind === 'gloves' ? [0, 11] : f.names ? [0, 1] : f.step ? [0, 100] : s.id === 'face' ? [-10, 10] : f.key === 'beard_2' ? [0, 10] : [0, 30]
+    // Valores de exemplo para a pré-visualização (o jogo lê-os do PED).
+    const demo: Record<string, number> = { dad: 12, mom: 21, face_md_weight: 60, skin_md_weight: 40, eye_color: 3, nose_1: 3, nose_2: -2, nose_4: 5, eyebrows_5: -4, cheeks_1: 2, lip_thickness: -3, jaw_1: 6, chin_2: -5, hair_1: 14, hair_color_1: 2, eyebrows_1: 4, beard_1: 10, beard_2: 7 }
+    const given = payload.skin as Record<string, number>
+    for (const [k, v] of Object.entries(demo)) if (given[k] === undefined) given[k] = v
     return { ok: true, skin: { ...(payload.skin as object), gloves: (payload.skin as Record<string, number>).gloves ?? 0 }, limits } as Result
   } else if (event === 'clothing:get') {
     return { ok: true, sex: 'm', vip: mockVip.clothes, packs: [{ id: 'urbano', label: 'Pacote Urbano', price: 250, fullPrice: 300, items: ['cloth:m:torso_1:3', 'cloth:m:pants_1:6', 'cloth:m:torso_1:9'], owned: false }, { id: 'tatico', label: 'Pacote Tático', price: 450, fullPrice: 450, items: ['cloth:m:torso_1:7', 'cloth:m:pants_1:9'], owned: false }], list: { m: { torso_1: [0, 2, 3, 4, 7, 9, 38], pants_1: [0, 5, 6, 9] } }, owned: ['cloth:m:torso_1:3', 'cloth:m:pants_1:5'], daily: ['cloth:m:torso_1:2', 'cloth:m:torso_1:4', 'cloth:m:pants_1:5', 'cloth:f:torso_1:24', 'cloth:m:torso_1:38', 'cloth:m:pants_1:9', 'cloth:m:torso_1:9', 'cloth:m:pants_1:6'], dailyEndsIn: 30000, rarity: { 'cloth:m:torso_1:7': 'Legendary', 'cloth:m:torso_1:4': 'Epic', 'cloth:m:torso_1:2': 'Rare' },
@@ -518,21 +522,33 @@ export function loadMock() {
     // Barra de topo: ?nav=classica mostra a barra antiga (no jogo: Config.Lobby.NavStyle).
     navStyle: new URLSearchParams(window.location.search).get('nav') === 'classica' ? 'classica' : 'nova',
     wardrobe: [
-      { id: 'base', label: 'Base', fields: [
+      // Igual a Config.Wardrobe (shared/config.lua).
+      { id: 'base', label: 'Base', camera: 'body', fields: [
         { key: 'sex', label: 'Sexo', kind: 'range', names: ['Masculino', 'Feminino'] },
         { key: 'dad', label: 'Pai', kind: 'range' }, { key: 'mom', label: 'Mãe', kind: 'range' },
+        { key: 'face_md_weight', label: 'Semelhança', kind: 'range', step: 10 },
         { key: 'skin_md_weight', label: 'Tom de pele', kind: 'range', step: 10 },
+        { key: 'eye_color', label: 'Olhos', kind: 'range' },
       ] },
-      { id: 'hair', label: 'Cabelo', fields: [
-        { key: 'hair_1', label: 'Cabelo', kind: 'drawable', texture: 'hair_2' }, { key: 'hair_color_1', label: 'Cor', kind: 'hairColor' },
+      { id: 'face', label: 'Cara', camera: 'face', fields: ([
+        ['nose_1', 'Largura do nariz'], ['nose_2', 'Altura do nariz'], ['nose_3', 'Comprimento do nariz'], ['nose_4', 'Ponte do nariz'], ['nose_5', 'Ponta do nariz'], ['nose_6', 'Desvio do nariz'],
+        ['eyebrows_5', 'Altura das sobrancelhas'], ['eyebrows_6', 'Profundidade das sobrancelhas'], ['eye_squint', 'Abertura dos olhos'],
+        ['cheeks_1', 'Altura das maçãs do rosto'], ['cheeks_2', 'Largura das maçãs do rosto'], ['cheeks_3', 'Bochechas'], ['lip_thickness', 'Lábios'],
+        ['jaw_1', 'Largura do maxilar'], ['jaw_2', 'Forma do maxilar'], ['chin_1', 'Altura do queixo'], ['chin_2', 'Comprimento do queixo'], ['chin_3', 'Largura do queixo'], ['chin_4', 'Covinha do queixo'], ['neck_thickness', 'Pescoço'],
+      ] as const).map(([key, label]) => ({ key, label, kind: 'range' as const })) },
+      { id: 'hair', label: 'Cabelo', camera: 'face', fields: [
+        { key: 'hair_1', label: 'Cabelo', kind: 'drawable', texture: 'hair_2' }, { key: 'hair_2', label: 'Variante', kind: 'texture' },
+        { key: 'hair_color_1', label: 'Cor', kind: 'hairColor' }, { key: 'hair_color_2', label: 'Madeixas', kind: 'hairColor' },
+        { key: 'eyebrows_1', label: 'Sobrancelhas', kind: 'overlay' }, { key: 'eyebrows_3', label: 'Cor das sobrancelhas', kind: 'hairColor' },
+        { key: 'beard_1', label: 'Barba', kind: 'overlay' }, { key: 'beard_2', label: 'Densidade da barba', kind: 'range' }, { key: 'beard_3', label: 'Cor da barba', kind: 'hairColor' },
       ] },
-      { id: 'clothes', label: 'Roupa', fields: [
+      { id: 'clothes', label: 'Roupa', camera: 'body', fields: [
         { key: 'torso_1', label: 'Casaco', kind: 'drawable', texture: 'torso_2' }, { key: 'torso_2', label: 'Cor do casaco', kind: 'texture' }, { key: 'tshirt_2', label: 'Cor da t-shirt', kind: 'texture', hidden: true },
         ...([['tshirt_1', 'T-shirt'], ['arms', 'Braços'], ['pants_1', 'Calças'], ['shoes_1', 'Sapatos'], ['chain_1', 'Colar']] as const)
           .map(([key, label]) => ({ key, label, kind: 'drawable' as const, hidden: key === 'tshirt_1' || key === 'arms' })),
         { key: 'gloves', label: 'Luvas', kind: 'gloves', camera: 'wrist' },
       ] },
-      { id: 'props', label: 'Acessórios', fields: [{ key: 'helmet_1', label: 'Chapéu', kind: 'prop', texture: 'helmet_2' }, { key: 'glasses_1', label: 'Óculos', kind: 'prop', texture: 'glasses_2' }, { key: 'mask_1', label: 'Máscara', kind: 'drawable', texture: 'mask_2' }] },
+      { id: 'props', label: 'Acessórios', camera: 'face', fields: [{ key: 'helmet_1', label: 'Chapéu', kind: 'prop', texture: 'helmet_2' }, { key: 'glasses_1', label: 'Óculos', kind: 'prop', texture: 'glasses_2' }, { key: 'mask_1', label: 'Máscara', kind: 'drawable', texture: 'mask_2' }] },
     ],
     weapons: [
       { id: 'pistol50', label: 'Pistola .50' }, { id: 'combatpdw', label: 'Combat PDW' }, { id: 'assaultsmg', label: 'Assault SMG' },

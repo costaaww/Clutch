@@ -3895,3 +3895,106 @@ body.podium-view .watermark { display: none; }
 .pass-v3 .pass-reward img, .pass-v3 .pass-crate { height: 50px; }
 .pass-v3 .pass-crate .crate-img { width: 50px; height: 50px; }
 .pass-v3 .pass-reward-name { font-size: 11px; line-height: 1.2; }
+
+/* === Vestuário: áreas Físico / Roupa / Acessórios === */
+/* Três cartões grandes no topo (cada área com a sua cor em --c / --wd-c), sub-secções em pílulas, Físico em cartões
+   por tema com uma barra da posição de cada valor, e o estado "por guardar" junto aos botões. */
+.wardrobe { width: 460px; }
+.wardrobe-editor { --wd-c: 255, 79, 94; }
+.lobby .panel.wardrobe-editor { padding: 14px; border-radius: 14px; background: rgba(13, 16, 21, .8); backdrop-filter: blur(10px); }
+.wd-areas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; flex-shrink: 0; margin-bottom: 12px; }
+.wd-area {
+  --c: 255, 79, 94; position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; padding: 12px 12px 11px;
+  border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .025); color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow: hidden;
+  transition: border-color .2s, background .25s var(--ease), transform .2s var(--ease), box-shadow .25s;
+}
+.wd-area::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: rgb(var(--c)); transform: scaleX(0); transition: transform .3s cubic-bezier(.22,1,.36,1); }
+.wd-area:hover { transform: translateY(-2px); border-color: rgba(var(--c), .35); background: rgba(var(--c), .05); }
+.wd-area.active { border-color: rgba(var(--c), .55); background: radial-gradient(130% 120% at 0% 0%, rgba(var(--c), .24), rgba(var(--c), .04) 70%); box-shadow: 0 10px 26px rgba(var(--c), .12); }
+.wd-area.active::after { transform: scaleX(1); box-shadow: 0 0 12px rgba(var(--c), .8); }
+.wd-area-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: rgb(var(--c)); background: rgba(var(--c), .12); transition: transform .3s cubic-bezier(.34,1.56,.64,1), background .2s, color .2s; }
+.wd-area:hover .wd-area-ic { transform: rotate(-8deg) scale(1.08); }
+.wd-area.active .wd-area-ic { background: rgb(var(--c)); color: #0e1116; box-shadow: 0 6px 18px rgba(var(--c), .4); }
+.wd-area-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; }
+.wd-area-text b { font-size: 14px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
+.wd-area-text small { font-size: 10.5px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 28px; }
+.wd-area.active .wd-area-text small { color: rgba(236, 232, 225, .75); }
+
+.wd-subnav { display: flex; gap: 6px; flex-shrink: 0; margin-bottom: 12px; padding: 4px; border-radius: 11px; background: rgba(0, 0, 0, .25); border: 1px solid var(--line); }
+.wd-subnav button {
+  flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 7px; height: 36px; border: 0; border-radius: 8px; background: none;
+  color: var(--muted); font: 800 11px var(--font); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; transition: color .2s, background .25s var(--ease);
+}
+.wd-subnav button svg { width: 17px; height: 17px; }
+.wd-subnav button:hover { color: var(--text); background: rgba(255, 255, 255, .04); }
+.wd-subnav button.active { color: #0e1116; background: rgb(var(--wd-c)); box-shadow: 0 4px 14px rgba(var(--wd-c), .35); }
+
+.wd-body { animation: wd-in .35s cubic-bezier(.22,1,.36,1) both; }
+@keyframes wd-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.wardrobe-fields.body-view { display: flex; flex-direction: column; gap: 10px; padding-right: 6px; }
+.wd-group { flex-shrink: 0; padding: 4px 14px 6px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, .025); animation: wd-in .4s cubic-bezier(.22,1,.36,1) both; }
+.wd-group-title { display: flex; align-items: center; gap: 8px; padding: 9px 0 6px; font-size: 10.5px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: rgb(var(--wd-c)); }
+.wd-group-title::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: rgb(var(--wd-c)); box-shadow: 0 0 8px rgba(var(--wd-c), .8); }
+.wd-row { padding: 7px 0 9px; }
+.wd-row + .wd-row { border-top: 1px solid var(--line); }
+.wd-row-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wd-row-label { min-width: 0; font-size: 13px; font-weight: 700; }
+.wd-row .picker { width: 176px; border-radius: 8px; background: rgba(0, 0, 0, .2); transition: border-color .2s; }
+.wd-row .picker:hover:not(.disabled) { border-color: rgba(var(--wd-c), .5); }
+.wd-row .picker-arrow { border-radius: 8px; transition: background .15s, color .15s; }
+.wd-row .picker-arrow:hover:not(:disabled) { color: rgb(var(--wd-c)); }
+.wd-row .picker-input input:focus { border-bottom-color: rgb(var(--wd-c)); }
+.wd-row.fixed { opacity: .7; }
+/* barra com a posição do valor (traços da cara a partir do meio) */
+.wd-track { position: relative; height: 4px; margin-top: 8px; border-radius: 4px; background: rgba(255, 255, 255, .07); }
+.wd-track.centered::before { content: ''; position: absolute; left: 50%; top: -2px; width: 1px; height: 8px; background: rgba(255, 255, 255, .25); }
+.wd-track i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--wd-c), .55), rgb(var(--wd-c))); transition: left .25s var(--ease), width .25s var(--ease); }
+.wd-track b { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgb(var(--wd-c)), 0 0 10px rgba(var(--wd-c), .7); transition: left .25s var(--ease); }
+/* sexo: botões lado a lado */
+.wd-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.wd-row-label + .wd-seg { margin-top: 8px; }
+.wd-seg button {
+  height: 38px; border: 1px solid var(--line-strong); border-radius: 9px; background: rgba(255, 255, 255, .03); color: var(--muted);
+  font: 800 12px var(--font); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; transition: all .2s var(--ease);
+}
+.wd-seg button:hover { color: var(--text); transform: translateY(-1px); }
+.wd-seg button.active { color: var(--text); border-color: rgba(var(--wd-c), .65); background: rgba(var(--wd-c), .16); box-shadow: inset 0 -2px 0 rgb(var(--wd-c)); }
+
+/* Roupa / Acessórios: a cor da área nas categorias e nas peças */
+.wardrobe-editor .wd-cat { border-radius: 10px; }
+.wardrobe-editor .wd-cat.active { border-color: rgba(var(--wd-c), .7); background: rgba(var(--wd-c), .14); }
+.wardrobe-editor .wd-cat.active svg { color: rgb(var(--wd-c)); }
+.wardrobe-editor .wd-tile { border-radius: 10px; transition: border-color .15s var(--ease), background .15s var(--ease), transform .2s var(--ease); }
+.wardrobe-editor .wd-tile:hover { transform: translateY(-2px); }
+.wardrobe-editor .wd-tile.selected { border-color: rgb(var(--wd-c)); background: rgba(var(--wd-c), .12); }
+.wardrobe-editor .wd-badge.on { background: rgb(var(--wd-c)); color: #0e1116; }
+.wardrobe-editor .cloth-search { border-radius: 9px; }
+.wardrobe-editor .cloth-search:focus { outline: none; border-color: rgba(var(--wd-c), .6); }
+
+/* estado + botões */
+.wardrobe-actions { grid-template-columns: 1fr auto auto; align-items: center; }
+.wardrobe-actions .btn { min-width: 118px; border-radius: 9px; }
+.wd-status { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 11.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.wd-status::before { content: ''; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.wd-status.dirty { color: var(--warn); }
+.wd-status.dirty::before { background: var(--warn); box-shadow: 0 0 8px var(--warn); animation: wd-pulse 1.4s ease-in-out infinite; }
+@keyframes wd-pulse { 50% { opacity: .35; } }
+.edit-camera { border-radius: 10px; transition: color .2s, border-color .2s, background .2s; }
+.edit-camera.active { border-color: rgb(var(--wd-c)); background: rgba(var(--wd-c), .14); color: rgb(var(--wd-c)); }
+
+/* ecrãs baixos (ex.: 1366x768): cartões das áreas numa linha só, sem o resumo */
+@media (max-height: 820px) {
+  .wd-areas { margin-bottom: 10px; }
+  .wd-area { flex-direction: row; align-items: center; gap: 9px; padding: 9px 10px; }
+  .wd-area-ic { width: 32px; height: 32px; border-radius: 9px; }
+  .wd-area-ic svg { width: 18px; height: 18px; }
+  .wd-area-text b { font-size: 12.5px; }
+  .wd-area-text small { display: none; }
+  .wd-subnav { margin-bottom: 10px; }
+  .wd-subnav button { height: 32px; }
+  .lobby .panel.wardrobe-editor { padding: 12px; }
+}
+.wd-row-main > .picker:only-child { width: 100%; }
+.wardrobe-editor .wd-options { padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .025); }
+.wardrobe-editor .wd-options .picker { border-radius: 8px; background: rgba(0, 0, 0, .2); }
+.wardrobe-editor .fit-admin { border-radius: 12px; }
