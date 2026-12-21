@@ -157,6 +157,13 @@ for model in models:
                 break
             z += 0.003
         if zcut is not None:
+            # the cut must reach the receiver: rays from below just in front of and behind the mag hit its underside
+            # (the rays above stop early when the grip or trigger guard is close behind the mag)
+            cx = bx + k * (zcut - bzm)
+            ups = [ray((cx + d, 0, zcut - 0.05), (0, 0, 1)) for d in (-(L / 2 + 0.006), L / 2 + 0.006)]
+            ups = [h.z for h in ups if h and h.z < zcut + 0.06]  # higher than 6 cm is inside the receiver, not its underside
+            if ups and max(ups) > zcut:
+                zcut = max(ups) - 0.001
             def in_band(p):
                 cx = bx + k * (p.z - bzm)
                 return abs(p.x - cx) < L / 2 + 0.008 and abs(p.y) < 0.05 and p.z < zcut + 0.08
