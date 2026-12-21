@@ -32,7 +32,7 @@ for n in extra:
     if n: bpy.ops.sollumz.import_assets(directory=SK, files=[{"name": n + ".ydr"}])
 if mi.get('grip_piece'):
     a['grip'] = mi['grip']
-    if 'grip' not in PARTS_ON: extra2 = mi['grip_piece']; bpy.ops.sollumz.import_assets(directory=SK, files=[{'name': extra2 + '.ydr'}])
+    if not any(p.startswith('grip') for p in PARTS_ON): extra2 = mi['grip_piece']; bpy.ops.sollumz.import_assets(directory=SK, files=[{'name': extra2 + '.ydr'}])
 if mi.get('magwell'):
     a['mag'] = mi['magwell']
 PARTS_ON = [p for p in PARTS_ON if not (mi.get('magx') and p.startswith('mag_'))]

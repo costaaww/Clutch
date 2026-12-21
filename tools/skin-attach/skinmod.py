@@ -179,6 +179,12 @@ for model in models:
             # by the face centre: long faces that go up into the receiver come with the mag (only their lower end stretches)
             mf = [f for f in bm.faces if f.index not in remove and f.calc_center_median().z < zcut
                   and all(in_band(v.co) for v in f.verts)]
+            # plus loose bits of the base plate well below the cut that stick out of the band (the mag is tilted)
+            def low_band(p):
+                cx = bx + k * (p.z - bzm)
+                return p.z < zcut - 0.02 and abs(p.x - cx) < L / 2 + 0.03 and abs(p.y) < 0.05
+            got = set(f.index for f in mf)
+            mf += [f for f in bm.faces if f.index not in remove and f.index not in got and all(low_band(v.co) for v in f.verts)]
             rec['zcut'] = round(zcut, 4)
             rec['magwell'] = [round(bx + k * (zcut - bzm), 4), 0, round(zcut, 4)]
             rec['mag_piece'] = 'w_vg_pc_mag_' + model[5:]
