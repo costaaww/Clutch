@@ -86,7 +86,12 @@ c.z -= 0.02
 size = max(bbmax.x - bbmin.x, 0.3)
 dist = size * 3.3
 VIEW = os.environ.get("VIEW", "side")
-cam.location = c + (Vector((dist, 0.0, 0.02)) if VIEW == "front" else Vector((0.0, -0.05, dist)) if VIEW == "top" else Vector((-0.18 * dist, -dist, 0.22 * dist)))
+FOCUS = os.environ.get("FOCUS")
+if FOCUS and mi.get("magwell"):
+    c = Vector(mi["magwell"]) - Vector((0, 0, 0.05))
+    size = 0.16
+    dist = size * 3.3
+cam.location = c + (Vector((0.0, -dist, 0.0)) if FOCUS else Vector((dist, 0.0, 0.02)) if VIEW == "front" else Vector((0.0, -0.05, dist)) if VIEW == "top" else Vector((-0.18 * dist, -dist, 0.22 * dist)))
 if any(p.startswith("fl_") for p in PARTS_ON) and a.get("flash_side", 0) == 1:
     cam.location.y = c.y + dist
 cam.rotation_euler = (c - cam.location).to_track_quat('-Z', 'Y').to_euler()
