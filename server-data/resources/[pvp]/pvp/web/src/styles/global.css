@@ -4002,3 +4002,55 @@ body.podium-view .watermark { display: none; }
 .adm-spec-feed { position: fixed; top: 18px; right: 22px; z-index: 5; pointer-events: none; }
 .adm-spec-zone { position: fixed; top: 150px; left: 50%; transform: translateX(-50%); pointer-events: none; }
 .veto-leave { margin-left: 12px; vertical-align: middle; } /* casters/staff a ver o veto: sair */
+/* === Jogar (retoque): Grupo, procurar partida e desafios diários === */
+/* Só polimento: mesma disposição e mesma informação. Títulos com o traço vermelho da barra, linhas com cantos e
+   estados mais claros, estado "à procura" numa linha só com uma barra a correr, desafio pronto com brilho suave. */
+.play .panel { border-radius: 10px; }
+.play .panel-head h3 { display: flex; align-items: center; gap: 8px; }
+.play .panel-head h3::before { content: ''; width: 3px; height: 12px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 8px rgba(255, 79, 94, .6); }
+.party > .panel-head > .mono { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); font-size: 11px; color: var(--text); }
+
+/* Grupo */
+.play .party-member { border-radius: 8px; transition: background .2s var(--ease), border-color .2s var(--ease), transform .2s var(--ease); }
+.play .party-member:not(.empty):hover { transform: translateX(2px); }
+.play .party-member.self { background: linear-gradient(90deg, rgba(255, 79, 94, .09), rgba(255, 255, 255, .02) 60%); border-color: rgba(255, 79, 94, .3); box-shadow: inset 2px 0 0 var(--accent); }
+.play .party-member.empty { border-color: rgba(255, 255, 255, .08); transition: border-color .2s, background .2s; }
+.play .party-member.empty:hover { border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .02); }
+.play .party-member.empty .empty-slot { transition: border-color .2s; }
+.play .party-member.empty:hover .empty-slot { border-color: rgba(255, 255, 255, .4); }
+.play .party-actions .btn { border-radius: 8px; transition: transform .15s var(--ease), background .15s, border-color .15s; }
+.play .party-actions .btn:hover { transform: translateY(-1px); }
+.play .party-chat { border-radius: 10px; }
+
+/* Procurar partida */
+.play .play-cta { border-radius: 12px; }
+.play .mode-current { border-radius: 8px; transition: border-color .2s var(--ease), background .2s var(--ease), box-shadow .2s var(--ease); }
+.play .mode-current:hover:not(:disabled), .play .mode-current.open { border-color: rgba(255, 79, 94, .45); box-shadow: inset 3px 0 0 var(--accent); }
+.play .ruin-entry { border-radius: 8px; transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s; }
+.play .ruin-entry:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(61, 220, 151, .12); }
+.play .btn-play { border-radius: 8px; }
+.play .btn-play:not(:disabled) { animation: play-glow 3.2s ease-in-out infinite; }
+.play .btn-play:hover:not(:disabled) { animation: none; }
+@keyframes play-glow { 50% { box-shadow: 0 8px 30px rgba(255, 79, 94, .42); } }
+.play .searching { position: relative; overflow: hidden; border-radius: 8px; padding: 12px 12px 14px 16px; border-color: rgba(245, 185, 66, .7);
+  background: linear-gradient(90deg, rgba(245, 185, 66, .12), rgba(245, 185, 66, .04)); }
+.play .searching::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 35%; background: linear-gradient(90deg, transparent, var(--warn), transparent);
+  animation: search-run 1.8s ease-in-out infinite; }
+@keyframes search-run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+.play .searching-info { gap: 7px; font-size: 11px; letter-spacing: .03em; white-space: nowrap; }
+.play .searching-info > span:nth-child(2) { white-space: normal; line-height: 1.15; }
+.play .searching-info .mono { font-size: 19px; font-weight: 800; }
+.play .searching .btn { border-radius: 8px; flex-shrink: 0; padding-left: 12px; padding-right: 12px; }
+.play .party-chat .panel-head h3::before { display: none; }
+
+/* Desafios diários */
+.play .daily .challenge { border-radius: 8px; transition: background .2s var(--ease), border-color .2s var(--ease); }
+.play .daily .challenge:not(.ready):not(.claiming):hover { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .14); }
+.play .daily .challenge .progress { height: 5px; border-radius: 999px; }
+.play .daily .challenge .progress div { border-radius: 999px; background: linear-gradient(90deg, #d99a2b, var(--warn)); }
+.play .daily .challenge.done .progress div, .play .daily .challenge.claiming .progress div { background: var(--ok); }
+.play .daily .challenge.ready { background: linear-gradient(90deg, rgba(255, 79, 94, .1), rgba(255, 255, 255, .02) 70%); animation: ready-glow 2.6s ease-in-out infinite; }
+.play .daily .challenge.ready .progress div { background: linear-gradient(90deg, var(--warn), #ffd36b); }
+@keyframes ready-glow { 50% { box-shadow: inset 3px 0 0 var(--accent), 0 0 18px rgba(255, 79, 94, .18); } }
+.play .daily .claim-btn { border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .play .btn-play, .play .searching::after, .play .daily .challenge.ready { animation: none; } }
