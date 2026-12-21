@@ -7,7 +7,7 @@
 //   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
 //   /staff aviso mensagem:<texto> | kick jogador:#N [motivo] | painel     (só staff, server/admin.lua; painel → server/screens.lua)
 //   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar confirmar:True / ver / reabrir | resultado | terminar
-//            | partida iniciar (uma de cada vez) | teste (1v1 do modo torneio) | desclassificar | caster adicionar/remover/lista   (só staff, server/tournament.lua)
+//            | partida iniciar (uma de cada vez) | teste (1v1 do modo torneio) | estatisticas | desclassificar | caster adicionar/remover/lista   (só staff, server/tournament.lua)
 //   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
 // /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
 // mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
@@ -119,6 +119,10 @@ const COMMANDS = [{
         { type: 1, name: 'desclassificar', description: 'Desclassificar por falta (anular: /torneio resultado antes do jogo seguinte)', options: [
             matchOption(),
             { type: 3, name: 'quem', description: 'Equipa que faltou (ou as duas)', required: true, autocomplete: true, max_length: 12 },
+        ] },
+        { type: 1, name: 'estatisticas', description: 'Estatísticas do torneio: tops e de um jogador (só staff)', options: [
+            { type: 6, name: 'membro', description: 'Ver um jogador (membro do Discord)', required: false },
+            { type: 3, name: 'jogador', description: 'Ver um jogador (nome no jogo)', required: false, max_length: 32 },
         ] },
         { type: 1, name: 'teste', description: 'Teste 1v1 do modo torneio (todas as regras; não conta para o bracket nem MMR)', options: [
             { type: 6, name: 'jogador1', description: 'Primeiro jogador (ligado e no lobby)', required: true },
@@ -667,8 +671,49 @@ const TOURNEY_ACTIONS = {
     'caster remover': (o) => ['casterRemove', { membro: o.membro }],
 };
 
+/** /torneio estatisticas: tops do torneio (top 5 de cada) ou as estatísticas de um jogador. */
+function statsEmbed(res) {
+    const s = res.stats || {};
+    const pl = res.player;
+    if (pl) {
+        return { color: TOURNEY_COLOR, title: `📊 ${clean(pl.name, 32)} · ${clean(s.tournament || 'torneio', 40)}`,
+            description: pl.teamName ? `Equipa: **${clean(pl.teamName, 24)}**` : undefined,
+            fields: [
+                { name: 'Partidas', value: `${pl.matches} (${pl.wins} vitórias)`, inline: true },
+                { name: 'K / D / A', value: `${pl.kills} / ${pl.deaths} / ${pl.assists}`, inline: true },
+                { name: 'K/D', value: Number(pl.kd).toFixed(2), inline: true },
+                { name: 'Headshots', value: `${pl.headshots} (${pl.hsPct}%)`, inline: true },
+                { name: 'Dano', value: `${pl.damage} (média ${pl.avgDamage})`, inline: true },
+                { name: 'MVP', value: String(pl.mvps), inline: true },
+            ] };
+    }
+    const tops = s.tops || {};
+    const list = (arrIn, fmt) => {
+        const a = arr(arrIn);
+        return a.length ? a.map((p, i) => `${['🥇', '🥈', '🥉', '4.', '5.'][i]} ${clean(p.name, 20)} — **${fmt(p)}**`).join('\n') : '—';
+    };
+    const teams = arr(s.teams).slice(0, 5).map((t, i) => `${i + 1}. ${clean(t.name, 20)} — **${t.kills}** kills · K/D ${Number(t.kd).toFixed(2)}`).join('\n') || '—';
+    return { color: TOURNEY_COLOR, title: `📊 Estatísticas · ${clean(s.tournament || 'torneio', 48)}`,
+        description: arr(s.players).length ? `${arr(s.players).length} jogadores com partidas jogadas.` : 'Ainda não há partidas do torneio jogadas no servidor.',
+        fields: [
+            { name: 'Mais kills', value: list(tops.kills, (p) => p.kills), inline: true },
+            { name: `Melhor K/D (mín. ${s.kdMin || 1} partida${(s.kdMin || 1) > 1 ? 's' : ''})`, value: list(tops.kd, (p) => Number(p.kd).toFixed(2)), inline: true },
+            { name: 'Mais headshots', value: list(tops.headshots, (p) => p.headshots), inline: true },
+            { name: `Melhor % HS (mín. ${s.hsMin || 10} kills)`, value: list(tops.hsPct, (p) => `${p.hsPct}%`), inline: true },
+            { name: 'Mais dano', value: list(tops.damage, (p) => p.damage), inline: true },
+            { name: 'Mais MVPs', value: list(tops.mvps, (p) => p.mvps), inline: true },
+            { name: 'Equipas', value: teams, inline: false },
+        ],
+        footer: { text: 'Só partidas do bracket jogadas no servidor (os testes não contam). Um jogador: /torneio estatisticas jogador:' } };
+}
+
 async function torneioCommand(it) {
     const { path, opts } = tourneySub(it);
+    if (path === 'estatisticas') {
+        const res = await callLua('tournamentCmd', 'stats', { membro: opts.membro ? String(opts.membro) : '', jogador: opts.jogador ? String(opts.jogador) : '' }, staffName(it));
+        if (!res || !res.ok) return staffBox(false, res && res.error);
+        return statsEmbed(res);
+    }
     if (path === 'equipas') return teamsEmbed(tourneyState());
     if (path === 'brackets ver') return bracketEmbed(tourneyState());
     if (path === 'caster lista') return castersEmbed(tourneyState());

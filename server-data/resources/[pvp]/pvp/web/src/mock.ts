@@ -300,6 +300,18 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     return { ok: true, top, me: { ...top[0], position: 87, name: 'Tomás', mmr: data.profile.mmr, rank: rankOf(data.profile.mmr), self: true }, profile: data.profile, season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 } } as Result
   } else if (event === 'loadout:get') {
     return { ok: true, weapons: mockLoadout, maxLevel: 10 } as Result
+  } else if (event === 'tournament:stats') { // Estatísticas do torneio (só staff): dados de exemplo
+    const P = (name: string, teamName: string, matches: number, wins: number, kills: number, deaths: number, assists: number, headshots: number, damage: number, mvps: number) =>
+      ({ name, teamName, matches, wins, kills, deaths, assists, headshots, damage, mvps, kd: Math.round((kills / Math.max(1, deaths)) * 100) / 100,
+        hsPct: kills ? Math.round((headshots / kills) * 100) : 0, avgDamage: Math.round(damage / matches) })
+    const players = [P('Nyx', 'Clutch Kings', 3, 2, 31, 14, 6, 17, 4210, 2), P('Vortex', 'Clutch Kings', 3, 2, 22, 17, 9, 8, 3330, 1),
+      P('Leo', 'Flick Masters', 2, 1, 19, 11, 3, 12, 2650, 1), P('Bruno', 'Flick Masters', 2, 1, 11, 15, 7, 3, 1980, 0),
+      P('Kaze', 'Headhunters', 2, 1, 16, 9, 4, 9, 2240, 1), P('Sara', 'Headhunters', 2, 1, 9, 12, 8, 2, 1500, 0),
+      P('Duarte', 'Os Brabos', 1, 0, 7, 8, 1, 4, 1010, 0), P('Miguel', 'Os Brabos', 1, 0, 3, 9, 2, 1, 640, 0)]
+    const by = (f: keyof typeof players[number], min?: (p: typeof players[number]) => boolean) => [...players].filter(min ?? (() => true)).sort((a, b) => (b[f] as number) - (a[f] as number)).slice(0, 5)
+    return { ok: true, stats: { tournament: 'Clutch PvP · Torneio Oficial 2v2', players, kdMin: 2, hsMin: 10,
+      teams: [{ id: 1, name: 'Clutch Kings', kills: 53, deaths: 31, kd: 1.71 }, { id: 2, name: 'Flick Masters', kills: 30, deaths: 26, kd: 1.15 }],
+      tops: { kills: by('kills'), kd: by('kd', p => p.matches >= 2), headshots: by('headshots'), hsPct: by('hsPct', p => p.kills >= 10), damage: by('damage'), mvps: by('mvps', p => p.mvps > 0) } } } as Result
   } else if (event === 'tournament:loadoutGet') { // Loadout do torneio: armas do torneio, tudo desbloqueado
     const ids = ['pistol50', 'specialcarbine', 'bullpuprifle', 'specialcarbine_mk2', 'bullpuprifle_mk2', 'advancedrifle']
     const labels: Record<string, string> = { pistol50: 'Pistola .50', specialcarbine: 'Carabina Especial', bullpuprifle: 'Bullpup Rifle',
@@ -728,7 +740,7 @@ function mockTournament() {
     { round: 1, label: 'Quartos de final', matches: r1 }, { round: 2, label: 'Meias-finais', matches: r2 }, { round: 3, label: 'Final', matches: r3 },
   ], third: m(8, 3, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: r2[1],
   live: { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 },
-  lives: [{ id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 }], canWatch: true } }
+  lives: [{ id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 }], canWatch: true, canStats: true } }
 }
 
 /** Caster a assistir a P5 (botão "Assistir" na aba Torneio, ou ?espectar=1 / ?espectar=livre no browser). */

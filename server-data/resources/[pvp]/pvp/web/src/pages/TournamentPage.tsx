@@ -5,13 +5,14 @@ import { t } from '../i18n'
 import { useNuiEvent } from '../hooks/useNui'
 import { timeLeft } from './ShopPage'
 import { LoadoutPage } from './LoadoutPage'
+import { TournamentStats } from '../components/TournamentStats'
 import type { Result, TournamentData, TournamentInfo, TournamentLive, TournamentMatch, TournamentTeam } from '../types'
 
 interface Props {
   run: (event: string, data?: object) => Promise<Result>
 }
 
-type View = 'bracket' | 'teams' | 'podium' | 'loadout'
+type View = 'bracket' | 'teams' | 'podium' | 'loadout' | 'stats'
 
 const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const STATE_LABEL: Record<TournamentInfo['state'], string> = { inscricoes: 'Inscrições abertas', a_decorrer: 'A decorrer', terminado: 'Terminado' }
@@ -41,7 +42,8 @@ function normalize(info: TournamentInfo): TournamentInfo {
 /** Aba Torneio: info, equipas, bracket por rondas (3.º lugar à parte) e pódio. Os dados vêm de pvp:tournament:get. */
 export function TournamentPage({ run }: Props) {
   const [data, setData] = useState<TournamentInfo | false | null>(null)
-  const [view, setView] = useState<View | null>(null)
+  // Pré-visualização no browser: ?stats=1 abre logo nas Estatísticas.
+  const [view, setView] = useState<View | null>(() => (new URLSearchParams(window.location.search).get('stats') ? 'stats' : null))
   // Placar ao vivo (evento tournament:live a cada ronda, uma partida de cada vez): por cima do último pvp:tournament:get.
   const [liveNow, setLiveNow] = useState<Record<number, TournamentLive>>({})
   useNuiEvent<TournamentLive | false>('tournament:live', v => { if (v && v.id) setLiveNow(map => ({ ...map, [v.id]: v })) })
@@ -82,6 +84,7 @@ export function TournamentPage({ run }: Props) {
             <button className={current === 'bracket' ? 'active' : ''} onClick={() => setView('bracket')}>{t('Bracket')}</button>
             <button className={current === 'teams' ? 'active' : ''} onClick={() => setView('teams')}>{t('Equipas')} · {data.teams.length}</button>
             <button className={current === 'loadout' ? 'active' : ''} onClick={() => setView('loadout')}>{t('Loadout')}</button>
+            {data.canStats && <button className={current === 'stats' ? 'active' : ''} onClick={() => setView('stats')}>{t('Estatísticas')}</button>}
           </div>
           {current === 'bracket' && hasBracket && <Legend />}
         </header>
@@ -96,6 +99,8 @@ export function TournamentPage({ run }: Props) {
         {current === 'teams' && <Teams teams={data.teams} />}
         {/* Réplica do Loadout com tudo desbloqueado, só para as partidas do torneio (server/tournament_loadout.lua). */}
         {current === 'loadout' && <div className="tn-loadout"><LoadoutPage run={run} tournament /></div>}
+        {/* Só staff (o servidor também recusa os dados a quem não é). */}
+        {current === 'stats' && data.canStats && <TournamentStats run={run} />}
       </section>
     </div>
   )

@@ -4275,3 +4275,24 @@ body.podium-view .watermark { display: none; }
 .killx i:nth-child(4) { transform: rotate(315deg) translateY(-9px); }
 @keyframes killx-life { 0% { opacity: 1; transform: scale(1.35); } 15% { opacity: 1; transform: scale(1); }
   70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
+/* Aba Torneio → Estatísticas (só staff): destaques no topo e tabela ordenável. Alturas fixas em px (CEF antigo). */
+.ts { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; animation: tour-fade .25s ease-out both; }
+.ts-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.ts-card { height: 96px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255,255,255,.03); overflow: hidden; }
+.ts-card small { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.ts-card b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-card-value { font-size: 20px; font-weight: 800; color: var(--accent); }
+.ts-card em, .ts-card i { font-size: 11px; font-style: normal; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-table-wrap { flex: 1; min-height: 160px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.ts-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ts-table th { position: sticky; top: 0; z-index: 1; height: 34px; padding: 0 10px; background: var(--panel-solid); border-bottom: 1px solid var(--line-strong); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); text-align: left; cursor: pointer; user-select: none; white-space: nowrap; }
+.ts-table th:hover, .ts-table th.sorted { color: var(--text); }
+.ts-table th.num, .ts-table td.num { text-align: right; }
+.ts-arrow { margin-left: 4px; font-size: 9px; color: var(--accent); }
+.ts-table td { height: 32px; padding: 0 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ts-table tbody tr:hover { background: rgba(255,255,255,.04); }
+.ts-name { font-weight: 700; }
+.ts-teams { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.ts-teams small { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.ts-team { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+.ts-team .mono { color: var(--muted); }

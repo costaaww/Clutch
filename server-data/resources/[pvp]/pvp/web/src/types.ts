@@ -740,6 +740,8 @@ export interface TournamentInfo {
   /** Todas as partidas a decorrer (várias ao mesmo tempo). */
   lives?: TournamentLive[]
   queue?: TournamentQueue | false
+  /** Staff: vê a sub-aba Estatísticas (o callback dos dados volta a confirmar no servidor). */
+  canStats?: boolean
   /** Caster do torneio ou staff: mostra o botão "Assistir". */
   canWatch?: boolean
 }

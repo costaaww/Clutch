@@ -232,6 +232,26 @@ local function migrate()
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_pvp_tmatch` (`tournament_id`, `ronda`, `posicao`, `terceiro_lugar`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    -- Estatísticas por jogador em cada partida do bracket (só staff vê; sem FKs). Rejogar substitui (UNIQUE).
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_tournament_stats` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `torneio_id` INT UNSIGNED NOT NULL,
+  `partida_id` INT UNSIGNED NOT NULL,
+  `identifier` VARCHAR(64) NOT NULL,
+  `nome` VARCHAR(64) NULL,
+  `equipa_id` INT UNSIGNED NULL,
+  `kills` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `deaths` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `assists` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `headshots` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `damage` INT UNSIGNED NOT NULL DEFAULT 0,
+  `mvp` TINYINT(1) NOT NULL DEFAULT 0,
+  `ganhou` TINYINT(1) NOT NULL DEFAULT 0,
+  `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_pvp_tstats` (`partida_id`, `identifier`),
+  KEY `idx_pvp_tstats_torneio` (`torneio_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
     -- Fila "Torneio": quem faltou (a, b ou ab) e quando a partida ficou pronta (segundos; conta os 15 min das faltas).
     MySQL.query.await('ALTER TABLE `pvp_tournament_matches` ADD COLUMN IF NOT EXISTS `desclassificado` VARCHAR(4) NULL')
     MySQL.query.await('ALTER TABLE `pvp_tournament_matches` ADD COLUMN IF NOT EXISTS `pronto_em` INT UNSIGNED NULL')
@@ -825,6 +845,8 @@ function Tournament.OnGameFinished(info, winnerSide, score, players)
     live[info.matchId] = nil
     liveScore[info.matchId] = nil
     if not state then return end
+    local okStats, errStats = pcall(Tournament.SaveStats, info, players, winnerSide) -- estatísticas da staff
+    if not okStats then print('^3[pvp] torneio: estatísticas falharam: ' .. tostring(errStats) .. '^7') end
     local m = matchById(info.matchId)
     if not m or m.estado ~= 'a_jogar' then return end
     local sideOf = {}
@@ -960,6 +982,7 @@ function Tournament.View(selfDiscord, src)
         prizes = prizes, teams = teams, rounds = rounds, third = third, podium = podium or false,
         mine = mine or false, next = nextMatch or false, eliminated = out == true,
         live = liveView() or false, lives = liveViews(), canWatch = src ~= nil and canWatch(src) or false,
+        canStats = src ~= nil and Admin ~= nil and Admin.IsMod ~= nil and Admin.IsMod(src) == true,
         queue = Tournament.QueueView(mine, src),
     } }
 end
@@ -1314,6 +1337,168 @@ do
     assert(Tournament.TeamStatus(done, 1) == 'playing' and Tournament.TeamStatus(done, 2) == 'out')
 end
 
+-- ------------------------------------------------------------------ estatísticas do torneio (só staff)
+-- Cada partida do bracket que acaba no jogo grava uma linha por jogador em pvp_tournament_stats (os testes não).
+-- Rejogar a mesma partida substitui as linhas (UNIQUE partida_id + identifier). Tournament.StatsSummary é pura.
+
+--- Agregados e tops. rows = { { identifier, nome, equipa_id, kills, deaths, assists, headshots, damage, mvp, ganhou } }.
+--- teamNames = { [equipa_id] = nome }. Devolve { players, teams, tops, kdMin }.
+function Tournament.StatsSummary(rows, teamNames)
+    local byId, list = {}, {}
+    for _, r in ipairs(rows or {}) do
+        local id = r.identifier
+        if id then
+            local p = byId[id]
+            if not p then
+                p = { identifier = id, name = r.nome or '?', team = r.equipa_id, teamName = teamNames and teamNames[r.equipa_id] or nil,
+                    matches = 0, wins = 0, kills = 0, deaths = 0, assists = 0, headshots = 0, damage = 0, mvps = 0 }
+                byId[id] = p
+                list[#list + 1] = p
+            end
+            p.name = r.nome or p.name -- o nome mais recente
+            p.matches = p.matches + 1
+            p.wins = p.wins + ((r.ganhou == 1 or r.ganhou == true) and 1 or 0)
+            p.kills = p.kills + (tonumber(r.kills) or 0)
+            p.deaths = p.deaths + (tonumber(r.deaths) or 0)
+            p.assists = p.assists + (tonumber(r.assists) or 0)
+            p.headshots = p.headshots + (tonumber(r.headshots) or 0)
+            p.damage = p.damage + (tonumber(r.damage) or 0)
+            p.mvps = p.mvps + ((r.mvp == 1 or r.mvp == true) and 1 or 0)
+        end
+    end
+    local function round2(x) return math.floor(x * 100 + 0.5) / 100 end
+    local teams, teamById = {}, {}
+    for _, p in ipairs(list) do
+        p.kd = round2(p.kills / math.max(1, p.deaths))
+        p.hsPct = p.kills > 0 and math.floor(p.headshots / p.kills * 100 + 0.5) or 0
+        p.avgDamage = p.matches > 0 and math.floor(p.damage / p.matches + 0.5) or 0
+        if p.team then
+            local t = teamById[p.team]
+            if not t then
+                t = { id = p.team, name = p.teamName or '?', kills = 0, deaths = 0 }
+                teamById[p.team] = t
+                teams[#teams + 1] = t
+            end
+            t.kills, t.deaths = t.kills + p.kills, t.deaths + p.deaths
+        end
+    end
+    for _, t in ipairs(teams) do t.kd = round2(t.kills / math.max(1, t.deaths)) end
+    table.sort(teams, function(a, b) if a.kills ~= b.kills then return a.kills > b.kills end return a.kd > b.kd end)
+
+    -- K/D: mínimo de 2 partidas (1 se ninguém tem 2). % HS: mínimo de 10 kills.
+    local kdMin = 1
+    for _, p in ipairs(list) do if p.matches >= 2 then kdMin = 2 break end end
+    local function top(field, filter, tie)
+        local out = {}
+        for _, p in ipairs(list) do if not filter or filter(p) then out[#out + 1] = p end end
+        table.sort(out, function(a, b)
+            if a[field] ~= b[field] then return a[field] > b[field] end
+            if tie and a[tie] ~= b[tie] then return a[tie] > b[tie] end
+            return a.name < b.name
+        end)
+        local five = {}
+        for i = 1, math.min(5, #out) do five[i] = out[i] end
+        return five
+    end
+    local tops = {
+        kills = top('kills', nil, 'kd'),
+        kd = top('kd', function(p) return p.matches >= kdMin end, 'kills'),
+        headshots = top('headshots', nil, 'kills'),
+        hsPct = top('hsPct', function(p) return p.kills >= 10 end, 'kills'),
+        damage = top('damage', nil, 'kills'),
+        mvps = top('mvps', function(p) return p.mvps > 0 end, 'kills'),
+    }
+    table.sort(list, function(a, b) if a.kills ~= b.kills then return a.kills > b.kills end return a.kd > b.kd end)
+    return { players = list, teams = teams, tops = tops, kdMin = kdMin, hsMin = 10 }
+end
+
+do
+    local rows = {
+        { identifier = 'a', nome = 'Nyx', equipa_id = 1, kills = 12, deaths = 4, assists = 2, headshots = 6, damage = 1500, mvp = 1, ganhou = 1 },
+        { identifier = 'a', nome = 'Nyx', equipa_id = 1, kills = 8, deaths = 6, assists = 1, headshots = 5, damage = 1100, mvp = 0, ganhou = 0 },
+        { identifier = 'b', nome = 'Leo', equipa_id = 2, kills = 10, deaths = 0, assists = 0, headshots = 1, damage = 900, mvp = 0, ganhou = 1 },
+        { identifier = 'c', nome = 'Kaze', equipa_id = 1, kills = 3, deaths = 9, assists = 4, headshots = 0, damage = 400, mvp = 0, ganhou = 1 },
+        { nome = 'sem identifier', kills = 99 },
+    }
+    local s = Tournament.StatsSummary(rows, { [1] = 'Clutch Kings', [2] = 'Flick Masters' })
+    assert(#s.players == 3 and s.players[1].name == 'Nyx' and s.players[1].kills == 20 and s.players[1].matches == 2)
+    assert(s.players[1].kd == 2.0 and s.players[1].hsPct == 55 and s.players[1].avgDamage == 1300 and s.players[1].mvps == 1)
+    assert(s.kdMin == 2 and #s.tops.kd == 1 and s.tops.kd[1].name == 'Nyx', 'K/D com mínimo de 2 partidas')
+    assert(s.tops.kills[1].name == 'Nyx' and s.tops.headshots[1].name == 'Nyx' and s.tops.damage[1].name == 'Nyx')
+    assert(#s.tops.hsPct == 2 and #s.tops.mvps == 1)
+    local leo
+    for _, p in ipairs(s.players) do if p.name == 'Leo' then leo = p end end
+    assert(leo.kd == 10.0 and leo.teamName == 'Flick Masters', 'K/D sem mortes = kills')
+    assert(s.teams[1].name == 'Clutch Kings' and s.teams[1].kills == 23 and s.teams[1].kd == 1.21)
+    local one = Tournament.StatsSummary({ { identifier = 'x', nome = 'X', kills = 2, deaths = 1 } })
+    assert(one.kdMin == 1 and #one.tops.kd == 1 and #one.teams == 0)
+    assert(#Tournament.StatsSummary({}).players == 0)
+end
+
+--- Grava as estatísticas de uma partida do bracket (Tournament.OnGameFinished). players = game.players.
+local function saveStats(info, players, winnerSide)
+    if not state then return end
+    local queries = {}
+    for src, pl in pairs(players) do
+        if pl.identifier then
+            queries[#queries + 1] = { query = [[INSERT INTO pvp_tournament_stats (torneio_id, partida_id, identifier, nome, equipa_id,
+                kills, deaths, assists, headshots, damage, mvp, ganhou) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE torneio_id = VALUES(torneio_id), nome = VALUES(nome), equipa_id = VALUES(equipa_id),
+                kills = VALUES(kills), deaths = VALUES(deaths), assists = VALUES(assists), headshots = VALUES(headshots),
+                damage = VALUES(damage), mvp = VALUES(mvp), ganhou = VALUES(ganhou), criado_em = CURRENT_TIMESTAMP]],
+                values = { state.id, info.matchId, pl.identifier, tostring(pl.name or '?'):sub(1, 64), info.teamOf and info.teamOf[src] or nil,
+                    pl.kills or 0, pl.deaths or 0, pl.assists or 0, pl.headshots or 0, math.floor(pl.damage or 0),
+                    pl.mvp and 1 or 0, (pl.side == winnerSide and not pl.left) and 1 or 0 } }
+        end
+    end
+    if #queries > 0 and not MySQL.transaction.await(queries) then print('^3[pvp] torneio: não consegui gravar as estatísticas^7') end
+end
+Tournament.SaveStats = saveStats
+
+--- Estatísticas do torneio aberto (o mais recente), já agregadas.
+function Tournament.Stats()
+    if not state then return nil end
+    local rows = MySQL.query.await('SELECT * FROM pvp_tournament_stats WHERE torneio_id = ?', { state.id }) or {}
+    local names = {}
+    for _, tm in ipairs(state.teams) do names[tm.id] = tm.nome end
+    local s = Tournament.StatsSummary(rows, names)
+    s.tournament = state.nome
+    for _, p in ipairs(s.players) do p.identifier = nil end -- não sai do servidor
+    return s
+end
+
+--- /torneio estatisticas [jogador] (Discord, staff). jogador = nome (ou parte) no jogo.
+function ACTIONS.stats(data)
+    local s = Tournament.Stats()
+    if not s then return fail('Não há nenhum torneio.') end
+    local q = tostring(data.jogador or ''):lower()
+    local d = discordId(data.membro)
+    if d then -- membro do Discord: o nome dele no jogo (pvp_player_ids)
+        local info = state and state.players[d]
+        if not info or not info.nickname then return fail(('<@%s> ainda não tem conta no jogo ligada ao Discord.'):format(d)) end
+        q = info.nickname:lower()
+    end
+    local player
+    if q ~= '' then
+        for _, p in ipairs(s.players) do
+            if p.name:lower() == q then player = p break end
+        end
+        if not player then
+            for _, p in ipairs(s.players) do if p.name:lower():find(q, 1, true) then player = p break end end
+        end
+        if not player then return fail(('Não encontrei estatísticas de "%s" neste torneio.'):format(data.jogador)) end
+    end
+    return { ok = true, stats = s, player = player or false }
+end
+
+lib.callback.register('pvp:tournament:stats', function(src)
+    if not (Admin and Admin.IsMod and Admin.IsMod(src)) then return fail('Só a staff pode ver as estatísticas do torneio.') end
+    if not Utils.Throttle(src, 'tournament:stats', 1000) then return fail(Config.Text.TooFast) end
+    local s = Tournament.Stats()
+    if not s then return fail('Não há nenhum torneio.') end
+    return { ok = true, stats = s }
+end)
+
 -- ------------------------------------------------------------------ ligações
 
 lib.callback.register('pvp:tournament:get', function(src)
@@ -1365,13 +1550,29 @@ RegisterCommand('pvptorneio', function(src, args)
             if not state then return print('[pvp] torneio: recarregado (não há nenhum torneio)') end
             return print(('[pvp] torneio: recarregado — %s, estado %s, %d equipas, %d partidas'):format(state.nome, state.estado,
                 #state.teams, #state.matches))
+        elseif sub == 'stats' then
+            local s = Tournament.Stats()
+            if not s then return print('[pvp] torneio: não há nenhum torneio') end
+            print(('[pvp] torneio: estatísticas de %s (%d jogadores)'):format(s.tournament, #s.players))
+            local function line(title, list, fmt)
+                local parts = {}
+                for i, p in ipairs(list) do parts[i] = ('%d. %s (%s)'):format(i, p.name, fmt(p)) end
+                print(('  %s: %s'):format(title, #parts > 0 and table.concat(parts, ' | ') or '—'))
+            end
+            line('Mais kills', s.tops.kills, function(p) return p.kills end)
+            line(('Melhor K/D (mín. %d partidas)'):format(s.kdMin), s.tops.kd, function(p) return ('%.2f'):format(p.kd) end)
+            line('Mais headshots', s.tops.headshots, function(p) return p.headshots end)
+            line('Melhor % HS (mín. 10 kills)', s.tops.hsPct, function(p) return p.hsPct .. '%' end)
+            line('Mais dano', s.tops.damage, function(p) return p.damage end)
+            line('Mais MVPs', s.tops.mvps, function(p) return p.mvps end)
+            return
         elseif sub == 'reabrir' then
             local okCall, res = pcall(ACTIONS.reopen, { forcar = tostring(args[2] or ''):lower() == 'forcar' })
             if not okCall then return print('[pvp] erro no pvptorneio reabrir: ' .. tostring(res)) end
             if res.ok then print('[pvp] torneio (consola): reopen') end
             return print('[pvp] torneio: ' .. (res.ok and res.message or res.error))
         end
-        print('[pvp] uso: pvptorneio reabrir [forcar] | pvptorneio recarregar')
+        print('[pvp] uso: pvptorneio reabrir [forcar] | pvptorneio recarregar | pvptorneio stats')
     end)
 end, true)
 
