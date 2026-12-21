@@ -220,12 +220,12 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
 
       <div className="killfeed">
         {kills.map(k => {
-          const w = k.weapon ? eco.catalog.find(c => c.label === k.weapon) : undefined
+          const wid = k.weaponId ?? (k.weapon ? eco.catalog?.find(c => c.label === k.weapon)?.id : undefined)
           return (
             <div key={k.key} className={`kill ${k.mine ? 'mine' : ''}`}>
               {k.killer && <span className={`kill-name ${k.killerSide}`}>{k.killer}</span>}
               <span className="kill-weapon">
-                {w ? <WeaponIcon id={w.id} /> : k.weapon ? <span>{t(k.weapon)}</span> : <SkullIcon />}
+                {wid ? <WeaponIcon id={wid} /> : k.weapon ? <span>{t(k.weapon)}</span> : <SkullIcon />}
                 {k.headshot && <HeadshotIcon />}
               </span>
               <span className={`kill-name ${k.victimSide}`}>{k.victim}</span>

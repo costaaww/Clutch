@@ -273,6 +273,8 @@ export interface KillFeed {
   victim: string
   victimSide: Side
   weapon?: string
+  /** id da arma (shared/weapons.lua), para o ícone. */
+  weaponId?: string
   headshot?: boolean
   /** Fui eu que matei ou morri. */
   mine?: boolean

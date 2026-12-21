@@ -1905,6 +1905,7 @@ RegisterNetEvent('pvp:game:died', function(killerId, weaponHash, headshot, assis
         victimId = src,
         victimSide = victim.side,
         weapon = killer and weapon.label,
+        weaponId = killer and weapon.id, -- a NUI mostra o ícone por id (não depende do catálogo da compra)
         headshot = killer and headshot == true,
     }
     for _, id in ipairs(active(game)) do TriggerClientEvent('pvp:game:kill', id, feed) end
