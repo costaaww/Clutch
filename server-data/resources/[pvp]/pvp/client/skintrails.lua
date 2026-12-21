@@ -8,7 +8,8 @@ local WS = WeaponSkins
 -- fx = { asset, efeito }, scale = tamanho, color = cor (só nos efeitos que a aceitam), alpha = opacidade.
 -- Cada tema pode ter várias camadas; cada camada tem alternativas por ordem.
 local Trails = {
-    sunken = { { { fx = { 'core', 'ent_amb_tnl_bubbles_sml' }, scale = 0.6 } } },
+    -- pulse = segundos ligado / desligado: o efeito só emite aos bocadinhos (o Antonio achou bolhas a mais)
+    sunken = { { { fx = { 'core', 'ent_amb_tnl_bubbles_sml' }, scale = 0.3, pulse = { 0.25, 2.0 } } } },
 }
 
 local loaded = {}
@@ -40,6 +41,8 @@ local function start(body, opt, at)
     return h
 end
 
+local pulsing = {} -- efeitos que ligam e desligam (ver pulse)
+
 --- Põe o rastro do tema da skin s no corpo da skin. Devolve os efeitos criados (para os parar no fim).
 --- Sai dos pontos fx da skin (escapes, chaminés, ventoinhas); sem eles, do meio do cano.
 function WS.StartTrail(body, s)
@@ -54,10 +57,36 @@ function WS.StartTrail(body, s)
             local made = false
             for _, at in ipairs(points) do
                 local h = start(body, opt, at)
-                if h then out[#out + 1] = h made = true end
+                if h then
+                    out[#out + 1] = h
+                    made = true
+                    if opt.pulse then pulsing[#pulsing + 1] = { list = out, i = #out, body = body, opt = opt, at = at, on = true, t = GetGameTimer() } end
+                end
             end
             if made then break end
         end
     end
     return out
 end
+
+-- Liga e desliga os efeitos com pulse. Ao desligar, as bolhas que já saíram continuam até acabarem.
+CreateThread(function()
+    while true do
+        local now = GetGameTimer()
+        for i = #pulsing, 1, -1 do
+            local e = pulsing[i]
+            local h = e.list[e.i]
+            if not DoesEntityExist(e.body) or (e.on and h and not DoesParticleFxLoopedExist(h)) then
+                table.remove(pulsing, i) -- a skin foi apagada (o destroy já parou o efeito)
+            elseif e.on and now - e.t >= e.opt.pulse[1] * 1000 then
+                StopParticleFxLooped(h, false)
+                e.list[e.i] = false
+                e.on, e.t = false, now
+            elseif not e.on and now - e.t >= e.opt.pulse[2] * 1000 then
+                local nh = start(e.body, e.opt, e.at)
+                if not nh then table.remove(pulsing, i) else e.list[e.i] = nh e.on, e.t = true, now end
+            end
+        end
+        Wait(#pulsing > 0 and 50 or 500)
+    end
+end)
