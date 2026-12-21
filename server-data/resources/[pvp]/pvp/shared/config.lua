@@ -354,6 +354,8 @@ Config.Codes = {
     abertura = { starts = '2026-12-18 00:00:00', ends = '2026-12-18 23:59:59', crate = 'amberforge', boxes = 5, keys = 5 },
     samurai = { crate = 'candyrush', boxes = 3, keys = 0 }, -- sem datas = sempre ativo (uma vez por jogador)
     justino = { crate = 'amberforge', boxes = 3, keys = 0 },
+    -- items = skins (ids de shared/shop.lua) dadas ao inventário; quem já as tem fica como está. maxuses = limite total opcional.
+    torneio = { ends = '2026-12-21 23:59:59', items = { 'skin:specialcarbine:field', 'skin:bullpuprifle:rally' } },
     -- Sem restart: na consola do servidor, pvpcodigo add <codigo> <caixa> <qtd> [chaves] [AAAA-MM-DD fim] / del / list
     -- (ficam na tabela pvp_codes e juntam-se a esta lista ao arrancar).
 }
@@ -929,6 +931,8 @@ Config.Text = {
     CodeNotStarted = 'Este código ainda não está ativo.',
     CodeExpired = 'Este código já expirou.',
     CodeUsed = 'Já usaste este código.',
+    CodeSoldOut = 'Este código já esgotou.',
+    CodeRedeemedList = 'Código ativado: %s.',
     CodeRedeemed = 'Código ativado: recebeste %d caixas (%s) e %d chaves grátis.',
     CodeRedeemedBoxes = 'Código ativado: recebeste %d caixas (%s).',
     StoreInvalid = 'Dados inválidos: verifica o id (letras, números, _ ou -), o nome, o preço, a data e as peças.',
