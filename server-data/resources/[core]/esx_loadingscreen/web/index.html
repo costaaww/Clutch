@@ -2,35 +2,24 @@
 <!--
   SPDX-License-Identifier: GPL-3.0-only
   Copyright (C) 2022-2026 ESX Framework
+  Clutch PvP: animação da logo feita no Blender (tools/loadingscreen/) + barra de progresso real.
 -->
 
 <html lang="pt">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Clutch PVP</title>
+    <title>Clutch PvP</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="glow"></div>
-    <img src="logo.webp" alt="" class="watermark">
+    <video id="intro" src="clutch.webm" poster="clutch.jpg" autoplay muted loop playsinline disablepictureinpicture></video>
+    <div class="vignette"></div>
 
-    <main class="content">
-        <img src="logo.webp" alt="Clutch PVP" class="logo">
-
-        <section class="panel">
-            <div class="progress-head">
-                <span class="status" id="status">A ligar ao servidor</span>
-                <span class="percent" id="percent">0%</span>
-            </div>
-            <div class="progress"><div class="bar" id="bar"></div></div>
-        </section>
-
-        <section class="panel tip">
-            <h2><span class="slash">/</span> Dica</h2>
-            <p id="tip"></p>
-        </section>
-    </main>
+    <div class="loader" id="loader" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="track"><div class="fill" id="fill"></div></div>
+        <span class="percent" id="percent">0%</span>
+    </div>
 
     <script src="script.js"></script>
 </body>

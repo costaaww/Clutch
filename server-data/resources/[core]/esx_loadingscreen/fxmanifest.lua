@@ -6,7 +6,7 @@ game "gta5"
 lua54 "yes"
 
 author 'ESX-Framework'
-description 'Allows resources to Run tasks at specific intervals.'
+description 'Loading screen do Clutch PvP (animação da logo feita no Blender + barra de progresso).'
 version '1.16.3'
 
 loadscreen "web/index.html"
@@ -18,5 +18,6 @@ files {
     "web/index.html",
     "web/style.css",
     "web/script.js",
-    "web/logo.webp"
+    "web/clutch.webm",
+    "web/clutch.jpg"
 }
