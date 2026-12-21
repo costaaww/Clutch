@@ -86,12 +86,11 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
   const [death, setDeath] = useState<Death | null>(null)
   const [kill, setKill] = useState<Kill | null>(null)
   const [edge, setEdge] = useState(false)
-  // Abates e mortes desta espera no FFA (só para mostrar; não contam para nada) e abates seguidos sem morrer.
+  // Abates e mortes desta espera no FFA (só para mostrar; não contam para nada).
   const [stats, setStats] = useState({ kills: 0, deaths: 0 })
-  const [streak, setStreak] = useState(0)
   useNuiEvent<Partial<Death>>('ffa:dead', d => {
     // A morte chega duas vezes: primeiro do client (traz o tempo de respawn), depois do servidor (quem matou). Conta a 1.ª.
-    if (d.respawn !== undefined) { setStats(st => ({ ...st, deaths: st.deaths + 1 })); setStreak(0) }
+    if (d.respawn !== undefined) setStats(st => ({ ...st, deaths: st.deaths + 1 }))
   })
   useNuiEvent<Partial<Death>>('ffa:dead', d => setDeath(prev => ({
     cause: d.cause ?? prev?.cause ?? 'other', killer: d.killer ?? prev?.killer, headshot: d.headshot ?? prev?.headshot,
@@ -103,7 +102,6 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
     if (k.update) { setKill(prev => prev && { ...prev, victim: k.victim || prev.victim, headshot: prev.headshot || k.headshot }); return }
     setKill({ victim: k.victim, headshot: k.headshot, at: Date.now() })
     setStats(st => ({ ...st, kills: st.kills + 1 }))
-    setStreak(n => n + 1)
   })
   useNuiEvent<boolean>('ffa:edge', on => setEdge(on === true))
   const [picker, setPicker] = useState<Picker | null>(null)
@@ -182,19 +180,10 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
     </div>
 
     {/* Confirmação do abate no meio do ecrã (também por cima do ecrã de morte: quem morre logo a seguir a matar
-        continua a ver o "Mataste X"). */}
+        continua a ver o "KILLED nome"). */}
     {showKill && (
-      <div className={`ffa-kill ${showKill.headshot ? 'hs' : ''}`} key={showKill.at}>
-        <svg className="ffa-kill-mark" viewBox="0 0 64 64" aria-hidden>
-          <circle cx="32" cy="32" r="20" />
-          <path d="M32 4v14M32 46v14M4 32h14M46 32h14" />
-          <circle className="dot" cx="32" cy="32" r="3.5" />
-        </svg>
-        <div className="ffa-kill-text">
-          <span className="ffa-kill-label">{t('Mataste')}{showKill.headshot && <span className="ffa-hs">{t('Headshot')}</span>}</span>
-          <b>{showKill.victim}</b>
-          {streak > 1 && <span className="ffa-streak">{t('{0} seguidos', streak)}</span>}
-        </div>
+      <div className="ffa-killed" key={showKill.at}>
+        <b>KILLED</b> {showKill.victim}
       </div>
     )}
 

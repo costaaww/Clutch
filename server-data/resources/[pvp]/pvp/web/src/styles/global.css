@@ -4296,3 +4296,11 @@ body.podium-view .watermark { display: none; }
 .ts-teams small { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .ts-team { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
 .ts-team .mono { color: var(--muted); }
+
+/* === FFA: "KILLED nome" por baixo da mira (pedido do Antonio, 21/12; substitui o cartão grande) === */
+.ffa-killed { position: fixed; left: 50%; top: calc(50% + 30px); z-index: 41; transform: translateX(-50%); white-space: nowrap;
+  pointer-events: none; font-size: 15px; font-weight: 800; letter-spacing: .02em; color: #fff;
+  text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.6); animation: ffa-killed 2.6s ease-out forwards; }
+.ffa-killed b { color: #ff3b3b; font-weight: 900; letter-spacing: .06em; margin-right: 4px; }
+@keyframes ffa-killed { 0% { opacity: 0; transform: translate(-50%, 4px); } 6% { opacity: 1; transform: translate(-50%, 0); }
+  80% { opacity: 1; } 100% { opacity: 0; } }
