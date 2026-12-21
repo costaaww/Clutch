@@ -18,6 +18,7 @@ Tournament.Prizes = {
 local state = nil      -- vista do torneio atual (o mais recente; ver Tournament.Reload)
 local loadedAt = 0
 local live = {}        -- [id da partida do torneio] = match de server/matches.lua a decorrer
+local testMatch = nil -- partida de TESTE do modo torneio (/torneio teste, /torneioteste): fora do bracket
 
 local function fail(message) return { ok = false, error = message } end
 local function ok(message) return { ok = true, message = message } end
@@ -641,6 +642,60 @@ function ACTIONS.start(data)
         .. 'Os casters ligados e no lobby entram a assistir quando a partida começar.'):format(teamLabel(m.a), teamLabel(m.b)))
 end
 
+-- ------------------------------------------------------------------ partida de TESTE do modo torneio
+-- 1v1 com todas as regras do modo torneio (shared/tournament_rules.lua; rondas:n encurta para n de cada lado), mas fora
+-- do torneio real: não grava nada em pvp_tournament_matches, não bloqueia nem é bloqueada pela regra "uma partida de
+-- cada vez" do torneio, não aparece no "Ao vivo" e não mexe no MMR (como as partidas do torneio). Uma de cada vez.
+
+--- Lança o teste entre dois jogadores (server ids). by = quem pediu (para o log). Devolve ok/fail.
+function Tournament.StartTest(a, b, half, by)
+    if testMatch then return fail('Já há uma partida de teste do torneio a decorrer. Espera que acabe.') end
+    if not a or not b or a == b then return fail('Escolhe dois jogadores diferentes.') end
+    local mode
+    for _, m in ipairs(Config.Modes) do if m.id == '1v1' then mode = m end end
+    if not mode then return fail('O modo 1v1 não existe na config.') end
+    for _, src in ipairs({ a, b }) do
+        local p = PVP.Players[src]
+        if not p then return fail(('O jogador #%s não está ligado ao servidor.'):format(tostring(src))) end
+        if p.status ~= PVP.Status.Available or Game.PlayerState(src) or Game.IsSpectating(src)
+            or (Ruin and Ruin.Has and Ruin.Has(src)) or (Ffa and Ffa.Has and Ffa.Has(src)) then
+            return fail(('%s não está livre no lobby (está na fila, numa partida, a assistir, na Ruína ou no FFA).'):format(p.name))
+        end
+    end
+    local rules = TournamentRules.New(half)
+    local names = { [1] = PVP.Players[a].name, [2] = PVP.Players[b].name }
+    testMatch = Matches.Create(mode, { { partyId = -900000, members = { a } } }, { { partyId = -900001, members = { b } } },
+        { tournament = { test = true, teamOf = { [a] = 1, [b] = 2 }, names = names, rules = rules } })
+    print(('[pvp] torneio: partida de TESTE (%s): %s contra %s, %d rondas de cada lado'):format(tostring(by or '?'), names[1], names[2], rules.Half))
+    return ok(('Partida de teste do modo torneio lançada: **%s** contra **%s** (1v1, %d rondas de cada lado, ganha a %d; '
+        .. 'empate → prolongamento com 2 seguidas). Os dois têm de aceitar. Não conta para o bracket nem para o MMR. '
+        .. 'Casters e staff podem usar `/assistir`.'):format(names[1], names[2], rules.Half, rules.ToWin))
+end
+
+--- /torneio teste jogador1:@a jogador2:@b [rondas:n] (Discord, só staff).
+function ACTIONS.test(data, by)
+    local d1, d2 = discordId(data.p1), discordId(data.p2)
+    if not d1 or not d2 then return fail('Escolhe os dois jogadores.') end
+    local a, b = sourceOfDiscord(d1), sourceOfDiscord(d2)
+    if not a then return fail(('<@%s> não está ligado ao servidor (ou não tem o Discord ligado à FiveM).'):format(d1)) end
+    if not b then return fail(('<@%s> não está ligado ao servidor (ou não tem o Discord ligado à FiveM).'):format(d2)) end
+    return Tournament.StartTest(a, b, data.rondas, by)
+end
+
+-- /torneioteste <ID fixo 1> <ID fixo 2> [rondas de cada lado, 1-5] (no jogo, só staff).
+RegisterCommand('torneioteste', function(src, args)
+    local function reply(text)
+        if src == 0 then print(text) else PVP.Notify(src, 'info', text) end
+    end
+    if src ~= 0 and not (Admin and Admin.IsMod and Admin.IsMod(src)) then return reply('Só a staff pode lançar testes do torneio.') end
+    local a, b = PVP.SourceFromPid(tonumber(args[1])), PVP.SourceFromPid(tonumber(args[2]))
+    if not a or not b then return reply('Uso: /torneioteste <ID fixo 1> <ID fixo 2> [rondas de cada lado, 1-5]') end
+    CreateThread(function()
+        local res = Tournament.StartTest(a, b, args[3], src == 0 and 'consola' or GetPlayerName(src))
+        reply((res.ok and res.message or res.error):gsub('%*%*', ''):gsub('`', ''))
+    end)
+end, false)
+
 -- ------------------------------------------------------------------ casters (quem faz a live)
 
 function ACTIONS.casterAdd(data, by)
@@ -699,6 +754,13 @@ end
 function Tournament.Watch(src)
     if not canWatch(src) then return fail('Só os casters do torneio e a staff podem assistir às partidas.') end
     local m, match = liveMatch()
+    if (not m or not match) and testMatch and Game.IsRunning(testMatch.id) then -- teste do modo torneio
+        if Game.PlayerState(src) then return fail('Estás a jogar uma partida.') end
+        local err = Game.Spectate(src, testMatch.id)
+        if err then return fail(err) end
+        local n = testMatch.tournament.names
+        return ok(('A assistir ao teste: %s contra %s.'):format(n[1], n[2]))
+    end
     if not m or not match then return fail('Não há nenhuma partida do torneio a decorrer.') end
     if not Game.IsRunning(match.id) then
         return fail(Tournament.IsCaster(src) and 'A partida ainda está a ser aceite / a escolher o mapa. Entras sozinho quando começar.'
@@ -712,6 +774,13 @@ end
 
 --- Fim de uma partida de torneio no servidor (server/game.lua, finishGame). winnerSide = 'attackers' | 'defenders'.
 function Tournament.OnGameFinished(info, winnerSide, score, players)
+    if info.test then -- teste do modo torneio: nada no bracket
+        testMatch = nil
+        local sideOf = {}
+        for src, pl in pairs(players) do sideOf[info.teamOf[src] or 0] = pl.side end
+        print(('[pvp] torneio: teste terminado, %s %d - %d %s'):format(info.names[1], score[sideOf[1]] or 0, score[sideOf[2]] or 0, info.names[2]))
+        return
+    end
     live[info.matchId] = nil
     if not state then return end
     local m = matchById(info.matchId)
@@ -732,6 +801,10 @@ end
 --- A partida de torneio fechou (server/matches.lua, Matches.Finish). Se não houve resultado, volta a "pronto".
 function Tournament.OnMatchClosed(match)
     local info = match.tournament
+    if info and info.test then -- teste do modo torneio (cancelado ou acabado)
+        if testMatch == match then testMatch = nil end
+        return
+    end
     if not info or live[info.matchId] ~= match then return end
     live[info.matchId] = nil
     if info.finished then return end -- acabou no jogo: o resultado grava-se em Tournament.OnGameFinished

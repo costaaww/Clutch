@@ -172,7 +172,7 @@ local function state(game, src)
     end
 
     local rules = game.rules
-    local pick = rules ~= nil and game.phase == 'buy' and me.alive and not me.left and not TR.IsPistolRound(game.round)
+    local pick = rules ~= nil and game.phase == 'buy' and me.alive and not me.left and not rules.IsPistolRound(game.round)
     local swapped
     if rules then swapped = game.swappedNow == true else swapped = game.round == HALF + 1 end
     return {
@@ -180,10 +180,10 @@ local function state(game, src)
         myId = src,
         map = game.map.label,
         round = game.round,
-        roundsToWin = rules and TR.ToWin or cfg.RoundsToWin,
+        roundsToWin = rules and rules.ToWin or cfg.RoundsToWin,
         swapped = swapped and game.phase == 'buy', -- primeira preparação depois da troca
         -- Torneio: rondas de pistola, prolongamento e matchpoint (nil nas partidas normais).
-        tournament = rules and TR.Info(game.round, game.score, game.phase, game.otStreak) or nil,
+        tournament = rules and rules.Info(game.round, game.score, game.phase, game.otStreak) or nil,
         phase = game.phase,
         timeLeft = math.max(0, game.deadline - GetGameTimer()) / 1000, -- segundos com décimas (a contagem 3, 2, 1 da NUI usa-o)
         -- Tempestade: zonas desta ronda e ms desde o início da ronda ao vivo (nil na compra: começa quando timeLeft acabar).
@@ -231,7 +231,7 @@ local function spectatorState(game)
         end
     end
     return { round = game.round, phase = game.phase, score = game.score, teams = teams, labels = labels or false,
-        tournament = info ~= nil, rules = game.rules and TR.Info(game.round, game.score, game.phase, game.otStreak) or false }
+        tournament = info ~= nil, rules = game.rules and game.rules.Info(game.round, game.score, game.phase, game.otStreak) or false }
 end
 
 local function push(game, only)
@@ -1233,17 +1233,17 @@ local function startRound(game)
     game.combat = {}
     for _, pl in pairs(game.players) do pl.killedBy = nil end
     local rules = game.rules
-    local prep = rules and not TR.IsPistolRound(game.round) and TR.PrepTime or cfg.BuyTime
+    local prep = rules and not rules.IsPistolRound(game.round) and rules.PrepTime or cfg.BuyTime
     game.deadline = GetGameTimer() + prep * 1000
 
     if rules then
         -- Torneio: troca de lados antes da 6 e a cada ronda do prolongamento depois da 11; sem economia.
-        game.swappedNow = TR.SwapsBefore(game.round)
+        game.swappedNow = rules.SwapsBefore(game.round)
         if game.swappedNow then
             Game.SwapSides(game)
             for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.TournamentSwapped) end
         end
-        for _, pl in pairs(game.players) do TR.Loadout(pl, game.round) end
+        for _, pl in pairs(game.players) do rules.Loadout(pl, game.round) end
     elseif game.round == HALF + 1 then
         Game.SwapSides(game)
         game.lossStreak = { attackers = 0, defenders = 0 }
@@ -1372,8 +1372,8 @@ local function endRound(game, winner)
     end
     game.deadline = GetGameTimer() + cfg.RoundEndTime * 1000
     if game.rules then
-        TR.UpdateStreak(game.otStreak, game.round, winner)
-        game.winner = TR.Winner(game.score, game.round, game.otStreak) -- 6 rondas, ou 2 seguidas no prolongamento
+        game.rules.UpdateStreak(game.otStreak, game.round, winner)
+        game.winner = game.rules.Winner(game.score, game.round, game.otStreak) -- 6 rondas, ou 2 seguidas no prolongamento
     else
         game.winner = Game.Winner(game.score, cfg.RoundsToWin)
     end
@@ -1623,7 +1623,7 @@ function Game.Start(match)
         spectators = {}, -- [src] = true (admins a assistir)
         phase = 'loading', deadline = math.huge, -- até a primeira ronda começar
         stormRadius = STORM and Storm.StartRadius(map, match.mode) or nil,
-        rules = match.tournament and TR or nil, -- partida do torneio: regras de shared/tournament_rules.lua
+        rules = match.tournament and (match.tournament.rules or TR) or nil, -- partida do torneio: regras de shared/tournament_rules.lua
         otStreak = match.tournament and TR.NewStreak() or nil, -- rondas de prolongamento seguidas ganhas por lado
     }
 
@@ -2015,7 +2015,7 @@ lib.callback.register('pvp:game:buy', function(src, data)
     if not item and not weapon then return fail(T.InvalidWeapon) end
     if game.rules then -- torneio: só se escolhe a arma principal (fica para as rondas seguintes)
         if item or not TR.Allowed(weapon.id) then return fail(T.InvalidWeapon) end
-        if TR.IsPistolRound(game.round) then return fail(T.TournamentPistolOnly) end
+        if game.rules.IsPistolRound(game.round) then return fail(T.TournamentPistolOnly) end
         pl.choice, pl.primary = weapon.id, weapon.id
         push(game, src)
         return { ok = true }
