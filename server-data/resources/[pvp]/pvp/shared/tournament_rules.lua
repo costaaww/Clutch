@@ -8,12 +8,16 @@
 -- Armas: sem fase de compra. Rondas 1 e 6 só Pistola .50. Nas outras (prolongamento incluído) cada jogador escolhe
 -- uma das armas de Weapons num menu (abre sozinho; TAB/Esc abre e fecha); a escolha fica até ele trocar.
 -- Equipamento no início de cada ronda: colete e medkit infinitos (usar não gasta), 2 adrenalinas (energéticos).
-TournamentRules = {}
-local R = TournamentRules
+-- TournamentRules = regras do torneio (5 de cada lado). TournamentRules.New(n) = as mesmas regras com n rondas de cada
+-- lado (partidas de teste: /torneio teste rondas:n; .50 nas rondas 1 e n+1, ganha a n+1, prolongamento igual).
+local OTHER = { attackers = 'defenders', defenders = 'attackers' }
 
-R.Regulation = 10      -- rondas do tempo regulamentar (5 a atacar + 5 a defender)
-R.Half = 5             -- troca de lados antes da ronda Half + 1
-R.ToWin = 6            -- em tempo regulamentar ganha a primeira equipa a 6
+local function make(half)
+local R = {}
+
+R.Regulation = half * 2 -- rondas do tempo regulamentar (5 a atacar + 5 a defender)
+R.Half = half           -- troca de lados antes da ronda Half + 1
+R.ToWin = half + 1      -- em tempo regulamentar ganha a primeira equipa a 6
 R.OvertimeStreak = 2   -- no prolongamento ganha quem vencer este número de rondas seguidas
 R.Pistol = 'pistol50'  -- única arma (fora a faca) nas rondas de pistola e secundária nas outras
 R.Weapons = { 'specialcarbine', 'bullpuprifle', 'specialcarbine_mk2', 'bullpuprifle_mk2', 'advancedrifle' }
@@ -24,7 +28,6 @@ R.PrepTime = 12        -- segundos de preparação nas rondas com escolha de arm
 
 local ALLOWED = {}
 for _, id in ipairs(R.Weapons) do ALLOWED[id] = true end
-local OTHER = { attackers = 'defenders', defenders = 'attackers' }
 
 function R.Allowed(id) return ALLOWED[id] == true end
 function R.IsOvertime(round) return round > R.Regulation end
@@ -96,8 +99,33 @@ function R.Info(round, score, phase, streak)
     }
 end
 
+return R
+end -- make
+
+TournamentRules = make(5)
+
+--- Regras com n rondas de cada lado (1 a 5; partidas de teste). Fora disso devolve as normais.
+function TournamentRules.New(half)
+    half = math.tointeger(tonumber(half))
+    if not half or half < 1 or half >= 5 then return TournamentRules end
+    local r = make(half)
+    r.New = TournamentRules.New
+    return r
+end
+
 -- ------------------------------------------------------------------ autoverificações
 do
+    local R = TournamentRules
+    -- teste curto: 2 de cada lado → .50 nas rondas 1 e 3, troca antes da 3, ganha a 3, prolongamento depois da 4
+    do
+        local S = TournamentRules.New(2)
+        assert(S.Regulation == 4 and S.ToWin == 3 and S.IsPistolRound(1) and S.IsPistolRound(3) and not S.IsPistolRound(2))
+        assert(S.SwapsBefore(3) and not S.SwapsBefore(5) and S.SwapsBefore(6) and S.IsOvertime(5) and not R.IsOvertime(5))
+        assert(S.Winner({ attackers = 3, defenders = 1 }, 4) == 'attackers' and S.Winner({ attackers = 2, defenders = 2 }, 4) == nil)
+        assert(S.MatchPoint({ attackers = 2, defenders = 1 }, 4).attackers and S.Info(3, { attackers = 1, defenders = 1 }, 'buy').pistol)
+        assert(TournamentRules.New(5) == R and TournamentRules.New('x') == R and TournamentRules.New(1).Regulation == 2)
+        assert(R.Regulation == 10 and R.ToWin == 6, 'a regra normal não muda')
+    end
     local function sc(a, d) return { attackers = a, defenders = d } end
     -- rondas de pistola e troca de lados
     assert(R.IsPistolRound(1) and R.IsPistolRound(6) and not R.IsPistolRound(2) and not R.IsPistolRound(5))
