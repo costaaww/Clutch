@@ -2,6 +2,7 @@
 PVP.Forward('match:ban', 'pvp:match:ban')
 PVP.Forward('match:accept', 'pvp:match:accept')
 PVP.Forward('match:decline', 'pvp:match:decline')
+PVP.Forward('match:unwatch', 'pvp:match:unwatch') -- casters/staff a ver o veto: sair
 
 RegisterNetEvent('pvp:match:update', function(match)
     local found = not PVP.match or PVP.match.id ~= match.id

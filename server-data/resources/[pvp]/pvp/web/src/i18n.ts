@@ -307,6 +307,8 @@ const en: Record<string, string> = {
   'À espera do vencedor do outro jogo. Fica na fila.': 'Waiting for the winner of the other match. Stay in the queue.',
   'Os dois jogadores da equipa têm de estar no mesmo grupo.': 'Both team players must be in the same party.',
   'Na fila do torneio': 'In the tournament queue',
+  'À espera que os jogadores aceitem · {0}/{1}': 'Waiting for players to accept · {0}/{1}',
+  'A assistir · {0}': 'Watching · {0}',
   'Loadout do torneio': 'Tournament loadout',
   'Tudo desbloqueado': 'All unlocked',
   'Só se usa nas partidas do torneio.': 'Only used in tournament matches.',

@@ -650,6 +650,7 @@ function ACTIONS.start(data)
     local names = { [m.a] = teamLabel(m.a), [m.b] = teamLabel(m.b) }
     local match = Matches.Create(mode, entries[1], entries[2], { tournament = { matchId = m.id, teamOf = teamOf, names = names } })
     live[m.id] = match
+    Tournament.AutoWatch(match)
     m.estado = 'a_jogar'
     saveMatches({ m })
     changed()
@@ -763,6 +764,17 @@ function Tournament.OnGameStarted(matchId)
     end
 end
 
+--- Partida do torneio acabada de criar: os casters ligados e livres no lobby passam logo a ver a aceitação e o
+--- banimento de mapas (Matches.Watch) e entram no jogo sozinhos quando ele começar (Matches.Start).
+function Tournament.AutoWatch(match)
+    for src in pairs(PVP.Players) do
+        if Tournament.IsCaster(src) and inLobby(src) and not Matches.IsWatching(src) then
+            local err = Matches.Watch(src, match)
+            if err then print(('[pvp] torneio: caster #%d não ficou a ver o veto (%s)'):format(src, err)) end
+        end
+    end
+end
+
 --- Pode assistir às partidas do torneio: casters e staff (aba Admin).
 local function canWatch(src)
     return Tournament.IsCaster(src) or (Admin and Admin.IsMod and Admin.IsMod(src)) == true
@@ -780,19 +792,22 @@ function Tournament.Watch(src, bracketId)
             if matchById(id) and (not match or Game.IsRunning(x.id)) then m, match = matchById(id), x end
         end
     end
-    if (not m or not match) and testMatch and Game.IsRunning(testMatch.id) then -- teste do modo torneio
+    if (not m or not match) and testMatch then -- teste do modo torneio
         if Game.PlayerState(src) then return fail('Estás a jogar uma partida.') end
-        local err = Game.Spectate(src, testMatch.id)
-        if err then return fail(err) end
         local n = testMatch.tournament.names
+        local err
+        if Game.IsRunning(testMatch.id) then err = Game.Spectate(src, testMatch.id) else err = Matches.Watch(src, testMatch) end
+        if err then return fail(err) end
         return ok(('A assistir ao teste: %s contra %s.'):format(n[1], n[2]))
     end
     if not m or not match then return fail('Não há nenhuma partida do torneio a decorrer.') end
-    if not Game.IsRunning(match.id) then
-        return fail(Tournament.IsCaster(src) and 'A partida ainda está a ser aceite / a escolher o mapa. Entras sozinho quando começar.'
-            or 'A partida ainda está a ser aceite / a escolher o mapa. Tenta quando começar.')
-    end
     if Game.PlayerState(src) then return fail('Estás a jogar uma partida.') end
+    if not Game.IsRunning(match.id) then
+        -- Ainda a aceitar / no banimento de mapas: vê o veto (só a ver) e passa sozinho para o jogo quando começar.
+        local werr = Matches.Watch(src, match)
+        if werr then return fail(werr) end
+        return ok(('A ver o banimento de mapas: %s contra %s. Entras no jogo sozinho quando começar.'):format(teamLabel(m.a), teamLabel(m.b)))
+    end
     local err = Game.Spectate(src, match.id)
     if err then return fail(err) end
     return ok(('A assistir: %s contra %s.'):format(teamLabel(m.a), teamLabel(m.b)))
@@ -1128,6 +1143,7 @@ local function startFromQueue(m, ea, eb)
     local names = { [m.a] = teamLabel(m.a), [m.b] = teamLabel(m.b) }
     local match = Matches.Create(mode, { ea }, { eb }, { tournament = { matchId = m.id, teamOf = teamOf, names = names, auto = true } })
     live[m.id] = match
+    Tournament.AutoWatch(match)
     m.estado = 'a_jogar'
     grace[m.id], lastWarn[m.id] = nil, nil
     saveMatches({ m })

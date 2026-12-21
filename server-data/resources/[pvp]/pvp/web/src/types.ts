@@ -153,6 +153,10 @@ export interface Match {
   /** Partida alternativa (equipas desiguais): formato, jogadores da minha equipa e da outra, se o meu grupo é separado. */
   alt?: { format: string; mine: number; theirs: number; split?: boolean }
   myTeam: Side
+  /** Caster/staff a ver (sem equipa, não vota). */
+  watching?: boolean
+  /** Torneio: nome de cada equipa (só para quem vê). */
+  labels?: Partial<Record<Side, string>>
   turn?: Side
   firstBan: Side
   /** Votos de cada jogador por ronda (os mais votados da equipa são banidos). */

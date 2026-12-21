@@ -4001,3 +4001,4 @@ body.podium-view .watermark { display: none; }
 /* Quem assiste (staff/casters): kill feed no canto superior direito e o aviso "Zona a fechar" por baixo do placar. */
 .adm-spec-feed { position: fixed; top: 18px; right: 22px; z-index: 5; pointer-events: none; }
 .adm-spec-zone { position: fixed; top: 150px; left: 50%; transform: translateX(-50%); pointer-events: none; }
+.veto-leave { margin-left: 12px; vertical-align: middle; } /* casters/staff a ver o veto: sair */

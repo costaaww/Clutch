@@ -38,14 +38,19 @@ function turnPing() {
 export function VetoScreen({ match, modes, selfId, run }: Props) {
   const now = useNow()
   const left = match.deadline - now
-  const myTurn = match.phase === 'veto' && match.turn === match.myTeam
+  // Caster/staff a ver (match.watching): só a ver, sem equipa; no torneio com o nome de cada equipa.
+  const watching = match.watching === true
+  const sideName = (side: Side) => match.labels?.[side] || SIDE_LABEL[side]
+  const myTurn = !watching && match.phase === 'veto' && match.turn === match.myTeam
   const modeLabel = modes.find(m => m.id === match.mode)?.label ?? match.mode
   // Vez de banir: "mine" (a minha equipa) ou "theirs" (a adversária); vazio fora do veto.
-  const turnState = match.phase === 'veto' ? (myTurn ? 'mine' : 'theirs') : ''
+  const turnState = match.phase === 'veto' && !watching ? (myTurn ? 'mine' : 'theirs') : ''
   useEffect(() => { if (myTurn) turnPing() }, [myTurn])
 
   let headline: string
-  if (match.phase === 'draw') headline = t('Sorteio: {0} banem primeiro', SIDE_LABEL[match.firstBan])
+  if (watching && match.phase === 'accept') headline = t('À espera que os jogadores aceitem · {0}/{1}', match.accepted ?? 0, match.total ?? 0)
+  else if (watching && match.phase === 'veto') headline = t('{0} a banir', sideName(match.turn!))
+  else if (match.phase === 'draw') headline = t('Sorteio: {0} banem primeiro', sideName(match.firstBan))
   else if (match.phase === 'ready') headline = t('Mapa escolhido')
   else if (myTurn) headline = t('A tua equipa vota para banir')
   else headline = t('{0} a banir', SIDE_LABEL[match.turn!])
@@ -57,13 +62,13 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
   const perPlayer = match.votesPerPlayer ?? 2
   const banCount = match.bansThisTurn ?? 2
   const myVotes = match.maps.filter(m => m.votes?.includes(selfId)).length
-  const names = new Map(match.teams[match.myTeam].map(p => [p.id, p.name]))
+  const names = new Map((match.teams[match.myTeam] ?? []).map(p => [p.id, p.name]))
   const stepState = (i: number) => (i < done || match.phase === 'ready' ? 'done' : i === done && match.phase === 'veto' ? 'active' : '')
 
   const team = (side: Side) => (
     <div className={`veto-team ${side} ${side === match.myTeam ? 'mine' : ''} ${match.turn === side ? 'turn' : ''}`}>
       <div className="veto-team-head">
-        <span>{SIDE_LABEL[side]}</span>
+        <span>{sideName(side)}</span>
         {side === match.myTeam && <span className="tag">{t('A tua equipa')}</span>}
       </div>
       {match.teams[side].map(p => (
@@ -79,7 +84,10 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
   return (
     <div className={`veto ${turnState ? 'turn-' + turnState : ''} my-${match.myTeam}`}>
       <header className="veto-head">
-        <div className="eyebrow">{t('Partida encontrada · {0}', modeLabel)}</div>
+        <div className="eyebrow">
+          {watching ? t('A assistir · {0}', modeLabel) : t('Partida encontrada · {0}', modeLabel)}
+          {watching && <button className="btn ghost small veto-leave" onClick={() => run('match:unwatch')}>{t('Sair')}</button>}
+        </div>
         {turnState ? (
           <div key={turnState} className={`veto-banner ${turnState}`}>
             <span className="veto-banner-text">{turnState === 'mine' ? t('A tua equipa está a banir') : t('A equipa adversária está a banir…')}</span>
@@ -95,7 +103,7 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
         <div className={`veto-steps ${match.phase === 'draw' ? 'drawing' : ''}`}>
           {order.map((side, i) => (
             <div key={i} className={`veto-step ${side} ${stepState(i)}`}>
-              <span className="mono">{t('{0}.º', i + 1)}</span> {t('Ronda de banimento · {0}', SIDE_LABEL[side])}
+              <span className="mono">{t('{0}.º', i + 1)}</span> {t('Ronda de banimento · {0}', sideName(side))}
               {side === match.myTeam && t(' (tu)')}
             </div>
           ))}
@@ -127,7 +135,7 @@ export function VetoScreen({ match, modes, selfId, run }: Props) {
                   <div className="map-label">{t(map.label)}</div>
                   <div className="map-desc">{t(map.description)}</div>
                 </div>
-                {banned && <div className="map-stamp">{t('Banido · {0}', SIDE_LABEL[map.bannedBy!])}</div>}
+                {banned && <div className="map-stamp">{t('Banido · {0}', sideName(map.bannedBy!))}</div>}
                 {selected && <div className="map-stamp pick">{t('A jogar')}</div>}
                 {clickable && voters.length > 0 && (
                   <div className="map-votes">

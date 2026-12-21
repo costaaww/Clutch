@@ -390,7 +390,7 @@ export default function App() {
       {friendsOpen && <FriendsPanel run={run} onClose={() => setFriendsOpen(false)} />}
       {result && <ResultScreen result={result} selfId={lobby.selfId} reasons={Array.isArray(lobby.reportReasons) ? lobby.reportReasons : []} run={run} onClose={() => setResult(null)} />}
       {!result && drops && <DropScreen drops={drops} onClose={() => setDrops(null)} />}
-      {match && (match.phase === 'accept'
+      {match && (match.phase === 'accept' && !match.watching
         ? <MatchFound match={match} modes={lobby.modes} run={run} />
         : <VetoScreen match={match} modes={lobby.modes} selfId={lobby.selfId} run={run} />)}
       <InviteStack invites={invites} onRespond={respond} fill={match ? null : fill} onFill={respondFill} />

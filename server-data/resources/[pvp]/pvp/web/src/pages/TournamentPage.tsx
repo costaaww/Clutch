@@ -140,7 +140,7 @@ function LiveStrip({ live, canWatch, run }: { live: TournamentLive; canWatch: bo
       {!live.playing && <span className="tn-live-wait">{t('A aceitar / a escolher o mapa')}</span>}
       {error && <span className="tn-live-error">{error}</span>}
       {canWatch && (
-        <button className="btn small tn-live-btn" disabled={busy || !live.playing} onClick={watch}>
+        <button className="btn small tn-live-btn" disabled={busy} onClick={watch}>
           {t('Assistir')}
         </button>
       )}
@@ -278,7 +278,7 @@ function MatchCard({ match: m, teams, lives, canWatch, run }: { match: Tournamen
   // Partida a decorrer: placar ao vivo; casters e staff clicam no cartão para assistir (como /assistir).
   const now = m.state === 'a_jogar' ? lives.find(l => l.id === m.id) ?? null : null
   const scored = !!now && hasScore(now)
-  const watchable = !!now && now.playing && canWatch
+  const watchable = !!now && canWatch // a aceitar / no veto: vê o banimento de mapas e entra no jogo quando começar
   const { busy, error, watch } = useWatch(run, m.id)
   const row = (id: number | undefined, score: number | undefined) => {
     const tm = id ? teams[id] : undefined

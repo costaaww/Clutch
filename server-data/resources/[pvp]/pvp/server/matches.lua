@@ -10,6 +10,7 @@ local OTHER = { attackers = 'defenders', defenders = 'attackers' }
 local matches = {}     -- [matchId] = match
 local playerMatch = {} -- [src] = matchId
 local nextId = 0
+local watcherOf = {}   -- [src] = match: casters/staff a ver a aceitação e o banimento de mapas de uma partida do torneio
 
 local function fail(message) return { ok = false, error = message } end
 
@@ -109,9 +110,24 @@ function Matches.Payload(match, src)
         alt = { format = match.alt.format, mine = #match.teams[mine], theirs = #match.teams[other], split = match.splitPlayers[src] == true }
     end
 
+    -- Quem só assiste (casters/staff, Matches.Watch): vê o veto sem equipa; no torneio, com o nome de cada equipa.
+    local watching = match.side[src] == nil
+    local labels
+    local info = match.tournament
+    if watching and info and info.names and info.teamOf then
+        labels = {}
+        for _, side in ipairs(SIDES) do
+            local first = match.teams[side][1]
+            local teamId = first and info.teamOf[first]
+            labels[side] = teamId and info.names[teamId] or nil
+        end
+    end
+
     return {
         id = match.id,
         mode = match.mode,
+        watching = watching or nil,
+        labels = labels,
         alt = alt,
         phase = match.phase,
         accepted = accepted,
@@ -147,7 +163,41 @@ local function push(match)
     eachPlayer(match, function(src)
         TriggerClientEvent('pvp:match:update', src, Matches.Payload(match, src))
     end)
+    for src in pairs(match.watchers or {}) do
+        TriggerClientEvent('pvp:match:update', src, Matches.Payload(match, src))
+    end
 end
+
+--- Caster/staff passa a ver a aceitação e o banimento de mapas desta partida (só a ver: não aceita, não vota).
+--- Quando o jogo começa passa sozinho para o espectador (Matches.Start); se a partida cair, volta ao lobby.
+--- Devolve nil ou a mensagem de erro.
+function Matches.Watch(src, match)
+    local p = PVP.Players[src]
+    if not match or match.closed or not matches[match.id] then return T.MatchNotFound end
+    if not p or p.status ~= PVP.Status.Available or playerMatch[src] or watcherOf[src] then return T.AdminBusy end
+    match.watchers = match.watchers or {}
+    match.watchers[src], watcherOf[src] = true, match
+    p.status = PVP.Status.InMatch -- não entra na fila nem recebe convites enquanto vê
+    TriggerClientEvent('pvp:match:update', src, Matches.Payload(match, src))
+end
+
+--- Deixa de ver o veto (botão "Sair" no ecrã do veto, ou desligou).
+function Matches.Unwatch(src)
+    local match = watcherOf[src]
+    if not match then return end
+    watcherOf[src] = nil
+    if match.watchers then match.watchers[src] = nil end
+    local p = PVP.Players[src]
+    if p and p.status == PVP.Status.InMatch then p.status = PVP.Status.Available end
+    TriggerClientEvent('pvp:match:ended', src)
+end
+
+function Matches.IsWatching(src) return watcherOf[src] ~= nil end
+
+lib.callback.register('pvp:match:unwatch', function(src)
+    Matches.Unwatch(src)
+    return { ok = true }
+end)
 
 --- Liberta os jogadores (voltam a "Disponível") e fecha a partida na NUI.
 function Matches.Finish(match, text)
@@ -161,6 +211,10 @@ function Matches.Finish(match, text)
         TriggerClientEvent('pvp:match:ended', src)
         if text then PVP.Notify(src, 'info', text) end
     end)
+    for src in pairs(match.watchers or {}) do -- quem via o veto volta ao lobby
+        Matches.Unwatch(src)
+        if text and PVP.Players[src] then PVP.Notify(src, 'info', text) end
+    end
     pushParties(match)
 end
 
@@ -231,7 +285,20 @@ end
 function Matches.Start(match)
     matches[match.id] = nil
     eachPlayer(match, function(src) playerMatch[src] = nil end)
+    local watchers = match.watchers or {}
+    match.watchers = {}
     Game.Start(match)
+    -- Quem via o veto passa a assistir ao jogo (espectador no mundo).
+    for src in pairs(watchers) do
+        watcherOf[src] = nil
+        local p = PVP.Players[src]
+        if p then
+            p.status = PVP.Status.Available
+            TriggerClientEvent('pvp:match:ended', src)
+            local err = Game.Spectate(src, match.id)
+            if err then print(('[pvp] veto → espectador falhou para #%d: %s'):format(src, err)) end
+        end
+    end
 end
 
 --- opts.alt = { format = '5v4' }: partida alternativa (equipas desiguais; quem recusa continua na fila).
@@ -260,6 +327,7 @@ function Matches.Create(mode, entriesA, entriesB, opts)
         tournament = opts.tournament, -- { matchId, teamOf } (server/tournament.lua): sem fila e sem MMR
         format = opts.alt and opts.alt.format or mode.id, -- fica no histórico (ex.: '5v4')
         splitPlayers = {},
+        watchers = {}, -- [src] = true: casters/staff a ver o veto (Matches.Watch)
     }
     -- Quem veio de outra fila para completar a partida já aceitou ao responder ao pedido.
     for _, entry in ipairs(entries) do
@@ -287,6 +355,11 @@ function Matches.Create(mode, entriesA, entriesB, opts)
 end
 
 function Matches.OnPlayerDropped(src)
+    if watcherOf[src] then
+        local m = watcherOf[src]
+        watcherOf[src] = nil
+        if m.watchers then m.watchers[src] = nil end
+    end
     local match = matches[playerMatch[src]]
     if not match then return end
     if match.phase == 'accept' then

@@ -745,6 +745,17 @@ function mockSpectate() {
 }
 if (new URLSearchParams(window.location.search).get('espectar')) setTimeout(mockSpectate, 1500)
 
+/** Caster a ver o banimento de mapas (?veto=caster): o veto só a ver, com o nome das equipas do torneio. */
+if (new URLSearchParams(window.location.search).get('veto') === 'caster') setTimeout(() => {
+  const r = rank('gold', 'Ouro', '#e6b84a', 1372, 2, 0.55)
+  const p = (id: number, name: string) => ({ id, name, rank: r })
+  const maps = ['porto', 'pedreira', 'praia', 'sandy', 'docas'].map((id, i) => ({ id, label: ['Porto', 'Pedreira', 'Praia', 'Sandy Shores', 'Docas'][i],
+    description: '', color: ['#2b6cb0', '#9c4221', '#2c7a7b', '#b7791f', '#4a5568'][i], bannedBy: i === 1 ? 'attackers' : i === 3 ? 'attackers' : undefined }))
+  emitNui('match:update', { id: 9, mode: '2v2', phase: 'veto', watching: true, labels: { attackers: 'Clutch Kings', defenders: 'Flick Masters' },
+    turn: 'defenders', firstBan: 'attackers', votesPerPlayer: 2, turns: 2, turnsDone: 1, bansThisTurn: 2, timeLeft: 14, maps,
+    teams: { attackers: [p(1, 'Nyx'), p(2, 'Vortex')], defenders: [p(3, 'Leo'), p(4, 'Bruno')] } })
+}, 1500)
+
 /** Partida do torneio (pré-visualização): ?jogo=torneio&ronda=10&pontos=5-4&fase=buy|live&menu=0
  *  Ronda 1 ou 6 = só .50 (sem menu); nas outras o menu de armas abre sozinho (TAB/Esc fecha; B/TAB volta a abrir). */
 function mockTournamentGame() {
