@@ -94,16 +94,26 @@ function Ffa.Spawn(count, src)
         cx = F.Center.x, cy = F.Center.y, radius = r }
 end
 
---- Armas do Loadout (todas, com os acessórios equipados), entregues pelo servidor.
-local function giveWeapons(src)
+--- Arma que o jogador escolheu na NUI do FFA (TAB): uma das armas das partidas, nunca a faca.
+local function pickWeapon(id)
+    local w = type(id) == 'string' and Weapons.ById[id]
+    if w and w.category ~= 'melee' then return w end
+    return Weapons.ById[F.DefaultWeapon] or Weapons.ById[Weapons.Default]
+end
+
+--- Entrega a arma escolhida (com os acessórios equipados no Loadout) e a faca, e põe-na na mão.
+-- armour: só no spawn (trocar de arma a meio não enche o colete).
+local function giveWeapons(src, armour)
     local ped = GetPlayerPed(src)
-    if ped == 0 then return end
+    local st = players[src]
+    if ped == 0 or not st then return end
+    local w, knife = pickWeapon(st.weapon), Weapons.ById[Weapons.Knife]
     RemoveAllPedWeapons(ped, true)
-    for _, w in ipairs(Weapons.List) do
-        GiveWeaponToPed(ped, w.hashKey, w.ammo or 0, false, w.id == Weapons.Default)
-        for _, component in ipairs(PVP.WeaponComponents(src, w.id)) do GiveWeaponComponentToPed(ped, w.hashKey, component) end
-    end
-    SetPedArmour(ped, F.Armour or 0)
+    if knife then GiveWeaponToPed(ped, knife.hashKey, 0, false, false) end
+    GiveWeaponToPed(ped, w.hashKey, w.ammo or 0, false, true)
+    for _, component in ipairs(PVP.WeaponComponents(src, w.id)) do GiveWeaponComponentToPed(ped, w.hashKey, component) end
+    SetCurrentPedWeapon(ped, w.hashKey, true)
+    if armour then SetPedArmour(ped, F.Armour or 0) end
 end
 
 local function enter(src)
@@ -183,11 +193,22 @@ CreateThread(function()
     end
 end)
 
--- O client nasceu (entrada ou respawn): entrega as armas.
-RegisterNetEvent('pvp:ffa:spawned', function()
+-- O client nasceu (entrada ou respawn): entrega a arma escolhida.
+RegisterNetEvent('pvp:ffa:spawned', function(weapon)
     local src = source
     if not players[src] or not Utils.Throttle(src, 'ffa:spawned', 1000) then return end
-    giveWeapons(src)
+    players[src].weapon = pickWeapon(weapon).id
+    giveWeapons(src, true)
+end)
+
+-- Escolha de arma na NUI (TAB): vivo troca já; morto fica para o próximo spawn.
+RegisterNetEvent('pvp:ffa:weapon', function(weapon)
+    local src = source
+    local st = players[src]
+    if not st or not Utils.Throttle(src, 'ffa:weapon', 500) then return end
+    st.weapon = pickWeapon(weapon).id
+    local ped = GetPlayerPed(src)
+    if ped ~= 0 and GetEntityHealth(ped) > 0 then giveWeapons(src, false) end
 end)
 
 -- O client morreu (ou saiu da zona): novo ponto de spawn.

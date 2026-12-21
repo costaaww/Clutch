@@ -680,6 +680,9 @@ const en: Record<string, string> = {
   'Pool de mapas (veto)': "Map pool (veto)",
   // FFA: mortes e barreira
   'Mataste': "You killed",
+  'Escolhe a arma': 'Choose your weapon',
+  'Recebes esta arma em cada spawn': 'You get this weapon on every spawn',
+  'escolher arma': 'choose weapon',
   'Headshot': "Headshot",
   'Estás a sair da zona. Volta para trás ou morres.': "You're leaving the zone. Turn back or you die.",
   'Saíste da zona': "You left the zone",

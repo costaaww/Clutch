@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { t } from '../i18n'
 import { useNow } from '../hooks/useNow'
-import { useNuiEvent } from '../hooks/useNui'
+import { fetchNui, useNuiEvent } from '../hooks/useNui'
+import { weaponImage } from './BuyMenu'
 import type { FillRequest, Match, Mode, Party } from '../types'
 
 interface Props {
@@ -21,6 +22,63 @@ const clock = (ms: number) => {
 /** FFA da espera: indicador pequeno no topo (estado e tempo da procura) e as propostas por teclas (F1/F2/F3). */
 interface Death { cause: 'player' | 'zone' | 'other'; killer?: string; headshot?: boolean; respawn: number; at: number }
 interface Kill { victim: string; headshot?: boolean; at: number }
+interface FfaWeapon { id: string; label: string; category: 'pistol' | 'primary' }
+interface Picker { weapons: FfaWeapon[]; current: string }
+
+const PICK_GROUPS: { category: FfaWeapon['category']; label: string }[] = [
+  { category: 'primary', label: 'Principais' },
+  { category: 'pistol', label: 'Pistolas' },
+]
+
+/** Escolha de arma do FFA (TAB, em vez da roda do GTA). Clicar ou carregar no número escolhe; Esc ou TAB fecham.
+ *  A arma escolhida fica guardada e é a que se recebe a cada spawn. */
+function FfaWeaponPicker({ picker }: { picker: Picker }) {
+  const ordered = PICK_GROUPS.flatMap(g => picker.weapons.filter(w => w.category === g.category))
+  const pick = (id: string) => fetchNui('ffa:weapon', { id })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); fetchNui('ffa:weaponsClose'); return }
+      const n = Number(e.key)
+      if (Number.isInteger(n) && n >= 1 && n <= ordered.length) pick(ordered[n - 1].id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [picker])
+  return (
+    <div className="buy-menu buy-v2 ffa-picker" onMouseDown={e => { if (e.target === e.currentTarget) fetchNui('ffa:weaponsClose') }}>
+      <div className="buy-panel">
+        <div className="buy-watermark" aria-hidden="true"><img src="./logo.webp" alt="" draggable={false} /></div>
+        <div className="buy-head">
+          <h2>{t('Escolhe a arma')}</h2>
+          <span className="muted small">{t('Recebes esta arma em cada spawn')} · {t('{0} ou Esc para fechar', 'TAB')}</span>
+        </div>
+        {PICK_GROUPS.map(group => {
+          const list = picker.weapons.filter(w => w.category === group.category)
+          if (!list.length) return null
+          return (
+            <section key={group.category}>
+              <h4>{t(group.label)}</h4>
+              <div className="buy-grid">
+                {list.map(w => {
+                  const n = ordered.indexOf(w) + 1
+                  const selected = w.id === picker.current
+                  return (
+                    <button key={w.id} className={`buy-card ${selected ? 'selected' : ''}`} onClick={() => pick(w.id)}
+                      style={{ animationDelay: `${60 + n * 25}ms` }}>
+                      <span className="buy-art" style={{ backgroundImage: `url(${weaponImage(w.id)})` }} aria-hidden />
+                      <div className="buy-label">{t(w.label)}</div>
+                      <div className="buy-price mono">{selected ? t('Equipada') : n <= 9 ? <kbd>{n}</kbd> : null}</div>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
 
 export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
   const now = useNow(true, 250)
@@ -35,6 +93,9 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
   useNuiEvent('ffa:alive', () => setDeath(null))
   useNuiEvent<{ victim: string; headshot?: boolean }>('ffa:kill', k => setKill({ victim: k.victim, headshot: k.headshot, at: Date.now() }))
   useNuiEvent<boolean>('ffa:edge', on => setEdge(on === true))
+  const [picker, setPicker] = useState<Picker | null>(null)
+  useNuiEvent<Picker>('ffa:weapons', d => setPicker(d && Array.isArray(d.weapons) ? d : null))
+  useNuiEvent('ffa:weaponsClose', () => setPicker(null))
   const showKill = kill && now - kill.at < 3500 ? kill : null
   const respawnLeft = death ? Math.max(0, Math.ceil((death.at + death.respawn * 1000 - now) / 1000)) : 0
   const queue = party?.queue
@@ -91,7 +152,7 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
         </div>
       )}
 
-      {!prompt && !fill && <div className="ffa-hint"><kbd>TAB</kbd>{t('armas')} · <kbd>F3</kbd>{t('cancelar procura')}</div>}
+      {!prompt && !fill && <div className="ffa-hint"><kbd>TAB</kbd>{t('escolher arma')} · <kbd>F3</kbd>{t('cancelar procura')}</div>}
 
       {showKill && !death && (
         <div className="ffa-kill" key={showKill.at}>
@@ -114,6 +175,7 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
           <div className="ffa-death-bar"><span style={{ width: `${Math.min(100, ((now - death.at) / (death.respawn * 1000)) * 100)}%` }} /></div>
         </div>
       )}
+      {picker && <FfaWeaponPicker picker={picker} />}
     </>
   )
 }

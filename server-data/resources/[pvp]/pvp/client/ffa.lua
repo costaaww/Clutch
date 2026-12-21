@@ -8,6 +8,18 @@ local headKill = nil -- { attacker, at } do tiro na cabeça do antitank que me m
 local info = nil -- { bounds, center, respawn }
 
 local KEY_ACCEPT, KEY_WAIT, KEY_CANCEL = 288, 289, 170 -- F1, F2, F3
+local KEY_WEAPONS = 37 -- TAB (a roda de armas do GTA): no FFA abre a escolha de arma na NUI
+
+-- Escolha de arma no FFA (pedido do Antonio, 21/12): em vez da roda do TAB, uma NUI com as armas; fica guardada
+-- neste PC (KVP) para a próxima vez. O servidor entrega a arma escolhida (e a faca) a cada spawn.
+local KVP_WEAPON = 'pvp_ffa_weapon'
+local function validWeapon(id)
+    local w = type(id) == 'string' and Weapons.ById[id]
+    return w and w.category ~= 'melee' and w or nil
+end
+local chosen = GetResourceKvpString(KVP_WEAPON)
+if not validWeapon(chosen) then chosen = validWeapon(F.DefaultWeapon) and F.DefaultWeapon or Weapons.Default end
+local pickerOpen = false
 
 local function isDead(ped) return IsEntityDead(ped) or IsPedFatallyInjured(ped) end
 
@@ -92,7 +104,7 @@ local function spawnAt(s)
     SetCanAttackFriendly(ped, true, false)
     NetworkSetFriendlyFireOption(true)
     FreezeEntityPosition(ped, false)
-    TriggerServerEvent('pvp:ffa:spawned') -- o servidor entrega as armas do Loadout
+    TriggerServerEvent('pvp:ffa:spawned', chosen) -- o servidor entrega a arma escolhida (com os acessórios do Loadout)
     DoScreenFadeIn(350)
 end
 
@@ -214,6 +226,51 @@ local function killerOf(ped)
     return 0, false
 end
 
+--- Abre/fecha a escolha de arma (TAB). A NUI fica com o rato; Esc, TAB ou escolher uma arma fecham.
+local function setPicker(open)
+    open = open and Ffa.active or false
+    if open == pickerOpen then return end
+    pickerOpen = open
+    SetNuiFocus(open, open)
+    if open then
+        local list = {}
+        for _, w in ipairs(Weapons.List) do
+            if w.category ~= 'melee' then list[#list + 1] = { id = w.id, label = w.label, category = w.category } end
+        end
+        PVP.SendUI('ffa:weapons', { weapons = list, current = chosen })
+    else
+        PVP.SendUI('ffa:weaponsClose')
+    end
+end
+
+RegisterNUICallback('ffa:weapon', function(data, cb)
+    cb({})
+    local id = type(data) == 'table' and data.id
+    if not Ffa.active or not validWeapon(id) then return setPicker(false) end
+    chosen = id
+    SetResourceKvp(KVP_WEAPON, id)
+    setPicker(false)
+    TriggerServerEvent('pvp:ffa:weapon', id) -- vivo: troca já; morto: fica para o próximo spawn
+end)
+
+RegisterNUICallback('ffa:weaponsClose', function(_, cb)
+    cb({})
+    setPicker(false)
+end)
+
+local function weaponKeys(ped)
+    DisableControlAction(0, KEY_WEAPONS, true) -- nada de roda de armas do GTA no FFA
+    HideHudComponentThisFrame(19) -- HUD_WEAPON_WHEEL
+    HideHudComponentThisFrame(20) -- HUD_WEAPON_WHEEL_STATS
+    if pickerOpen then
+        -- Uma proposta de partida tem as teclas F1/F2: fecha a escolha para não ficarem presas na NUI.
+        local m = PVP.match
+        if (m and m.phase == 'accept' and not m.meAccepted) or Ffa.fill then setPicker(false) end
+        return
+    end
+    if IsDisabledControlJustPressed(0, KEY_WEAPONS) and not IsPauseMenuActive() then setPicker(true) end
+end
+
 -- Barreira invisível (pedido do Antonio, 21/12): quem passa o limite da zona morre (conta como morte normal, com
 -- o tempo de respawn). Perto do limite aparece o aviso para voltar.
 local EDGE_WARN = 20.0
@@ -225,6 +282,7 @@ local function loop()
         local ped = PlayerPedId()
         promptKeys()
         radioKey()
+        weaponKeys(ped)
         if AT.Enabled and not isDead(ped) then
             -- Capacetes não protegem da bala na cabeça (flag 438 = DisableHelmetArmor), como nas partidas.
             SetPedConfigFlag(ped, 438, true)
@@ -294,6 +352,7 @@ end)
 --- Sai do FFA. lobby: volta a abrir o lobby (não quando a partida já começou).
 function Ffa.Stop(lobby)
     if not Ffa.active then return end
+    setPicker(false)
     Ffa.active, Ffa.fill = false, nil
     token = token + 1
     PVP.SendUI('ffa:stop')

@@ -4166,3 +4166,7 @@ body.podium-view .watermark { display: none; }
 .res-perf b.down { color: var(--accent); }
 .res-perf + .res-xp { margin-top: 8px; }
 .res-points .res-line { padding: 5px 0; }
+
+/* FFA: escolha de arma (TAB) — usa o visual do menu de compra; o número da tecla no canto. */
+.ffa-picker .buy-grid { grid-template-columns: repeat(4, 160px); }
+.ffa-picker .buy-price kbd { font-size: 10px; padding: 1px 6px; }

@@ -83,7 +83,7 @@ Config.Matchmaking = {
 
 -- FFA durante a espera: quem está à procura de partida joga um todos-contra-todos em Stab City até a partida
 -- arrancar. Não conta para nada (MMR, estatísticas, XP de armas, desafios). Armas: as do Loadout (com os acessórios
--- equipados), escolhidas na roda de armas normal do GTA (TAB).
+-- equipados): o jogador escolhe UMA no menu do TAB (NUI, em vez da roda do GTA) e recebe-a com a faca a cada spawn.
 Config.Ffa = {
     Enabled = true,
     Bucket = 7700,                                  -- routing bucket (longe do lobby, das partidas e da Ruína)
@@ -94,6 +94,7 @@ Config.Ffa = {
     Bounds = 170.0,                                 -- quem se afasta mais do que isto do centro volta a nascer
     RespawnSeconds = 3,
     Armour = 100,
+    DefaultWeapon = 'specialcarbine',               -- arma de quem ainda não escolheu nenhuma no TAB
     RadioBase = 900000,                             -- rádio do grupo no FFA = base + id do grupo (as partidas usam 60000+)
 }
 
