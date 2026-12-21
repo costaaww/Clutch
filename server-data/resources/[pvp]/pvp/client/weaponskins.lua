@@ -175,7 +175,7 @@ local function setParts(o, list, far)
     local key = table.concat(names, ',')
     if o.partsKey == key then return end
     for _, e in ipairs(o.parts) do if DoesEntityExist(e) then DeleteEntity(e) end end
-    o.parts, o.partsKey, o.mags, o.clipOn = {}, key, {}, nil
+    o.parts, o.partsKey, o.mags, o.clipOn, o.clipRel = {}, key, {}, nil, nil
     if not DoesEntityExist(o.body) then return end
     local at = GetEntityCoords(o.body)
     for _, w in ipairs(want) do
@@ -382,10 +382,15 @@ local function followClip(ped, r)
     end
     local reloading = IsPedReloading(ped)
     local target = reloading and handClip or gunClip
-    if gunClip and not reloading and not o.clipRel then
-        -- onde está o carregador do GTA na arma, para a peça da skin ficar no mesmo sítio em relação a ele
-        local c = GetEntityCoords(gunClip)
-        o.clipRel = GetOffsetFromEntityGivenWorldCoords(r.gun, c.x, c.y, c.z)
+    if gunClip and not reloading and not o.clipRel and o.clipOn ~= gunClip then
+        -- posição e rotação de cada peça no referencial do carregador do GTA (o osso do carregador pode estar rodado)
+        local tr = GetEntityRotation(gunClip, 2)
+        for _, m in ipairs(o.mags) do
+            local w = GetOffsetFromEntityInWorldCoords(o.body, m.pos.x, m.pos.y, m.pos.z)
+            m.lp = GetOffsetFromEntityGivenWorldCoords(gunClip, w.x, w.y, w.z)
+            m.lr = GetEntityRotation(o.body, 2) + m.rot - tr
+        end
+        o.clipRel = true
     end
     local key = target or (reloading and 'hidden') or 'body'
     if o.clipOn == key then return end
@@ -397,9 +402,8 @@ local function followClip(ped, r)
                 SetEntityAlpha(m.ent, 0, false)
             else
                 ResetEntityAlpha(m.ent)
-                if target and o.clipRel then
-                    local off = o.goff + m.pos - o.clipRel
-                    AttachEntityToEntity(m.ent, target, -1, off.x, off.y, off.z, m.rot.x, m.rot.y, m.rot.z, false, false, false, false, 2, true)
+                if target and m.lp then
+                    AttachEntityToEntity(m.ent, target, -1, m.lp.x, m.lp.y, m.lp.z, m.lr.x, m.lr.y, m.lr.z, false, false, false, false, 2, true)
                 else
                     AttachEntityToEntity(m.ent, o.body, -1, m.pos.x, m.pos.y, m.pos.z, m.rot.x, m.rot.y, m.rot.z, false, false, false, false, 2, true)
                 end
@@ -435,7 +439,17 @@ CreateThread(function()
             end
         end
         local p = WS.preview
-        if p and DoesEntityExist(p.obj.body) then busy = true animate(p.obj) end
+        if p and DoesEntityExist(p.obj.body) then
+            busy = true
+            animate(p.obj)
+            if scan and DoesEntityExist(p.gun) then -- acessórios normais do clone da Loja/Loadout (ex.: tambor do GTA)
+                local ours = { [p.obj.body] = true }
+                for _, e in ipairs(p.obj.parts) do ours[e] = true end
+                for _, obj in ipairs(GetGamePool('CObject')) do
+                    if not ours[obj] and GetEntityAttachedTo(obj) == p.gun then SetEntityAlpha(obj, 0, false) end
+                end
+            end
+        end
         Wait(busy and 0 or 200)
     end
 end)
