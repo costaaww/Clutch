@@ -202,14 +202,23 @@ for model in models:
                 rec['opening'] = [round(min(topx), 4), round(max(topx), 4)]
                 rec['magwell'] = [round((min(topx) + max(topx)) / 2, 4), 0, round(zcut, 4)]  # centre of the opening
             rec['mag_piece'] = 'w_vg_pc3_mag_' + model[5:]
-            rec['magx'] = 'w_vg_at3_magx_' + model[5:]
+            rec['magx'] = 'w_vg_at4_magx_' + model[5:]
             r1, rec['magbb'] = piece(bm, mf, rec['mag_piece'], None)
+            # stretch along the magazine's own axis (from the centre of its top to the centre of its bottom),
+            # so the extended mag keeps the line of the normal one and sits in the opening
+            mv = [v.co.copy() for f in mf for v in f.verts]
+            zlo = min(p.z for p in mv)
+            tp = [p for p in mv if p.z > zcut - 0.012] or mv
+            bt = [p for p in mv if p.z < zlo + 0.012] or mv
+            top_c = Vector((sum(p.x for p in tp) / len(tp), 0, zcut))
+            bot_c = Vector((sum(p.x for p in bt) / len(bt), 0, zlo))
+            axis = (top_c - bot_c).normalized()
+            rec['magaxis'] = [round(axis.x, 3), round(axis.z, 3)]
             def st(co):
-                d = zcut - co.z
-                if d <= 0:
+                along = (top_c - co).dot(axis)  # how far below the top, along the mag
+                if along <= 0:
                     return co
-                nz = zcut - d * stretch
-                return Vector((co.x + k * (nz - co.z), co.y, nz))
+                return co - axis * (along * (stretch - 1))
             r2, rec['magxbb'] = piece(bm, mf, rec['magx'], None, stretch=st)
             remove |= set(f.index for f in mf)
             print("MAG", model, "zcut %.3f" % zcut, len(mf), r1, r2, flush=True)
