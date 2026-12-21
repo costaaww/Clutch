@@ -85,7 +85,7 @@ function NavBar({ tab, onTab, profile, friendsOpen, onFriends, admin, avatar, on
         {/* Perfil com o botão dos amigos ao pé do nome (como na barra clássica). */}
         <div className="nav-profile">
           <Avatar src={avatar} name={profile.name} size={30} />
-          <div className="profile-name">{profile.name}</div>
+          <div className="profile-name">{profile.name} <span className="profile-id mono">#{profile.id}</span></div>
           <button className={`nav-friends ${friendsOpen ? 'active' : ''}`} data-tip={t('Amigos')} aria-label={t('Amigos')} onClick={onFriends}>
             <UsersIcon size={18} />
           </button>
@@ -119,7 +119,7 @@ function ClassicTopBar({ tab, onTab, profile, friendsOpen, onFriends, admin, ava
         </button>
         <div className="profile-chip">
           <Avatar src={avatar} name={profile.name} size={30} />
-          <div className="profile-name">{profile.name}</div>
+          <div className="profile-name">{profile.name} <span className="profile-id mono">#{profile.id}</span></div>
         </div>
       </div>
     </header>

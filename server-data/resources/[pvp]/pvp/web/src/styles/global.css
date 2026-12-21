@@ -4054,3 +4054,6 @@ body.podium-view .watermark { display: none; }
 @keyframes ready-glow { 50% { box-shadow: inset 3px 0 0 var(--accent), 0 0 18px rgba(255, 79, 94, .18); } }
 .play .daily .claim-btn { border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .play .btn-play, .play .searching::after, .play .daily .challenge.ready { animation: none; } }
+
+/* ID fixo do jogador ao lado do nome, no canto superior direito. */
+.profile-id { margin-left: 4px; font-size: .85em; font-weight: 700; color: var(--muted); }
