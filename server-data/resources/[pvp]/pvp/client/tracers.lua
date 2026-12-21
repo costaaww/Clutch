@@ -253,83 +253,50 @@ local function myTarget(ped)
 end
 
 -- ===== Rastro da arma ao mexer =====
--- A arma deixa atrás de si uma "fita" nas cores do tema (como o rasto de uma espada): guarda-se a posição da
--- frente do cano e da pega em cada frame e desenha-se a superfície entre as posições recentes, a desvanecer.
+-- Versão discreta (pedido do Antonio, 21/12: "mais clean e não tão chamativo", sem fumos): só uma linha fina
+-- na cor do tema, pela ponta do cano, que desaparece depressa. Sem partículas, sem luz, sem riscas.
 local BULLET_TRACERS = false -- rastros dos tiros: desligados a pedido do Antonio (21/12); true volta a ligá-los
-local WEAPON_RIBBON = false  -- fita desenhada atrás da arma: substituída pelo rastro de partículas (client/skintrails.lua)
-local TRAIL_MIN_SPEED = 0.8  -- m/s: parada (ou quase) a arma não deixa rastro
-local TRAIL_MAX_PTS = 40
-local trails = {} -- [entidade da arma] = { pts = { { f, b, t, k } }, theme, moved, k, seen }
+local WEAPON_RIBBON = true   -- linha fina atrás da arma ao mexer
+local TRAIL_MIN_SPEED = 1.2  -- m/s: parada ou a andar devagar, a arma não deixa rastro
+local TRAIL_LIFE = 0.18      -- segundos até cada bocado da linha desaparecer
+local TRAIL_ALPHA = 150      -- opacidade máxima (0-255)
+local TRAIL_WIDTH = 0.005    -- metros
+local TRAIL_MAX_PTS = 24
+local trails = {} -- [entidade da arma] = { pts = { { f, t } }, theme, seen }
 
-local function tri(p1, p2, p3, c, al)
-    if al < 1 then return end
-    DrawPoly(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z, c[1], c[2], c[3], al)
-    DrawPoly(p3.x, p3.y, p3.z, p2.x, p2.y, p2.z, p1.x, p1.y, p1.z, c[1], c[2], c[3], al)
-end
-
-local function trailLife(st) return 0.14 + st.life * 0.45 end
-
--- Junta a posição deste frame ao rastro da arma gun (e larga partículas quando se mexe depressa).
+-- Junta a posição da ponta do cano deste frame ao rastro da arma gun.
 local function trailSample(gun, theme, now, dt)
     local st = Styles[theme]
     if not st or not WEAPON_RIBBON then return end
     local tr = trails[gun]
     if not tr or tr.theme ~= theme then
-        tr = { pts = {}, theme = theme, moved = 0.0, k = 0 }
+        tr = { pts = {}, theme = theme }
         trails[gun] = tr
     end
     tr.seen = now
     local f = muzzle(gun)
-    local b = GetOffsetFromEntityInWorldCoords(gun, 0.0, 0.0, 0.02)
     local last = tr.pts[#tr.pts]
     if last then
         local step = #(f - last.f)
         if dt <= 0 or step / dt < TRAIL_MIN_SPEED then return end
-        if step > 1.5 then tr.pts = {} last = nil end -- teleporte/respawn: não liga os dois sítios
-        tr.moved = tr.moved + step
-        local bb = st.bits
-        if bb and tr.moved >= math.max(0.06, bb.every * 0.18) then
-            tr.moved = 0.0
-            addBit({
-                pos = f + vec3(rnd(0.02), rnd(0.02), rnd(0.02)), vel = bb.vel * 0.6 + vec3(rnd(0.05), rnd(0.05), rnd(0.05)),
-                t0 = now, life = bb.life * (0.5 + 0.4 * math.random()), size = bb.size * (0.6 + 0.5 * math.random()),
-                grow = bb.grow or 0.0, wobble = bb.wobble, col = bb.cols[math.random(#bb.cols)], a = bb.a or 220,
-                flick = bb.flick, seed = math.random() * 6.28,
-            })
-        end
+        if step > 1.5 then tr.pts = {} end -- teleporte/respawn: não liga os dois sítios
     end
-    tr.k = tr.k + 1
     if #tr.pts >= TRAIL_MAX_PTS then table.remove(tr.pts, 1) end
-    tr.pts[#tr.pts + 1] = { f = f, b = b, t = now, k = tr.k }
+    tr.pts[#tr.pts + 1] = { f = f, t = now }
 end
 
 local function drawTrail(tr, now, cam)
     local st = Styles[tr.theme]
-    local life = trailLife(st)
-    while tr.pts[1] and now - tr.pts[1].t > life do table.remove(tr.pts, 1) end
+    while tr.pts[1] and now - tr.pts[1].t > TRAIL_LIFE do table.remove(tr.pts, 1) end
     local pts = tr.pts
-    if #pts < 2 then return end
-    local flick = st.flicker and (0.55 + 0.45 * math.abs(math.sin(now * 40.0))) or 1.0
-    local zero = vec3(0.0, 0.0, 0.0)
     for i = 1, #pts - 1 do
         local p, q = pts[i], pts[i + 1]
-        local k = 1.0 - (now - p.t) / life
+        local k = 1.0 - (now - p.t) / TRAIL_LIFE
         if k > 0 then
-            local a = st.a * k * flick
-            local c = st.cols and st.cols[(math.floor(q.k / 2) % #st.cols) + 1] or st.glow
-            local wave = st.wave and vec3(0.0, 0.0, st.wave[1] * math.sin(q.k * 0.8 + now * st.wave[3])) or zero
-            -- a superfície (o "leque" entre a ponta do cano e a pega), mais transparente
-            tri(p.f, p.b, q.b + wave, c, math.floor(a * 0.22 * k))
-            tri(p.f, q.b + wave, q.f + wave, c, math.floor(a * 0.22 * k))
-            -- a orla brilhante, pela ponta do cano
-            quad(p.f, q.f + wave, st.w * st.gw, st.glow, a * 0.35, cam)
-            quad(p.f, q.f + wave, st.w, st.cols and c or st.core, a, cam)
+            local a = TRAIL_ALPHA * k * k -- some de forma suave, a ponta mais antiga quase invisível
+            quad(p.f, q.f, TRAIL_WIDTH * 2.5, st.glow, a * 0.2, cam)
+            quad(p.f, q.f, TRAIL_WIDTH * (0.4 + 0.6 * k), st.glow, a, cam)
         end
-    end
-    -- luz a acompanhar a arma enquanto se mexe (temas raros para cima)
-    local h = pts[#pts]
-    if st.light and now - h.t < 0.08 then
-        DrawLightWithRange(h.f.x, h.f.y, h.f.z, st.glow[1], st.glow[2], st.glow[3], 1.6, 0.8)
     end
 end
 
