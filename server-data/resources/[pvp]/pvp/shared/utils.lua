@@ -33,3 +33,22 @@ if IsDuplicityVersion() then
         throttles[src] = nil
     end
 end
+
+--- Posição segura dentro do mundo do GTA para câmaras e teleportes de quem assiste (client/admin.lua): devolve x, y, z
+--- (floats) presos aos limites do mapa, ou nil se algum valor não for um número válido (nil, NaN, infinito).
+local WORLD = { minX = -5000.0, maxX = 5000.0, minY = -5000.0, maxY = 9000.0, minZ = -50.0, maxZ = 1500.0 }
+function Utils.SafeWorldPos(x, y, z)
+    for _, v in ipairs({ x or false, y or false, z or false }) do
+        if type(v) ~= 'number' or v ~= v or v == math.huge or v == -math.huge then return nil end
+    end
+    local function clamp(v, a, b) return math.max(a, math.min(b, v)) + 0.0 end
+    return clamp(x, WORLD.minX, WORLD.maxX), clamp(y, WORLD.minY, WORLD.maxY), clamp(z, WORLD.minZ, WORLD.maxZ)
+end
+do
+    local x, y, z = Utils.SafeWorldPos(100, -200, 30)
+    assert(x == 100.0 and y == -200.0 and z == 30.0)
+    x, y, z = Utils.SafeWorldPos(99999, -99999, 5000)
+    assert(x == 5000.0 and y == -5000.0 and z == 1500.0)
+    assert(Utils.SafeWorldPos(0 / 0, 1, 1) == nil and Utils.SafeWorldPos(1, nil, 1) == nil and Utils.SafeWorldPos(1, 1, math.huge) == nil)
+    assert(Utils.SafeWorldPos(1, 1, -1000) and select(3, Utils.SafeWorldPos(1, 1, -1000)) == -50.0)
+end
