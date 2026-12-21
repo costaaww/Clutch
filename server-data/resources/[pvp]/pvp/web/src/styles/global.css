@@ -3779,7 +3779,8 @@ body.podium-view .watermark { display: none; }
   background: rgba(10, 12, 17, .72); border-right: 1px solid rgba(255, 255, 255, .08); border-bottom: 1px solid rgba(255, 255, 255, .08); }
 .rk-plate.m1 { min-width: 220px; padding: 10px 18px 12px; box-shadow: 0 12px 34px rgba(0, 0, 0, .5), 0 0 40px rgba(245, 185, 66, .14); }
 .rk-plate.self { border-color: rgba(255, 79, 94, .55); border-top-color: var(--medal); }
-@keyframes rk-plate-in { from { opacity: 0; transform: translate(-50%, calc(-100% + 10px)); } to { opacity: 1; transform: translate(-50%, -100%); } }
+/* Sem transform na animação: o -100% ficava calculado com a altura de antes de os dados chegarem. */
+@keyframes rk-plate-in { from { opacity: 0; margin-top: 10px; } to { opacity: 1; margin-top: 0; } }
 .rk-crown { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; color: var(--medal); }
 .rk-plate-id { display: flex; align-items: center; gap: 9px; max-width: 100%; }
 .rk-plate-name { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }

@@ -824,7 +824,7 @@ if (mockResultKind) {
 // ?aba=ranking: abre a aba Ranking (clica no separador da barra de topo).
 if (new URLSearchParams(window.location.search).get('aba') === 'ranking') {
   const wait = setInterval(() => {
-    const tab = [...document.querySelectorAll('button')].find(b => b.textContent?.trim().toLowerCase() === 'ranking')
+    const tab = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent || '').trim().toLowerCase() === 'ranking')
     if (!tab) return
     clearInterval(wait)
     tab.click()
