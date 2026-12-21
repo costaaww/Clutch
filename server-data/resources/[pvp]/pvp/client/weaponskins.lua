@@ -189,7 +189,7 @@ local function setParts(o, list, far)
             AttachEntityToEntity(e, o.body, -1, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
             o.parts[#o.parts + 1] = e
             -- carregadores: seguem o carregador do GTA (que sai da arma e vai para a mão ao recarregar), ver followClip
-            if isMag then o.mags[#o.mags + 1] = { ent = e, pos = pos, rot = rot } end
+            if isMag then o.mags[#o.mags + 1] = { ent = e, pos = pos, rot = rot, name = name } end
         end
     end
 end
@@ -254,7 +254,15 @@ function WS.Preview(obj, model)
     local p = WS.preview
     if p and p.gun == obj and p.model == model then return end
     WS.preview = nil
-    if p then hide(p.gun, false) destroy(p.obj) end
+    if p then
+        hide(p.gun, false)
+        destroy(p.obj)
+        if DoesEntityExist(p.gun) then -- os acessórios normais do clone voltam a ver-se
+            for _, obj in ipairs(GetGamePool('CObject')) do
+                if GetEntityAttachedTo(obj) == p.gun then ResetEntityAlpha(obj) end
+            end
+        end
+    end
     if not model or not obj or not DoesEntityExist(obj) then WS.previewToken = nil return end
     local token = {}
     WS.previewToken = token
@@ -365,23 +373,34 @@ local function clipsOf(weaponId)
     return set
 end
 
---- O carregador da skin vai para a mão ao recarregar: segue o carregador novo do GTA enquanto está na mão e volta à
---- skin quando o recarregar acaba. Fora disso fica sempre preso à skin (posição fixa, nunca depende de objetos do GTA
---- que o jogo apaga ou recicla). Se o jogo apagar a peça, setParts volta a criá-la.
+--- Carregador da skin ao recarregar. Fica preso à skin; enquanto a mão tem o carregador novo do GTA, solta-se e é
+--- posto, frame a frame, no sítio desse carregador. Nunca fica preso a objetos do GTA (o jogo esconde-os e apaga-os,
+--- e isso levava o carregador da skin com eles). Se desaparecer ou ficar escondido, é criado de novo na hora.
+local function remakeMag(o, m)
+    local h = joaat(m.name)
+    if not HasModelLoaded(h) then RequestModel(h) return false end
+    if DoesEntityExist(m.ent) then DeleteEntity(m.ent) end
+    local at = GetEntityCoords(o.body)
+    local e = CreateObjectNoOffset(h, at.x, at.y, at.z, false, false, false)
+    SetEntityCollision(e, false, false)
+    SetEntityAsMissionEntity(e, true, true)
+    AttachEntityToEntity(e, o.body, -1, m.pos.x, m.pos.y, m.pos.z, m.rot.x, m.rot.y, m.rot.z, false, false, false, false, 2, true)
+    for i, p in ipairs(o.parts) do if p == m.ent then o.parts[i] = e end end
+    m.ent = e
+    return true
+end
+
 local function followClip(ped, r)
     local o = r.obj
     if not o.mags or #o.mags == 0 then return end
     local a = SkinAttach.Anchors[r.model]
-    if not a or not o.goff then return end
-    -- peças apagadas pelo jogo (ex.: presas a um carregador que ele apagou): o próximo setParts recria tudo
-    for _, m in ipairs(o.mags) do
-        if not DoesEntityExist(m.ent) then o.partsKey = nil o.clipOn = nil return end
-    end
+    if not a or not o.goff or not DoesEntityExist(o.body) then return end
     local set = clipsOf(a.weapon)
     local reloading = IsPedReloading(ped)
     local ours = { [o.body] = true, [r.gun] = true }
     for _, e in ipairs(o.parts) do ours[e] = true end
     local gunClip, handClip
+    local pc = GetEntityCoords(ped)
     for _, obj in ipairs(GetGamePool('CObject')) do
         if not ours[obj] and set[GetEntityModel(obj)] then
             local att = GetEntityAttachedTo(obj)
@@ -389,12 +408,12 @@ local function followClip(ped, r)
                 gunClip = obj
             elseif att == ped and reloading then
                 handClip = obj -- o carregador novo na mão
-            elseif att == 0 and reloading and #(GetEntityCoords(obj) - GetEntityCoords(ped)) < 3.0 then
+            elseif att == 0 and #(GetEntityCoords(obj) - pc) < 3.0 then
                 SetEntityAlpha(obj, 0, false) -- o carregador do GTA que cai ao chão
             end
         end
     end
-    -- referência: onde fica cada peça em relação ao carregador do GTA quando está na arma (o osso pode estar rodado)
+    -- referência: posição/rotação de cada peça em relação ao carregador do GTA quando está na arma
     if gunClip and not reloading and not o.clipRel then
         local tr = GetEntityRotation(gunClip, 2)
         for _, m in ipairs(o.mags) do
@@ -404,20 +423,28 @@ local function followClip(ped, r)
         end
         o.clipRel = true
     end
-    local target = (reloading and handClip and o.clipRel) and handClip or nil
-    local key = target or 'body'
-    for _, m in ipairs(o.mags) do -- nunca fica invisível
-        if GetEntityAlpha(m.ent) < 255 then ResetEntityAlpha(m.ent) end
-        if not IsEntityVisible(m.ent) then SetEntityVisible(m.ent, true, false) end
-    end
-    if o.clipOn == key then return end
-    o.clipOn = key
+    local inHand = reloading and handClip and o.clipRel and DoesEntityExist(handClip)
     for _, m in ipairs(o.mags) do
-        DetachEntity(m.ent, false, false)
-        if target then
-            AttachEntityToEntity(m.ent, target, -1, m.lp.x, m.lp.y, m.lp.z, m.lr.x, m.lr.y, m.lr.z, false, false, false, false, 2, true)
-        else
+        if not DoesEntityExist(m.ent) then
+            remakeMag(o, m)
+            m.free = false
+        elseif inHand and m.lp then
+            if not m.free then DetachEntity(m.ent, false, false) m.free = true end
+            local w = GetOffsetFromEntityInWorldCoords(handClip, m.lp.x, m.lp.y, m.lp.z)
+            SetEntityCoordsNoOffset(m.ent, w.x, w.y, w.z, false, false, false)
+            local cr = GetEntityRotation(handClip, 2)
+            SetEntityRotation(m.ent, cr.x + m.lr.x, cr.y + m.lr.y, cr.z + m.lr.z, 2, false)
+        elseif m.free or not IsEntityAttachedToEntity(m.ent, o.body) then
+            DetachEntity(m.ent, false, false)
             AttachEntityToEntity(m.ent, o.body, -1, m.pos.x, m.pos.y, m.pos.z, m.rot.x, m.rot.y, m.rot.z, false, false, false, false, 2, true)
+            m.free = false
+        end
+        if DoesEntityExist(m.ent) then
+            if GetEntityAlpha(m.ent) < 255 then ResetEntityAlpha(m.ent) end
+            if not IsEntityVisible(m.ent) then
+                SetEntityVisible(m.ent, true, false)
+                if not IsEntityVisible(m.ent) and not reloading then remakeMag(o, m) m.free = false end -- escondido pelo jogo
+            end
         end
     end
 end
