@@ -79,12 +79,18 @@ for model in models:
     rec = {'theme': a['theme']}
     remove = set()
 
-    # Bullpup MK2: the optic built into the skin goes away for good
-    if a['weapon'] == 'bullpuprifle_mk2':
-        rail = 0.0786
+    # Bullpup MK2 and Advanced Rifle: the optic built into the skin goes away for good
+    if a['weapon'] in ('bullpuprifle_mk2', 'advancedrifle'):
+        if a['weapon'] == 'bullpuprifle_mk2':
+            rail = 0.0786
+        else:  # top of the receiver just in front of the optic
+            hs = [ray((x, 0, 1.0), (0, 0, -1)) for x in (0.09, 0.10, 0.11, 0.12, 0.13)]
+            zs = sorted(h.z for h in hs if h)
+            rail = zs[len(zs) // 2]
+        rec['sight'] = [-0.0182, 0, round(0.0745 if a['weapon'] == 'bullpuprifle_mk2' else rail, 4)]
         for f in bm.faces:
             c = f.calc_center_median()
-            if c.z > rail + 0.0025 and all(-0.12 < v.co.x < 0.085 for v in f.verts):
+            if c.z > rail + 0.0025 and all(-0.14 < v.co.x < 0.085 for v in f.verts):
                 remove.add(f.index)
         rec['sight_removed'] = len(remove)
 
@@ -105,7 +111,7 @@ for model in models:
         i = 0
         while i < len(rs) and rs[i] > rb + 0.0025 and rs[i] < 0.03:
             i += 1
-        if 3 <= i <= 35 and i < len(rs) and rs[i] <= rb + 0.0025:  # 6 mm to 7 cm: longer is the handguard, not a muzzle device
+        if 3 <= i <= 45 and i < len(rs) and rs[i] <= rb + 0.0025:  # 6 mm to 9 cm: longer is the handguard, not a muzzle device
             cut = xs[i]
     if cut:
         mz = [f for f in bm.faces if f.index not in remove and all(v.co.x > cut - 0.0005 and abs(v.co.y) < 0.045 and abs(v.co.z - bz) < 0.045 for v in f.verts)]
@@ -153,13 +159,29 @@ for model in models:
         else:
             print("NOMAG", model, flush=True)
 
-    # the core: everything else, same name as the skin
+    # Combat PDW: the skin has its own foregrip; it becomes a piece so the themed grip can replace it
+    if a['weapon'] == 'combatpdw' and a.get('grip'):
+        hz = a['grip'][2]
+        gf = [f for f in bm.faces if f.index not in remove and all(v.co.z < hz - 0.006 and 0.12 < v.co.x < 0.30 and abs(v.co.y) < 0.04 for v in f.verts)]
+        if gf:
+            xs_ = [v.co.x for f in gf for v in f.verts]
+            rec['grip_piece'] = 'w_vg_pc_grip_' + model[5:]
+            rec['grip'] = [round((min(xs_) + max(xs_)) / 2, 4), 0, hz]
+            r, rec['gripbb'] = piece(bm, gf, rec['grip_piece'], None)
+            remove |= set(f.index for f in gf)
+            print('GRIP', model, len(gf), rec['grip'], r, flush=True)
+
+    # the core: everything else. New name (w_vg_cr_*): clients keep the old skin models cached by name
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index in remove], context='FACES')
     bm.to_mesh(ob.data)
     bm.free()
     for o in bpy.data.objects:  # pieces are exported; drop them before exporting the core
         if o.name.startswith('w_vg_pc_') or o.name.startswith('w_vg_at_'):
             bpy.data.objects.remove(o)
+    rec['core'] = 'w_vg_cr_' + model[5:]
+    drawable.name = rec['core']
+    bb_ = [v.co for v in ob.data.vertices]
+    rec['corebb'] = ([min(q[i] for q in bb_) for i in range(3)], [max(q[i] for q in bb_) for i in range(3)])
     r = export(drawable, os.path.join(OUT, 'skins'))
     print("CORE", model, r, flush=True)
     info[model] = rec

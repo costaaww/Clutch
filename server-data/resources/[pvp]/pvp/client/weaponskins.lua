@@ -57,7 +57,9 @@ end
 local function build(model, coords, far)
     local s = Shop.SkinData[model]
     if not s then return end
-    if not loadModel(joaat(model)) then
+    -- o corpo da skin (sem carregador nem ponta do cano: essas peças vêm em setParts)
+    local core = SkinAttach.Anchors[model] and SkinAttach.Anchors[model].core or model
+    if not loadModel(joaat(core)) then
         print(('^3[pvp] skin %s não carregou (o modelo não está no jogo: faz refresh, restart pvp e volta a entrar)^7'):format(model))
         return
     end
@@ -70,7 +72,7 @@ local function build(model, coords, far)
         if far then SetEntityLodDist(e, 10000) end
         return e
     end
-    o.body = spawn(model)
+    o.body = spawn(core)
     for _, p in ipairs(s.sp) do
         if loadModel(joaat('w_vg_p_' .. p.p)) then
             o.spins[#o.spins + 1] = { ent = spawn('w_vg_p_' .. p.p), at = p.at, ax = p.ax, w = p.w }
@@ -99,13 +101,14 @@ local function placePart(part, a, barrel)
     elseif kind == 'sc_' then
         return a.sight, ZERO
     elseif kind == 'fl_' then
-        return a.flash, vec3((a.side or 0) * 90.0, 0.0, 0.0) -- a lanterna pende para baixo; roda para o lado da arma
+        -- a lanterna grande já está virada para a direita da arma; do lado esquerdo vira-se 180° (sem depender do sentido das rotações)
+        return a.flash, (a.side == 1) and vec3(180.0, 0.0, 0.0) or ZERO
     elseif part == 'grip' then
         return a.grip, ZERO
     elseif part == 'drum' and a.magwell then
-        return a.magwell, vec3(0.0, a.tilt or 0.0, 0.0)
+        return a.magwell, ZERO
     end
-    return vec3(a.mag.x, a.mag.y, a.mag.z + 0.004), vec3(0.0, a.tilt or 0.0, 0.0) -- carregadores: seguem a inclinação do da skin
+    return vec3(a.mag.x, a.mag.y, a.mag.z + 0.004), ZERO -- a inclinação do carregador já vem no modelo
 end
 
 --- Tipos de peça a mostrar numa skin: has(hash do componente) diz se a arma tem esse acessório.
@@ -136,6 +139,11 @@ local function layout(o, list)
     end
     if a.mzp and not muzzle then out[#out + 1] = { a.mzp, ZERO, ZERO } end
     if a.magp and not mag then out[#out + 1] = { a.magp, ZERO, ZERO } end
+    if a.gripp then
+        local grip = false
+        for _, p in ipairs(list) do if p == 'grip' then grip = true end end
+        if not grip then out[#out + 1] = { a.gripp, ZERO, ZERO } end
+    end
     for _, p in ipairs(list) do
         if p:sub(1, 4) == 'mag_' and a.magx then
             out[#out + 1] = { a.magx, ZERO, ZERO }
@@ -231,7 +239,7 @@ function WS.Preview(obj, model)
     if p and p.gun == obj and p.model == model then return end
     WS.preview = nil
     if p then hide(p.gun, false) destroy(p.obj) end
-    if not model or not obj or not DoesEntityExist(obj) then return end
+    if not model or not obj or not DoesEntityExist(obj) then WS.previewToken = nil return end
     local token = {}
     WS.previewToken = token
     local o = build(model, GetEntityCoords(obj), true)
@@ -240,6 +248,11 @@ function WS.Preview(obj, model)
     attach(o, obj)
     hide(obj, true)
     setParts(o, partsFor(model, function(h) return HasWeaponGotWeaponComponent(obj, h) end), true)
+    if WS.previewToken ~= token or not DoesEntityExist(obj) then -- trocaram de skin enquanto as peças carregavam
+        -- (sem isto ficavam duas skins sobrepostas na Loja/Loadout; a arma só volta a aparecer se mais nenhuma skin a usa)
+        if not (WS.preview and WS.preview.gun == obj) and WS.previewToken == nil then hide(obj, false) end
+        return destroy(o)
+    end
     WS.preview = { gun = obj, model = model, obj = o, theme = o.theme }
 end
 

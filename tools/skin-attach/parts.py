@@ -323,12 +323,17 @@ def drum(bm, theme, R=0.038, w=0.03):
         box(bm, (R - 0.0005, -w / 2 - 0.0005, -0.002), (R + 0.0015, w / 2 + 0.0005, 0.002), role=ACC, mat=m)
 
 
+def turn(bm, axis, deg):
+    """Rotate the whole part about the origin (baked in the model: no rotation needed in game)."""
+    bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(deg), 3, axis))
+
+
 # type -> (builder, kwargs)
 PARTS = {
     'sup_s':    lambda bm, t: suppressor(bm, t, 0.0135, 0.11),
     'sup_l':    lambda bm, t: suppressor(bm, t, 0.0175, 0.16),
     'fl_s':     lambda bm, t: flashlight(bm, t, 0.0085, 0.032, 0.015),
-    'fl_l':     lambda bm, t: flashlight(bm, t, 0.0105, 0.05, 0.021),
+    'fl_l':     lambda bm, t: (flashlight(bm, t, 0.0105, 0.05, 0.021), turn(bm, 'X', -90)),  # hangs to the right side (-Y)
     'sc_holo':  lambda bm, t: holo(bm, t),
     'sc_macro': lambda bm, t: macro(bm, t),
     'sc_small': lambda bm, t: scope_tube(bm, t, 0.0105, 0.11, 0.024),
@@ -339,7 +344,7 @@ PARTS = {
     'mz_tac':   lambda bm, t: brake(bm, t, 'tactical'),
     'mz_prec':  lambda bm, t: brake(bm, t, 'precision'),
     'barrel':   lambda bm, t: heavy_barrel(bm, t),
-    'mag_s':    lambda bm, t: mag_ext(bm, t, 0.031, 0.05, 0.03),
+    'mag_s':    lambda bm, t: (mag_ext(bm, t, 0.031, 0.05, 0.03), turn(bm, 'Y', 12.2)),  # pistol grips lean back 12 degrees
     'mag_m':    lambda bm, t: mag_ext(bm, t, 0.029, 0.05, 0.045),
     'mag_l':    lambda bm, t: mag_ext(bm, t, 0.033, 0.072, 0.055, curve=0.01),
     'drum':     lambda bm, t: drum(bm, t),

@@ -13,10 +13,10 @@ def place(part, a, on=()):
     if part.startswith('sc_'):
         return list(a['sight']), (0, 0, 0)
     if part.startswith('fl_'):
-        return list(a['flash']), (a.get('flash_side', 0) * 90, 0, 0)
+        return list(a['flash']), ((180, 0, 0) if a.get('flash_side', 0) == 1 else (0, 0, 0))  # fl_l already hangs to -Y
     if part == 'grip':
         return list(a['grip']), (0, 0, 0)
     # mags and drum
     m = list(a['mag'])
     m[2] += 0.004
-    return m, (0, a.get('mag_tilt', 0), 0)
+    return m, (0, 0, 0)  # tilt baked in the models

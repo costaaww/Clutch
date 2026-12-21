@@ -19,8 +19,10 @@ MOD = json.load(open(os.path.join(OUT, 'skinmod.json'))) if os.path.exists(os.pa
 mi = MOD.get(MODEL, {})
 if 'muzzle_cut' in mi:
     a['muzzle'] = [mi['muzzle_cut'], 0, a['bore']]
-src = SK if os.path.exists(os.path.join(SK, MODEL + '.ydr')) else STREAM
-bpy.ops.sollumz.import_assets(directory=src, files=[{"name": MODEL + ".ydr"}])
+if mi.get('core'):
+    bpy.ops.sollumz.import_assets(directory=SK, files=[{'name': mi['core'] + '.ydr'}])
+else:
+    bpy.ops.sollumz.import_assets(directory=STREAM, files=[{'name': MODEL + '.ydr'}])
 muzzle_on = any(p.startswith(('sup', 'mz_')) or p == 'barrel' for p in PARTS_ON)
 mag_on = any(p in ('mag_l', 'mag_m', 'drum') for p in PARTS_ON)
 extra = []
@@ -28,6 +30,9 @@ if mi.get('muzzle_piece') and not muzzle_on: extra.append(mi['muzzle_piece'])
 if mi.get('mag_piece'): extra.append(mi['magx'] if any(p in ('mag_l', 'mag_m') for p in PARTS_ON) else (None if mag_on else mi['mag_piece']))
 for n in extra:
     if n: bpy.ops.sollumz.import_assets(directory=SK, files=[{"name": n + ".ydr"}])
+if mi.get('grip_piece'):
+    a['grip'] = mi['grip']
+    if 'grip' not in PARTS_ON: extra2 = mi['grip_piece']; bpy.ops.sollumz.import_assets(directory=SK, files=[{'name': extra2 + '.ydr'}])
 if mi.get('magwell'):
     a['mag'] = mi['magwell']
 PARTS_ON = [p for p in PARTS_ON if not (mi.get('magx') and p in ('mag_l', 'mag_m'))]

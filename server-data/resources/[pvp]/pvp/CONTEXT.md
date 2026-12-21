@@ -598,8 +598,8 @@ Além disso, de 2 em 2 segundos o servidor verifica a arma na mão de cada jogad
   - na mão vê-se com `HasPedGotWeaponComponent` (atualiza com a arma na mão); na Loja e nos Loadouts com `HasWeaponGotWeaponComponent` no clone 3D;
   - as peças usam as texturas `vgt_<tema>` das skins (o `stream/attach/clutch_attach.ytyp` aponta para elas), por isso o brilho animado também passa para elas;
   - foram geradas no Blender 5.3 + Sollumz com os scripts em `tools/skin-attach` (ver o README dessa pasta).
-  - **as skins estão partidas em peças**: `stream/w_vg_<skin>.ydr` é o corpo, sem carregador nem ponta do cano. A ponta do cano (`w_vg_pc_mz_*`) só aparece sem silenciador, freio ou cano pesado. O carregador (`w_vg_pc_mag_*`) só aparece sem carregador alargado ou tambor. O carregador alargado é o próprio carregador da skin, mais comprido (`w_vg_at_magx_*`). Nas pistolas e na Micro SMG o carregador está no punho, por isso o alargado é uma peça que sai por baixo;
-  - a Bullpup MK2 perdeu a mira que vinha no modelo da skin (pedido do Antonio). Os originais do pack estão em `D:\Skinforge_FULL_310_skins`.
+  - **as skins estão partidas em peças**: o corpo é `stream/attach/w_vg_cr_<skin>.ydr` (sem carregador nem ponta do cano; nome novo porque o jogo guardava em cache os modelos antigos com o mesmo nome). Os `stream/w_vg_<skin>.ydr` originais ficam como estavam. A ponta do cano (`w_vg_pc_mz_*`) só aparece sem silenciador, freio ou cano pesado. O carregador (`w_vg_pc_mag_*`) só aparece sem carregador alargado ou tambor. O carregador alargado é o próprio carregador da skin, mais comprido (`w_vg_at_magx_*`). Nas pistolas e na Micro SMG o carregador está no punho, por isso o alargado é uma peça que sai por baixo;
+  - a Bullpup MK2 e a Espingarda Avançada perderam a mira que vinha no modelo da skin (pedido do Antonio). Na Combat PDW, o punho que vem na skin (`w_vg_pc_grip_*`) sai quando há punho equipado. Os originais do pack estão em `D:\Skinforge_FULL_310_skins`.
 
 ### Aparência do personagem
 

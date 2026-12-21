@@ -80,7 +80,7 @@ for model,wid,theme,kind in skins:
     if g:
         h=ray((g.x,0,-1.0),(0,0,1)); A['grip']=r3(h if h else Vector((g.x,0,bz-0.03)))
     # mag: lowest region of the skin, followed upwards slice by slice to get its lean
-    mz=min(p.z for p in P); low=[p for p in P if p.z<mz+0.004]
+    mz=min(p.z for p in P); low=[p for p in P if p.z<mz+0.012]
     cx=(min(p.x for p in low)+max(p.x for p in low))/2
     pts=[]; prev=cx; w=l=None
     for k in range(1,7):
