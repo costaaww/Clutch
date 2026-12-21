@@ -32,6 +32,7 @@ import { RankingPage } from './pages/RankingPage'
 import { WardrobePage, type WardrobeView } from './pages/WardrobePage'
 import { ShopPage } from './pages/ShopPage'
 import { CoinsModal } from './components/CoinsModal'
+import { VipOffer } from './components/VipOffer'
 import { goBack } from './back'
 import { SettingsPage } from './pages/SettingsPage'
 import { InventoryPage } from './pages/InventoryPage'
@@ -77,6 +78,9 @@ export default function App() {
   const [friendsOpen, setFriendsOpen] = useState(false)
   const [counts, setCounts] = useState<Counts>({})
   const [coinsOpen, setCoinsOpen] = useState(false)
+  // Oferta do Acesso All: abre sempre que se clica no Inventário. shopVip = a Loja abre na aba VIPs.
+  const [vipOffer, setVipOffer] = useState(0)
+  const [shopVip, setShopVip] = useState(false)
   const [match, setMatch] = useState<Match | null>(null)
   const [game, setGame] = useState<GameState | null>(null)
   const [kills, setKills] = useState<KillFeed[]>([])
@@ -261,7 +265,8 @@ export default function App() {
     if (!visible) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || match) return
-      if (result) setResult(null)
+      if (vipOffer) setVipOffer(0)
+      else if (result) setResult(null)
       else if (inviteOpen) setInviteOpen(false)
       else if (friendsOpen) setFriendsOpen(false)
       else if (focused !== null) focus(null) // o lobby em si não se fecha: só sai quando a partida começa
@@ -272,7 +277,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visible, inviteOpen, friendsOpen, coinsOpen, focused, focus, match, result, tab, wardrobeView])
+  }, [visible, inviteOpen, friendsOpen, coinsOpen, focused, focus, match, result, tab, wardrobeView, vipOffer])
 
   /** Chama uma ação no servidor (via Lua) e mostra o erro/mensagem devolvidos. */
   const run = useCallback(async (event: string, data: object = {}) => {
@@ -316,7 +321,7 @@ export default function App() {
     <div className={`lobby ${sceneVisible ? 'scene' : 'covered'} ${editorView ? 'editor-view' : ''} tab-${tab}`}>
       <div className="vignette" />
       {!sceneVisible && <div className="watermark" aria-hidden="true"><img src="./logo.webp" alt="" /></div>}
-      <TopBar tab={tab} onTab={setTab} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} admin={lobby.admin || lobby.staff}
+      <TopBar tab={tab} onTab={id => { setShopVip(false); setTab(id); if (id === 'inventory') setVipOffer(Date.now()) }} profile={lobby.profile} friendsOpen={friendsOpen} onFriends={() => setFriendsOpen(v => !v)} admin={lobby.admin || lobby.staff}
         avatar={party.members.find(m => m.id === lobby.selfId)?.avatar} onCoins={() => setCoinsOpen(true)} navStyle={lobby.navStyle} />
 
       {sceneVisible && !editorView && (
@@ -355,6 +360,7 @@ export default function App() {
         )}
         {tab === 'shop' && (
           <ShopPage
+            startTab={shopVip ? 'vip' : undefined}
             coins={lobby.profile.coins}
             run={run}
             sections={Array.isArray(lobby.wardrobe) ? lobby.wardrobe : []}
@@ -386,6 +392,11 @@ export default function App() {
 
       {coinsOpen && <CoinsModal packages={Array.isArray(lobby.coinPackages) ? lobby.coinPackages : []} onClose={() => setCoinsOpen(false)} run={run}
         onCoins={coins => setLobby(l => (l ? { ...l, profile: { ...l.profile, coins } } : l))} />}
+      {vipOffer > 0 && tab === 'inventory' && !match && (
+        <VipOffer key={vipOffer} coins={lobby.profile.coins} run={run} onClose={() => setVipOffer(0)}
+          onCoins={coins => setLobby(l => (l ? { ...l, profile: { ...l.profile, coins } } : l))}
+          onBuyCoins={() => setCoinsOpen(true)} onShop={() => { setShopVip(true); setTab('shop') }} />
+      )}
       {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} run={run} />}
       {friendsOpen && <FriendsPanel run={run} onClose={() => setFriendsOpen(false)} />}
       {result && <ResultScreen result={result} selfId={lobby.selfId} ranks={lobby.ranks} reasons={Array.isArray(lobby.reportReasons) ? lobby.reportReasons : []} run={run} onClose={() => setResult(null)} />}

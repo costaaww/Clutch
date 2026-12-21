@@ -18,6 +18,8 @@ interface Props {
   skin: Skin
   /** Fundo pedido ao App: boneco sobre o fundo dos menus enquanto se experimenta roupa. */
   onView: (view: WardrobeView) => void
+  /** Aba com que a Loja abre (a oferta do Inventário abre nos VIPs). */
+  startTab?: ShopTab
 }
 
 type ShopTab = 'weapons' | 'clothes' | 'vip'
@@ -44,8 +46,8 @@ export function timeLeft(seconds: number) {
 }
 
 /** Loja: 4 ofertas diárias pessoais + pacote do mês. Ofertas, preços e saldo vêm e são validados no servidor. */
-export function ShopPage({ coins, run, onCoins, sections, skin, onView }: Props) {
-  const [tab, setTab] = useState<ShopTab>('weapons')
+export function ShopPage({ coins, run, onCoins, sections, skin, onView, startTab }: Props) {
+  const [tab, setTab] = useState<ShopTab>(startTab ?? 'weapons')
   const [shop, setShop] = useState<ShopData | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

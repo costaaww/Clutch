@@ -364,6 +364,11 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     if (code.endsWith('-refund')) return { ok: false, error: 'Esta compra foi reembolsada ou cancelada.' }
     if (code.endsWith('-wait')) return { ok: false, error: 'Este pagamento ainda não está concluído na Tebex. Tenta daqui a uns minutos.' }
     return { ok: true, message: 'Código resgatado: recebeste 1100 Coins.', coins: 3550 } as Result
+  } else if (event === 'vip:offer') {
+    const pids = ['cloth:m:torso_1:2', 'cloth:m:torso_1:4', 'cloth:m:torso_1:7', 'cloth:m:torso_1:9', 'cloth:m:pants_1:5', 'cloth:m:pants_1:6', 'cloth:m:pants_1:9', 'cloth:m:torso_1:38', 'cloth:m:torso_1:3', 'cloth:m:shoes_1:7']
+    const colors = ['#b9bec7', '#58d878', '#5b9dff', '#bd7bff', '#ffb938']
+    const skins = ['advancedrifle_boiler', 'advancedrifle_coin', 'advancedrifle_gala', 'assaultsmg_ember', 'assaultsmg_field', 'assaultsmg_rally', 'assaultsmg_sunken', 'advancedrifle_heirloom']
+    return { ok: true, vip: mockVip, showcase: { clothes: pids.map((id, i) => ({ id, color: colors[i % 5] })), skins: skins.map((s, i) => ({ icon: `skins/icons/${s}.webp`, color: colors[(i + 2) % 5] })) } } as Result
   } else if (event === 'vip:get') {
     return { ok: true, vip: mockVip } as Result
   } else if (event === 'vip:buy') {
