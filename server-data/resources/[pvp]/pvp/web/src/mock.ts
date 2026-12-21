@@ -138,7 +138,7 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     setTimeout(() => emitNui('party:chat', { id: 12, pid: 2, name: 'Rafa', text: 'bora! 🔥' }), 900)
     return { ok: true }
   } else if (event === 'challenges:get') {
-    return { ok: true, daily: mockPass.challenges.daily, endsIn: mockPass.dailyEndsIn } as Result
+    return { ok: true, daily: [...mockPass.challenges.daily], endsIn: mockPass.dailyEndsIn } as Result
   } else if (event === 'pass:get') {
     return mockPass as Result
   } else if (event === 'pass:claim') {
@@ -370,7 +370,8 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     mockShop.bundle.price = Math.floor((missing * (1 - mockShop.bundle.discount)) / 50) * 50
     return { ok: true, message: 'Compra concluída.', coins: data.profile.coins } as Result
   } else if (event === 'challenges:claim') {
-    for (const list of Object.values(mockPass.challenges)) for (const c of list) if (c.id === payload.id) c.claimed = true
+    // cópia nova (como no jogo, onde cada resposta é um objeto novo): a linha só muda depois de recarregar a lista
+    for (const list of Object.values(mockPass.challenges)) list.forEach((c, i) => { if (c.id === payload.id) list[i] = { ...c, claimed: true } })
     return { ok: true, message: 'Recompensa resgatada!' } as Result
   } else if (event === 'settings:save') {
     return { ok: true, settings: payload } as Result

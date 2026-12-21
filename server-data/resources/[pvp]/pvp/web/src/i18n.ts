@@ -339,6 +339,7 @@ const en: Record<string, string> = {
   'Carrega numa tecla…': 'Press a key…',
   'Repor': 'Reset',
   'Resgatar': 'Claim',
+  'Resgatado': 'Claimed',
   'Armas': 'Weapons',
   'Roupas': 'Clothing',
   'Caixas': 'Crates',
@@ -576,6 +577,12 @@ const en: Record<string, string> = {
   'Toca quando o servidor confirma um abate teu. Escolhe o som no Inventário → Outros.': 'Plays when the server confirms your kill. Pick the sound in Inventory → Other.',
   'Ligado': 'On',
   'Desligado': 'Off',
+  'Idioma, amigos e desempenho': 'Language, friends and performance',
+  'Hitmarker, clima e hora': 'Hitmarker, weather and time',
+  'Volume e bips da equipa': 'Team volume and beeps',
+  'As tuas teclas de jogo': 'Your game keys',
+  'Gravado automaticamente.': 'Saved automatically.',
+  'Clima e hora das partidas. Só mudam no teu ecrã.': 'Match weather and time. Only change on your screen.',
 
   // Passe, amigos, chat, reports
   'Convidar amigos': "Invite friends",

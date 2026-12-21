@@ -9,8 +9,8 @@ export interface Toast {
 }
 
 const VISIBLE = 4      // no máximo 4 ao mesmo tempo; a mais antiga sai a deslizar
-const LIFETIME = 4200  // ms no ecrã
-const EXIT = 320       // ms da animação de saída (igual ao CSS de .toast-wrap.leaving)
+export const LIFETIME = 4200  // ms no ecrã (também a duração da linha de tempo em Toasts.tsx)
+const EXIT = 420     // ms da animação de saída (igual ao CSS de .toast-wrap.leaving)
 
 let nextId = 0
 
