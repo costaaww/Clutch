@@ -1,10 +1,11 @@
 import { formatNumber, getLanguage, t } from '../i18n'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { PlayerStatus, Result, TournamentRules } from '../types'
+import type { KillFeed, PlayerStatus, Result, TournamentRules } from '../types'
 import { AdminStore } from './AdminStore'
 import { AdminRestart } from './AdminRestart'
 import { weaponImage } from '../components/BuyMenu'
 import { tournamentRoundLabel } from '../components/TournamentMenu'
+import { useNow } from '../hooks/useNow'
 
 interface AdminPlayer { id: number; pid: number; name: string; status: PlayerStatus; match?: number; admin?: boolean }
 interface AdminMatchPlayer { id: number; pid?: number; name: string; side: 'attackers' | 'defenders'; kills: number; deaths: number; left?: boolean }
@@ -424,7 +425,8 @@ export interface SpectateView {
 export interface AdminSpectateHud { hp: number; armour: number; clip?: number; reserve?: number; weapon?: string }
 
 /** Barra do modo espectador do admin (sem foco da NUI: as teclas são lidas no Lua). */
-export function AdminSpectate({ view, hud }: { view: SpectateView; hud?: AdminSpectateHud | null }) {
+export function AdminSpectate({ view, hud, kills = [], closing = 0 }: { view: SpectateView; hud?: AdminSpectateHud | null; kills?: KillFeed[]; closing?: number }) {
+  const now = useNow(closing > 0, 500)
   const { state } = view
   const labels = state.labels || {}
   const sideName = (side: SpecSide) => labels[side] || t(side === 'attackers' ? 'Atacantes' : 'Defensores')
@@ -470,6 +472,23 @@ export function AdminSpectate({ view, hud }: { view: SpectateView; hud?: AdminSp
           </>}
           <span><kbd>H</kbd> {t('esconder teclas')} · <kbd>Backspace</kbd> {t('sair')}</span>
           <span className="adm-spec-mute">{t('microfone desligado')}</span>
+        </div>
+      )}
+      {/* Kill feed da partida (o mesmo dos jogadores) e o aviso "Zona a fechar". */}
+      {kills.length > 0 && (
+        <div className="killfeed adm-spec-feed">
+          {kills.map(k => (
+            <div key={k.key} className="kill">
+              {k.killer && <span className={`kill-name ${k.killerSide}`}>{k.killer}</span>}
+              <span className="kill-weapon">{k.weapon ? t(k.weapon) : '☠'}{k.headshot && ' ⊕'}</span>
+              <span className={`kill-name ${k.victimSide}`}>{k.victim}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {closing > 0 && now - closing < 4000 && (
+        <div className="hud-alerts adm-spec-zone" key={closing}>
+          <div className="zone-closing"><b>{t('Zona a fechar')}</b></div>
         </div>
       )}
       {!view.free && view.target && hud && (

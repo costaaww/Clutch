@@ -3998,3 +3998,6 @@ body.podium-view .watermark { display: none; }
 .wardrobe-editor .wd-options { padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .025); }
 .wardrobe-editor .wd-options .picker { border-radius: 8px; background: rgba(0, 0, 0, .2); }
 .wardrobe-editor .fit-admin { border-radius: 12px; }
+/* Quem assiste (staff/casters): kill feed no canto superior direito e o aviso "Zona a fechar" por baixo do placar. */
+.adm-spec-feed { position: fixed; top: 18px; right: 22px; z-index: 5; pointer-events: none; }
+.adm-spec-zone { position: fixed; top: 150px; left: 50%; transform: translateX(-50%); pointer-events: none; }

@@ -93,6 +93,32 @@ local function drawStormWall(s, groundZ)
     end
 end
 
+-- Zona da partida para quem assiste (staff e casters, client/admin.lua): o mesmo desenho que os jogadores veem, a
+-- partir do estado que o servidor manda no spectatorState. Só desenha: sem dano, sem minimapa, sem tinta no ecrã.
+local specStorm -- { zones, liveAt, z }
+
+function Game.SetSpectatorStorm(data, z)
+    if type(data) == 'table' and type(data.zones) == 'table' and data.zones[1] then
+        specStorm = { zones = data.zones, liveAt = data.elapsed and (GetGameTimer() - data.elapsed) or nil, z = tonumber(z) or 0.0 }
+    else
+        specStorm = nil
+    end
+end
+
+--- Desenha a zona (chamar a cada frame) e devolve o estado dela (para o aviso "Zona a fechar"), ou nil.
+function Game.DrawSpectatorStorm()
+    if not specStorm then return nil end
+    local s
+    if specStorm.liveAt then
+        s = Storm.At(specStorm.zones, SC.Phases, GetGameTimer() - specStorm.liveAt)
+    else
+        local z = specStorm.zones[1]
+        s = { x = z.x, y = z.y, r = z.r, phase = 0, shrinking = false, next = specStorm.zones[2], damage = 0 }
+    end
+    if s and s.r and s.r > 0.5 then drawStormWall(s, specStorm.z + 0.0) end
+    return s
+end
+
 function Game.StormNow()
     if not storm then return nil end
     if not storm.liveAt then

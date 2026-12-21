@@ -736,6 +736,12 @@ function mockSpectate() {
     target: free ? undefined : 'Nyx', targetSide: free ? false : 'attackers', free, keys: true,
   })
   if (!free) emitNui('admin:spectateHud', { hp: 86, armour: 42, clip: 23, reserve: 90, weapon: 'specialcarbine' })
+  // Kill feed e "Zona a fechar" para quem assiste (no jogo vêm de pvp:admin:spectateKill e da zona desenhada no client).
+  setTimeout(() => {
+    emitNui('game:kill', { killer: 'Nyx', killerSide: 'attackers', victim: 'Bruno', victimSide: 'defenders', weapon: 'Carabina Especial', headshot: true, mine: false })
+    emitNui('game:kill', { killer: 'Leo', killerSide: 'defenders', victim: 'Vortex', victimSide: 'attackers', weapon: 'Pistola .50', mine: false })
+    emitNui('game:stormClosing', true)
+  }, 800)
 }
 if (new URLSearchParams(window.location.search).get('espectar')) setTimeout(mockSpectate, 1500)
 

@@ -230,7 +230,10 @@ local function spectatorState(game)
             labels[side] = teamId and info.names[teamId] or nil
         end
     end
+    -- Zona desta ronda (tempestade) para quem assiste a desenhar como os jogadores (client/game.lua).
+    local storm = game.stormZones and { zones = game.stormZones, elapsed = game.stormLiveAt and (GetGameTimer() - game.stormLiveAt) or nil } or false
     return { round = game.round, phase = game.phase, score = game.score, teams = teams, labels = labels or false,
+        storm = storm, stormZ = game.stormZones and Storm.Center(game.map).z or false,
         tournament = info ~= nil, rules = game.rules and game.rules.Info(game.round, game.score, game.phase, game.otStreak) or false }
 end
 
@@ -1901,6 +1904,7 @@ RegisterNetEvent('pvp:game:died', function(killerId, weaponHash, headshot, assis
         headshot = killer and headshot == true,
     }
     for _, id in ipairs(active(game)) do TriggerClientEvent('pvp:game:kill', id, feed) end
+    for src in pairs(game.spectators) do TriggerClientEvent('pvp:admin:spectateKill', src, feed) end -- casters e staff
 
     push(game)
     sendCombat(game, src)

@@ -298,7 +298,7 @@ export default function App() {
         {ruin.state && !game && !adminView && <RuinHud view={ruin} />}
         {ffa && !game && !adminView && <FfaHud party={party} modes={lobby?.modes ?? []} match={match} fill={fill} smartAfter={lobby?.smartAfter ?? 45} />}
         {ruin.state && ruin.screen && <RuinPanel view={ruin} />}
-        {adminView ? <AdminSpectate view={adminView} hud={adminHud} />
+        {adminView ? <AdminSpectate view={adminView} hud={adminHud} kills={kills} closing={closing} />
           : game && <GameHud game={spectating && specLoadout ? withLoadout(game, specLoadout) : game} kills={kills} scoreboard={scoreboard} outside={outside} spectating={spectating} mates={mates} closing={closing} combat={combat} buyOpen={buyOpen} slot={slot} vitals={vitals} run={run} />}
         {mapsState && <MapManager initial={mapsState} onClose={closeMaps} notify={push} />}
         {ffaSpawns && <FfaSpawnManager initial={ffaSpawns} onClose={closeFfaSpawns} notify={push} />}

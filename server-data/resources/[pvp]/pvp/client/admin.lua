@@ -163,11 +163,52 @@ local function freeStep()
 end
 
 local lastSwitch = 0 -- GetGameTimer() da última troca de jogador (Q/E)
+local exitRequested = false -- Backspace (só o teclado: ver RegisterKeyMapping mais abaixo)
+
+-- Sair do modo espectador: só a tecla Backspace (mapeamento próprio, muda-se nas teclas do FiveM). O control do GTA
+-- usado antes (177, INPUT_CELLPHONE_CANCEL) é também o botão direito do rato e o Esc: o caster saía sem querer.
+RegisterCommand('+pvp_sair_espectador', function() if watching then exitRequested = true end end, false)
+RegisterCommand('-pvp_sair_espectador', function() end, false)
+RegisterKeyMapping('+pvp_sair_espectador', 'Sair do modo espectador (torneio/staff)', 'keyboard', 'BACK')
+
+-- Nomes por cima de cada jogador vivo (só para quem assiste), na cor da equipa: atacantes vermelho, defensores azul.
+local NAME_COLOR = { attackers = { 255, 79, 94 }, defenders = { 79, 155, 255 } }
+local function drawNames()
+    if not watching or not spec.cam then return end
+    local cc = GetCamCoord(spec.cam)
+    for side, color in pairs(NAME_COLOR) do
+        for _, p in ipairs(watching.teams and watching.teams[side] or {}) do
+            if p.alive and not p.left then
+                local pl = GetPlayerFromServerId(p.id)
+                local tped = pl ~= -1 and GetPlayerPed(pl) or 0
+                if tped ~= 0 and DoesEntityExist(tped) then
+                    local c = GetEntityCoords(tped)
+                    local d = #(c - cc)
+                    if d < 300.0 then
+                        local onScreen, sx, sy = World3dToScreen2d(c.x + 0.0, c.y + 0.0, c.z + 1.15)
+                        if onScreen then
+                            local scale = math.max(0.25, math.min(0.42, 0.42 - d * 0.0012))
+                            SetTextFont(4)
+                            SetTextScale(0.0, scale + 0.0)
+                            SetTextColour(color[1], color[2], color[3], 235)
+                            SetTextOutline()
+                            SetTextCentre(true)
+                            BeginTextCommandDisplayText('STRING')
+                            AddTextComponentSubstringPlayerName((tostring(p.name or ''):gsub('~', '')))
+                            EndTextCommandDisplayText(sx + 0.0, sy + 0.0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 local coordsPending = false -- à espera de pvp:admin:spectateCoords (nunca dois pedidos ao mesmo tempo)
 
 --- Sai do modo espectador do lado do cliente (câmara, foco, PED, ecrã). Também é o caminho de erro.
 local function leaveLocal()
     watching, target, free = nil, nil, nil
+    Game.SetSpectatorStorm(nil)
     destroyCam()
     local ped = PlayerPedId()
     if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(300) end
@@ -237,6 +278,15 @@ local function spectateStep(state)
         -- Tudo desligado (cliques do rato, Q de cobertura e E incluídos): aqui as teclas só fazem o que está abaixo.
         -- Sem push-to-talk: quem assiste nunca fala na partida.
         DisableAllControlActions(0)
+        -- Zona da partida (como a veem os jogadores, sem dano nem efeitos) e os nomes por cima de cada jogador.
+        local s = Game.DrawSpectatorStorm()
+        if s and s.shrinking and s.phase ~= state.closingPhase then
+            state.closingPhase = s.phase
+            PVP.SendUI('game:stormClosing', true)
+        elseif not s or (state.closingPhase and s.phase < state.closingPhase) then
+            state.closingPhase = nil
+        end
+        drawNames()
         if free then
             freeStep()
         elseif hasTarget and DoesEntityExist(tped) then
@@ -265,7 +315,7 @@ local function spectateStep(state)
             showKeys = not showKeys
             sendOverlay()
         end
-        if IsDisabledControlJustPressed(0, 177) then return 'exit' end -- Backspace: a única forma de sair
+        if exitRequested then exitRequested = false return 'exit' end -- Backspace (só o teclado): a única forma de sair
         if not watching then return end
         Wait(0)
     end
@@ -296,7 +346,9 @@ RegisterNetEvent('pvp:admin:spectate', function(data)
     PVP.CloseLobby()
     if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(300) end
     watching, target, free = data.state, nil, nil
+    exitRequested = false
     spec.yaw, spec.pitch, spec.dist = 0.0, -12.0, 4.5
+    Game.SetSpectatorStorm(data.state and data.state.storm, data.state and data.state.stormZ)
     local ped = PlayerPedId()
     RemoveAllPedWeapons(ped, true)
     SetEntityVisible(ped, false, false)
@@ -321,12 +373,20 @@ end)
 RegisterNetEvent('pvp:admin:spectateState', function(state)
     if not watching then return end
     watching = state
+    Game.SetSpectatorStorm(state and state.storm, state and state.stormZ)
     if free then return sendOverlay() end
     local still = false
     for _, p in ipairs(alivePlayers()) do
         if p.id == target then still = true end
     end
     if still then sendOverlay() else cycle(1) end
+end)
+
+-- Kill feed da partida para quem assiste (o servidor manda o mesmo dos jogadores).
+RegisterNetEvent('pvp:admin:spectateKill', function(feed)
+    if not watching or type(feed) ~= 'table' then return end
+    feed.mine = false
+    PVP.SendUI('game:kill', feed)
 end)
 
 RegisterNetEvent('pvp:admin:spectateEnd', function()
