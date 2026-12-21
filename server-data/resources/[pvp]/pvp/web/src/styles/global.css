@@ -4057,3 +4057,89 @@ body.podium-view .watermark { display: none; }
 
 /* ID fixo do jogador ao lado do nome, no canto superior direito. */
 .profile-id { margin-left: 4px; font-size: .85em; font-weight: 700; color: var(--muted); }
+
+/* === Menu TAB (tabela da partida) === */
+/* Equipas lado a lado (a tua à esquerda) com a cor de cada equipa, marcador grande ao centro e linhas com foto, rank,
+   nome e $/K/A/D. Escala com o ecrã (--ui-scale, como o lobby): cabe de 1366×768 a 1440p/ultrawide com 5v5 completo. */
+.sb-v2-wrap { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 5;
+  background: radial-gradient(ellipse 65% 60% at 50% 50%, rgba(5,7,10,.5), rgba(5,7,10,.72)); animation: fade-in .18s var(--ease); }
+.sb-v2 { --atk: #ff4f5e; --def: #4fb3ff; --mine: var(--atk); --theirs: var(--def); --mine-rgb: 255,79,94; --theirs-rgb: 79,179,255;
+  zoom: var(--ui-scale, 1); position: relative; width: 1180px; max-width: calc(100vw / var(--ui-scale, 1) - 40px);
+  display: flex; flex-direction: column; gap: 18px; padding: 22px 24px 18px; overflow: hidden; border-radius: 12px;
+  background: linear-gradient(100deg, rgba(var(--mine-rgb), .14) 0%, transparent 34%, transparent 66%, rgba(var(--theirs-rgb), .14) 100%), rgba(11,13,18,.95);
+  border: 1px solid rgba(255,255,255,.09); box-shadow: 0 34px 90px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05);
+  text-shadow: none; animation: sb-in .32s var(--ease) both; }
+.sb-v2.mine-defenders { --mine: var(--def); --theirs: var(--atk); --mine-rgb: 79,179,255; --theirs-rgb: 255,79,94; }
+.sb-v2 .attackers { --rgb: 255,79,94; }
+.sb-v2 .defenders { --rgb: 79,179,255; }
+.sb-v2::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, var(--mine), rgba(255,255,255,.35) 50%, var(--theirs)); }
+.sb-v2::after { content: ''; position: absolute; top: -190px; left: 50%; width: 560px; height: 300px; margin-left: -280px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255,255,255,.08), transparent); animation: vip-breathe 4s ease-in-out infinite; }
+.sb-v2 > * { position: relative; z-index: 1; }
+@keyframes sb-in { from { opacity: 0; transform: translateY(14px) scale(.975); } to { opacity: 1; transform: none; } }
+
+/* Topo: mapa | marcador | ronda */
+.sb-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px; padding-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,.07); }
+.sb-map, .sb-round { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sb-round { align-items: flex-end; text-align: right; }
+.sb-map small, .sb-round small { font-size: 10px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+.sb-map b, .sb-round b { font-size: 22px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-score { display: flex; align-items: center; gap: 18px; }
+.sb-score-side { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.sb-num { min-width: 84px; padding: 2px 14px; text-align: center; font-size: 48px; line-height: 1.05; font-weight: 900; color: #fff; border-radius: 8px;
+  background: linear-gradient(180deg, rgba(var(--rgb), .55), rgba(var(--rgb), .22));
+  box-shadow: 0 10px 28px rgba(var(--rgb), .30), inset 0 1px 0 rgba(255,255,255,.2); text-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.sb-vs { font-size: 12px; font-weight: 900; letter-spacing: .24em; color: rgba(255,255,255,.4); }
+.sb-pips { display: flex; gap: 4px; max-width: 150px; flex-wrap: wrap; justify-content: center; }
+.sb-pips i { width: 6px; height: 6px; transform: rotate(45deg); background: rgba(255,255,255,.14); }
+.sb-pips i.on { background: var(--side); box-shadow: 0 0 6px var(--side); }
+
+/* Equipas */
+.sb-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.sb-team { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sb-team-head { display: flex; align-items: center; gap: 10px; padding: 0 4px 8px 12px; border-left: 4px solid var(--side); }
+.sb-team-name { font-size: 16px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--side); }
+.sb-team-tag { padding: 2px 7px; border-radius: 4px; font-size: 9px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+  color: rgba(255,255,255,.7); background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+.sb-team.mine .sb-team-tag { color: #fff; background: rgba(var(--rgb), .25); border-color: rgba(var(--rgb), .55); }
+.sb-alive { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.sb-alive i { width: 4px; height: 14px; border-radius: 2px; background: rgba(255,255,255,.14); }
+.sb-alive i.on { background: var(--side); }
+.sb-alive b { margin-left: 6px; font-size: 12px; color: rgba(255,255,255,.75); }
+
+.sb-cols, .sb-row { display: grid; grid-template-columns: 1fr 44px 44px 44px; align-items: center; column-gap: 4px; }
+.sb-team.with-money .sb-cols, .sb-team.with-money .sb-row { grid-template-columns: 1fr 78px 44px 44px 44px; }
+.sb-cols { padding: 0 12px; font-size: 10px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.sb-cols span:not(:first-child), .sb-row > .mono { text-align: center; }
+.sb-rows { display: flex; flex-direction: column; gap: 4px; }
+.sb-row { position: relative; height: 48px; padding: 0 12px 0 8px; border-radius: 8px; overflow: hidden; font-weight: 700;
+  background: linear-gradient(90deg, rgba(var(--rgb), .09), rgba(255,255,255,.02) 60%); border: 1px solid rgba(255,255,255,.06);
+  animation: sb-row-in .34s var(--ease) both; }
+.sb-team.flip .sb-row { animation-name: sb-row-in-r; }
+@keyframes sb-row-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes sb-row-in-r { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.sb-row.me { border-color: rgba(var(--rgb), .70);
+  background: linear-gradient(90deg, rgba(var(--rgb), .30), rgba(var(--rgb), .08) 70%);
+  box-shadow: 0 0 22px rgba(var(--rgb), .22), inset 0 1px 0 rgba(255,255,255,.08); }
+.sb-row.me::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--side); }
+.sb-row.dead { background: rgba(255,255,255,.015); border-color: rgba(255,255,255,.04); }
+.sb-row.dead > :not(.sb-player), .sb-row.dead .sb-name, .sb-row.dead .sb-rank { opacity: .42; }
+
+.sb-player { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sb-avatar { position: relative; flex: none; display: grid; }
+.sb-avatar .avatar { border: 2px solid var(--side); }
+.sb-row.dead .sb-avatar .avatar { filter: grayscale(1) brightness(.6); border-color: rgba(255,255,255,.18); }
+.sb-x { position: absolute; inset: 0; display: grid; place-items: center; font-size: 16px; font-weight: 900; color: #ff6b75; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.sb-rank { flex: none; display: grid; filter: drop-shadow(0 2px 4px rgba(0,0,0,.5)); }
+.sb-name { min-width: 0; font-size: 15px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-crown { flex: none; display: grid; color: #f5b942; filter: drop-shadow(0 0 6px rgba(245,185,66,.6)); animation: sb-crown 2.4s ease-in-out infinite; }
+@keyframes sb-crown { 50% { transform: translateY(-2px) rotate(-6deg); } }
+.sb-chip { flex: none; padding: 2px 6px; border-radius: 4px; font-style: normal; font-size: 9px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase;
+  color: rgba(255,255,255,.7); border: 1px solid rgba(255,255,255,.18); }
+.sb-chip.me { color: #0b0d12; background: #fff; border-color: #fff; }
+.sb-money { font-size: 14px; color: #7ee2a8; }
+.sb-k { font-size: 17px; font-weight: 900; color: #fff; }
+.sb-a, .sb-d { font-size: 15px; color: rgba(255,255,255,.72); }
+
+.sb-foot { padding-top: 12px; border-top: 1px solid rgba(255,255,255,.06); text-align: center; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .sb-v2-wrap, .sb-v2, .sb-row, .sb-v2::after, .sb-crown { animation: none; } }

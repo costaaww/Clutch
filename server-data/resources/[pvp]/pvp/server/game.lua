@@ -166,7 +166,9 @@ local function state(game, src)
             local pl = game.players[id]
             -- Colegas: dinheiro atual (muda a cada compra). Adversários: só o valor do início da ronda.
             local money = pl.side == me.side and pl.money or pl.roundMoney
-            list[#list + 1] = { id = id, name = pl.name, avatar = PVP.Players[id] and PVP.Players[id].avatar, alive = pl.alive, left = pl.left, kills = pl.kills, deaths = pl.deaths, assists = pl.assists, money = money }
+            local p = PVP.Players[id]
+            -- Rank pelo MMR atual (o mesmo que o ecrã de aceitar mostra); quem saiu do servidor fica sem rank.
+            list[#list + 1] = { id = id, name = pl.name, avatar = p and p.avatar, rank = p and Ranks.FromMMR(p.mmr) or nil, alive = pl.alive, left = pl.left, kills = pl.kills, deaths = pl.deaths, assists = pl.assists, money = money }
         end
         teams[side] = list
     end

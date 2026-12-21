@@ -330,6 +330,11 @@ const en: Record<string, string> = {
   'Dinheiro atual': 'Current money',
   'Dinheiro no início da ronda': 'Money at round start',
   'Saiu': 'Left',
+  'Mapa': 'Map',
+  'Adversários': 'Opponents',
+  'Até {0}': 'First to {0}',
+  'Mais abates da partida': 'Most kills in the match',
+  '$ da tua equipa ao vivo · $ dos adversários no início da ronda': 'Your team $ is live · opponents $ is from round start',
 
   // Menu de compra
   'Pistolas': 'Pistols',

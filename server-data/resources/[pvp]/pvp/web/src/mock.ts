@@ -827,6 +827,33 @@ if (new URLSearchParams(window.location.search).get('jogo') === 'compra') setTim
   setTimeout(() => emitNui('game:buy', true), 300)
 }, 1200)
 
+// Pré-visualização do TAB: ?jogo=tab (5v5 a meio da ronda, com mortos, um que saiu e ranks variados; a tabela fica aberta).
+// &lado=defenders põe-te nos defensores; &tabtorneio=1 mostra a versão do torneio (sem dinheiro).
+if (new URLSearchParams(window.location.search).get('jogo') === 'tab') setTimeout(() => {
+  const q = new URLSearchParams(window.location.search)
+  const ranks = [rank('bronze', 'Bronze', '#c98a5a', 420, 2, .4), rank('silver', 'Prata', '#c4ced8', 820, 3, .7), rank('gold', 'Ouro', '#e6b84a', 1372, 2, .55),
+    rank('platinum', 'Platina', '#5fd4c4', 1720, 1, .2), rank('diamond', 'Diamante', '#7ab8ff', 2140, 1, .3), rank('master', 'Mestre', '#ff6b8a', 2900, 1, 1)]
+  const pl = (id: number, name: string, k: number, d: number, a: number, alive: boolean, money: number, r: number, left = false) =>
+    ({ id, name, avatar: id % 2 ? 'https://cdn.discordapp.com/embed/avatars/' + (id % 6) + '.png' : undefined, alive, left, kills: k, deaths: d, assists: a, money, rank: ranks[r] })
+  startMockGame()
+  const mine = (q.get('lado') === 'defenders' ? 'defenders' : 'attackers') as 'attackers' | 'defenders'
+  const atk = [pl(1, 'Tomás', 14, 6, 3, true, 4350, 2), pl(12, 'Rafa_Clutch', 11, 8, 5, false, 1200, 3), pl(15, 'Inês', 9, 9, 7, true, 2850, 1),
+    pl(4, 'Kaze', 6, 10, 2, true, 3900, 0), pl(20, 'xX_Leonardo_Xx', 4, 11, 4, false, 650, 4)]
+  const def = [pl(30, 'Nyx', 13, 7, 2, true, 3400, 5), pl(31, 'Vortex', 10, 9, 6, false, 2100, 2), pl(32, 'Duarte', 8, 10, 3, true, 4100, 3),
+    pl(33, 'Sara', 7, 11, 8, true, 1900, 1), pl(34, 'Miguel', 2, 6, 1, false, 0, 0, true)]
+  const tour = q.get('tabtorneio') === '1'
+  mockGame = {
+    ...mockGame, phase: 'live', timeLeft: 600, round: 15, score: { attackers: 8, defenders: 6 }, myTeam: mine, myId: mine === 'attackers' ? 1 : 32,
+    teams: { attackers: atk, defenders: def }, economy: { ...mockGame.economy, canBuy: false },
+    ...(tour ? { mode: '5v5', roundsToWin: 6, round: 9, score: { attackers: 4, defenders: 4 },
+      tournament: { regulation: 10, half: 5, toWin: 6, overtime: false, otRound: false, pistol: false, matchpoint: { attackers: false, defenders: false } } } : {}),
+  }
+  emitNui('game:state', mockGame)
+  emitNui('game:vitals', { hp: 74, armour: 50, clip: 23, reserve: 90 })
+  emitNui('game:slot', 'pistol')
+  setTimeout(() => emitNui('game:scoreboard', true), 300)
+}, 1200)
+
 // Pré-visualização do ecrã final: ?resultado=vitoria (sobe de Prata III para Ouro I) ou ?resultado=derrota
 // (desce de Platina I para Ouro III); &t=ms congela a animação da barra do rank nesse instante.
 const mockResultKind = new URLSearchParams(window.location.search).get('resultado')

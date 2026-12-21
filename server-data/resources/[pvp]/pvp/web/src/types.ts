@@ -186,6 +186,8 @@ export interface GamePlayer {
   mvp?: boolean
   /** Colegas: dinheiro atual. Adversários: dinheiro no início da ronda. */
   money?: number
+  /** Rank do jogador (pelo MMR atual); mostrado no TAB. */
+  rank?: Rank
 }
 
 export type WeaponCategory = 'primary' | 'pistol'

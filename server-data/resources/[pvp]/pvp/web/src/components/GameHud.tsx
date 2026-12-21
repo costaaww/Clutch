@@ -2,6 +2,7 @@ import { Avatar } from './Avatar'
 import { t } from '../i18n'
 import { formatClock, useNow } from '../hooks/useNow'
 import { CombatReport } from './CombatReport'
+import { Scoreboard } from './Scoreboard'
 import type { CombatReport as Report, GamePlayer, GameState, KillFeed, Result, Side, Vitals, WeaponSlot } from '../types'
 import { BuyMenu, ItemIcon, weaponImage } from './BuyMenu'
 import { TournamentMenu, matchPointOf, tournamentRoundLabel } from './TournamentMenu'
@@ -330,16 +331,7 @@ export function GameHud({ game, kills, scoreboard, outside, spectating, mates, c
         </div>
       </div>
 
-      {scoreboard && (
-        <div className="scoreboard">
-          <div className="scoreboard-head">
-            <span>{t(game.map)}</span>
-            <span>{tour ? roundText : t('Ronda {0} · até {1}', game.round, game.roundsToWin)}</span>
-          </div>
-          <TeamTable side={mine} players={game.teams[mine]} mine money={!tour} me={game.myId} score={game.score[mine]} />
-          <TeamTable side={enemy} players={game.teams[enemy]} mine={false} money={!tour} me={game.myId} score={game.score[enemy]} />
-        </div>
-      )}
+      {scoreboard && <Scoreboard game={game} roundText={roundText} />}
     </div>
   )
 }
