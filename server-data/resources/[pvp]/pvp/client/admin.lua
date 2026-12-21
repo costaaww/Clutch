@@ -146,9 +146,14 @@ local function freeStep()
     SetFocusPosAndVel(free.x + 0.0, free.y + 0.0, free.z + 0.0, 0.0, 0.0, 0.0) -- o mapa carrega à volta da câmara
 end
 
+-- Sem NetworkSetInSpectatorMode: a câmara é sempre a nossa (órbita ou livre) e o PED escondido vai com o observado
+-- para o OneSync continuar a enviar os jogadores. O modo espectador nativo preso a um PED remoto fazia o GTA crashar
+-- (ecrã preto e fecho do jogo, 21/12) quando esse PED desaparecia do cliente: a cada ronda o servidor refaz as cópias
+-- dos jogadores (resync: saem do bucket 300 ms), ao trocar de lado/morrer, ou quando a partida acaba.
 local function spectateLoop()
     local ped = PlayerPedId()
-    local current, lastHud
+    local lastHud
+    if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(300) end -- nunca fica preso no preto
     while watching do
         ped = PlayerPedId()
         SetEntityVisible(ped, false, false)
@@ -162,21 +167,12 @@ local function spectateLoop()
         if free then
             -- Câmara livre: o PED escondido vai com a câmara (por baixo dela) para o OneSync enviar quem está perto.
             SetEntityCoordsNoOffset(ped, free.x + 0.0, free.y + 0.0, free.z - 8.0, false, false, false)
-            if current then
-                NetworkSetInSpectatorMode(false, ped)
-                current = nil
-            end
         elseif tped ~= 0 and DoesEntityExist(tped) then
-            -- O próprio PED acompanha o observado (escondido por baixo dele) para o OneSync continuar a enviá-lo.
+            -- O próprio PED acompanha o observado (escondido por baixo dele) para o OneSync continuar a enviá-lo,
+            -- e o mapa carrega à volta dele (foco no ponto, não na entidade: um foco numa entidade que desaparece crasha).
             local c = GetEntityCoords(tped)
             SetEntityCoordsNoOffset(ped, c.x + 0.0, c.y + 0.0, c.z - 8.0, false, false, false)
-            if current ~= tped then
-                NetworkSetInSpectatorMode(true, tped)
-                current = tped
-            end
-        elseif current then
-            NetworkSetInSpectatorMode(false, ped)
-            current = nil
+            SetFocusPosAndVel(c.x + 0.0, c.y + 0.0, c.z + 0.0, 0.0, 0.0, 0.0)
         end
 
         -- HUD do observado (vida, colete, munição, arma na mão): só vai para a NUI quando muda.
@@ -201,7 +197,7 @@ local function spectateLoop()
             if free then
                 freeStep()
             elseif tped ~= 0 and DoesEntityExist(tped) then
-                orbitCamera(tped)
+                orbitCamera(tped) -- se o PED desaparecer a meio (resync), a câmara fica parada até ao próximo ciclo
             end
             local goNext = IsDisabledControlJustPressed(0, 175) or IsDisabledControlJustPressed(0, 38)  -- seta direita / E
             local prev = IsDisabledControlJustPressed(0, 174) or IsDisabledControlJustPressed(0, 44)  -- seta esquerda / Q
@@ -226,6 +222,7 @@ local function spectateLoop()
             if IsDisabledControlJustPressed(0, 177) then -- Backspace: a única forma de sair
                 stopFree()
                 stopOrbit()
+                ClearFocus()
                 lib.callback.await('pvp:admin:stopSpectate', false)
                 return
             end
@@ -236,7 +233,9 @@ local function spectateLoop()
 end
 
 RegisterNetEvent('pvp:admin:spectate', function(data)
+    if watching then return end -- já a assistir: ignora (o servidor também recusa)
     PVP.CloseLobby()
+    if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(300) end
     watching, target = data.state, nil
     local ped = PlayerPedId()
     RemoveAllPedWeapons(ped, true)
@@ -266,8 +265,10 @@ RegisterNetEvent('pvp:admin:spectateEnd', function()
     watching, target = nil, nil
     stopFree()
     stopOrbit()
+    ClearFocus()
     local ped = PlayerPedId()
-    NetworkSetInSpectatorMode(false, ped)
+    NetworkSetInSpectatorMode(false, ped) -- por segurança (versões antigas ligavam-no); sem efeito se estiver desligado
+    if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(300) end
     SetEntityVisible(ped, true, false)
     SetEntityCollision(ped, true, true)
     FreezeEntityPosition(ped, false)
