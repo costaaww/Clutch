@@ -58,7 +58,8 @@ const close = () => (isBrowser ? mockBuyClosed() : fetchNui('game:buyClose'))
 /** Clique direito = vender (como no Valorant). O servidor só aceita o que foi comprado nesta ronda. */
 const onSell = (sell: () => void) => (e: React.MouseEvent) => { e.preventDefault(); sell() }
 
-/** Menu de compra (tecla B na fase de compra). Uma arma principal e uma pistola; clique direito vende. O servidor valida tudo. */
+/** Menu de compra (tecla B na fase de compra). Uma arma principal e uma pistola; clique direito vende. O servidor valida tudo.
+ *  O que dá para pagar fica a branco; o que não dá fica escurecido com o preço a vermelho (classe expensive). */
 export function BuyMenu({ economy, items, run, leaving }: Props) {
   const buyKey = useBinds().find(b => b.id === 'buy')?.key ?? 'B' // a tecla do menu também o fecha
   useEffect(() => {
@@ -71,7 +72,7 @@ export function BuyMenu({ economy, items, run, leaving }: Props) {
   const money = useCountUp(economy.money)
 
   return (
-    <div className={`buy-menu ${leaving ? 'leaving' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) close() }}>
+    <div className={`buy-menu buy-v2 ${leaving ? 'leaving' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) close() }}>
       <div className="buy-panel">
         <div className="buy-watermark" aria-hidden="true"><img src="./logo.webp" alt="" draggable={false} /></div>
         <div className="buy-head">
@@ -96,8 +97,10 @@ export function BuyMenu({ economy, items, run, leaving }: Props) {
                     className={`buy-card ${owned ? 'selected' : ''} ${sellable ? 'sellable' : ''} ${!owned && w.price > economy.money ? 'expensive' : ''}`}
                     onClick={() => !owned && run('game:buy', { weapon: w.id })}
                     onContextMenu={onSell(() => sellable && run('game:sell', { weapon: w.id }))}
-                    style={{ backgroundImage: `url(${weaponImage(w.id)})`, animationDelay: `${60 + n * 25}ms` }}
+                    style={{ animationDelay: `${60 + n * 25}ms` }}
                   >
+                    {/* Imagem num elemento próprio: escurece sozinha quando não dá para pagar. */}
+                    <span className="buy-art" style={{ backgroundImage: `url(${weaponImage(w.id)})` }} aria-hidden />
                     <div className="buy-label">{t(w.label)}</div>
                     <div className="buy-price mono">{sellable ? t('Vender · {0}', `$${w.price}`) : owned ? t('Equipada') : w.price === 0 ? t('Grátis') : `$${w.price}`}</div>
                   </button>
@@ -119,7 +122,7 @@ export function BuyMenu({ economy, items, run, leaving }: Props) {
                   onContextMenu={onSell(() => i.sellable > 0 && run('game:sell', { item: i.id }))}
                   style={{ animationDelay: `${60 + n * 25}ms` }}
                 >
-                  <ItemIcon id={i.id} />
+                  <span className="buy-art"><ItemIcon id={i.id} /></span>
                   <div className="buy-label">{t(i.label)} <span className="muted mono">{i.count}/{i.max}</span></div>
                   <div className="buy-price mono">{full ? t('Máximo') : `$${i.price}`}</div>
                 </button>

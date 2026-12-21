@@ -107,43 +107,70 @@ export function PassPage({ run, sections, skin, onView }: Props) {
   const max = pass.level >= pass.levels.length
   const into = pass.xp - pass.level * pass.xpPerLevel
 
-  const buy = confirm ? (
-    <div className="pass-confirm">
-      <button className="btn pass-cta" disabled={busy} onClick={() => act('pass:buy')}>{t('Confirmar')} · <CoinIcon size={16} /> {formatNumber(pass.premiumPrice)}</button>
-      <button className="btn ghost" onClick={() => setConfirm(false)}>{t('Cancelar')}</button>
-    </div>
-  ) : (
-    <button className="btn pass-cta" onClick={() => setConfirm(true)}>{t('Desbloquear premium')} · <CoinIcon size={16} /> {formatNumber(pass.premiumPrice)}</button>
-  )
+  const toNext = max ? 100 : (into / pass.xpPerLevel) * 100
+  const perks = pass.perks
+    ? [t('Recompensas premium'), t('+{0} desafios diários', pass.perks.daily), t('+{0} desafios semanais', pass.perks.weekly), t('+{0}% XP nas armas', pass.perks.weaponXp)]
+    : [t('Recompensas premium')]
 
   return (
-    <div className="pass pass-v2">
-      {!pass.premium && (
-        <section className="pass-getnow">
-          <div className="pass-getnow-text">
-            <div className="eyebrow">{t(pass.season.name)} · {t('Termina em {0}', timeLeft(pass.season.endsIn))}</div>
-            <h1><span>CLUTCH PASS</span> <em>GET NOW!</em></h1>
-            {pass.perks && <p>{t('Premium: recompensas premium, +{0} desafios diários, +{1} semanais e +{2}% XP nas armas.', pass.perks.daily, pass.perks.weekly, pass.perks.weaponXp)}</p>}
+    <div className="pass pass-v2 pass-v3">
+      {/* Topo ao estilo da aba VIPs: cartão do premium (dourado) e cartão do progresso (cor do servidor). */}
+      <div className="pv-top">
+        <div className={`vip-card vip-all pv-card pv-premium ${pass.premium ? 'active' : 'best'}`}>
+          <span className="vip-glow" aria-hidden />
+          {!pass.premium && <span className="vip-shine" aria-hidden />}
+          <div className="vip-top">
+            <span className="vip-emblem"><svg viewBox="0 0 24 24" aria-hidden><path d="M3 8l4.5 3.5L12 4l4.5 7.5L21 8l-2 11H5zM5 20.5h14V22H5z" /></svg></span>
+            <div className="vip-title">
+              <span className="vip-kicker">{t(pass.season.name)} · {t('Termina em {0}', timeLeft(pass.season.endsIn))}</span>
+              <h4 className="vip-name">Clutch Pass <span className="pv-gold">{t('Premium')}</span></h4>
+            </div>
           </div>
-          <div className="pass-getnow-buy">{buy}</div>
-        </section>
-      )}
+          <ul className="vip-perks pv-perks">
+            {perks.map(p => <li key={p}><i>✓</i>{p}</li>)}
+          </ul>
+          {pass.premium ? (
+            <div className="pv-active"><span className="vip-active-tag">● {t('Premium ativo')}</span></div>
+          ) : confirm ? (
+            <div className="vip-confirm">
+              <div className="vip-confirm-btns">
+                <button className="vip-cta" disabled={busy} onClick={() => act('pass:buy')}>{t('Confirmar')} · <CoinIcon size={14} /> {formatNumber(pass.premiumPrice)}</button>
+                <button className="vip-cta ghost" disabled={busy} onClick={() => setConfirm(false)}>{t('Cancelar')}</button>
+              </div>
+            </div>
+          ) : (
+            <div className="pv-buy">
+              <span className="vip-price"><CoinIcon size={22} /> {formatNumber(pass.premiumPrice)}</span>
+              <button className="vip-cta" onClick={() => setConfirm(true)}>{t('Desbloquear premium')}</button>
+            </div>
+          )}
+        </div>
+
+        <div className="vip-card pv-card pv-progress">
+          <span className="vip-glow" aria-hidden />
+          <div className="vip-top">
+            <span className="vip-emblem pv-level mono">{pass.level}</span>
+            <div className="vip-title">
+              <span className="vip-kicker">{t('Passe de batalha')} · {t(pass.season.name)}</span>
+              <h4 className="vip-name">{t('Nível {0}', pass.level)} <span className="pass-slash">/</span> <span className="muted">{pass.levels.length}</span></h4>
+            </div>
+          </div>
+          <div className="pv-xp">
+            <div className="pv-bar"><i style={{ width: `${toNext}%` }} /></div>
+            <div className="pv-xp-row">
+              <span>{max ? t('Nível máximo') : t('{0} / {1} XP para o nível {2}', into, pass.xpPerLevel, pass.level + 1)}</span>
+              <span className="muted">{t('Ganha XP a jogar partidas e a completar desafios.')}</span>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <section className="panel challenges">
         <Challenges title={t('Desafios diários')} endsIn={pass.dailyEndsIn} list={pass.challenges.daily} run={run} onClaimed={load} />
         <Challenges title={t('Desafios semanais')} endsIn={pass.weeklyEndsIn} list={pass.challenges.weekly} run={run} onClaimed={load} />
       </section>
 
-      <section className="panel pass-main">
-        <div className="pass-main-head">
-          <div className="pass-hero-info">
-            <div className="eyebrow">{t('Passe de batalha')} · {t(pass.season.name)}{pass.premium ? '' : ' · ' + t('Termina em {0}', timeLeft(pass.season.endsIn))}</div>
-            <h2>{t('Nível {0}', pass.level)} <span className="pass-slash">/</span> <span className="muted">{pass.levels.length}</span></h2>
-            <div className="progress pass-progress"><div style={{ width: max ? '100%' : `${(into / pass.xpPerLevel) * 100}%` }} /></div>
-            <div className="muted small">{max ? t('Nível máximo') : t('{0} / {1} XP para o nível {2}', into, pass.xpPerLevel, pass.level + 1)} · {t('Ganha XP a jogar partidas e a completar desafios.')}</div>
-          </div>
-          {pass.premium && <span className="tag accent">{t('Premium ativo')}</span>}
-        </div>
+      <section className="panel pass-main pv-track-panel">
         <div className="pass-track">
           <div className="pass-rows-label">
             <span>{t('Grátis')}</span>

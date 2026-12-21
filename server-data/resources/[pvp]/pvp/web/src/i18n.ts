@@ -598,6 +598,11 @@ const en: Record<string, string> = {
   'Ganha XP a jogar partidas e a completar desafios.': "Earn XP by playing matches and completing challenges.",
   'Premium ativo': "Premium active",
   'Desbloquear premium': "Unlock premium",
+  // === Passe (cartões ao estilo VIP) ===
+  'Recompensas premium': 'Premium rewards',
+  '+{0} desafios diários': '+{0} daily challenges',
+  '+{0} desafios semanais': '+{0} weekly challenges',
+  '+{0}% XP nas armas': '+{0}% weapon XP',
   'Premium': "Premium",
   'Receber': "Claim",
   'Caixa de roupa': 'Clothing crate',

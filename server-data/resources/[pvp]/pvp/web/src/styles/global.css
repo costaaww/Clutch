@@ -3258,3 +3258,98 @@ kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; p
 .tq-line.ok { color: var(--ok); font-weight: 700; }
 .tq-line.warn { color: var(--accent); font-weight: 700; }
 .tn-dq { margin-left: 6px; padding: 0 5px; border-radius: 3px; background: var(--accent-dim); color: var(--accent); font-size: 9px; font-style: normal; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+
+/* === Loja de compra (menu B) === */
+/* Mesmo conteúdo e disposição; visual ao estilo dos cartões VIP. Escala com o ecrã (--ui-scale, como o lobby) para
+   caber de 1366×768 a 1440p/ultrawide. O que dá para pagar: branco; o que não dá: escurecido com o preço a vermelho. */
+.buy-menu.buy-v2 { background: radial-gradient(ellipse 70% 60% at 50% 50%, rgba(6,8,11,.55), rgba(6,8,11,.78)); }
+.buy-v2 .buy-panel { zoom: var(--ui-scale, 1); gap: 18px; padding: 24px 26px 26px; border-radius: 10px;
+  background: linear-gradient(165deg, rgba(255,79,94,.13) 0%, rgba(255,79,94,.03) 38%, rgba(255,255,255,.012) 70%), rgba(12,14,19,.95);
+  border: 1px solid rgba(255,79,94,.28); box-shadow: 0 30px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05); }
+.buy-v2 .buy-panel::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; z-index: 2; background: linear-gradient(90deg, #ff4f5e, #ff9a6b 55%, #ffb938); }
+.buy-v2 .buy-panel::after { content: ''; position: absolute; top: -170px; left: 50%; width: 620px; height: 300px; margin-left: -310px; border-radius: 50%; pointer-events: none; z-index: 0;
+  background: radial-gradient(closest-side, rgba(255,79,94,.22), transparent); animation: vip-breathe 4s ease-in-out infinite; }
+.buy-v2 .buy-head { gap: 18px; padding-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,.07); }
+.buy-v2 .buy-head h2 { font-size: 24px; font-weight: 900; letter-spacing: .04em; color: #fff; text-transform: uppercase; }
+.buy-v2 .buy-wallet { padding: 6px 14px; border-radius: 8px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); }
+.buy-v2 .buy-money { font-size: 28px; color: #fff; text-shadow: 0 2px 14px rgba(255,255,255,.12); }
+.buy-v2 .buy-min { font-family: var(--font); letter-spacing: .02em; }
+.buy-v2 .buy-head .small { max-width: 460px; text-align: right; line-height: 1.35; }
+.buy-v2 section h4 { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 11px; font-weight: 800; letter-spacing: .18em; color: #ff8a7a; }
+.buy-v2 section h4::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,.12), transparent); }
+.buy-v2 .buy-grid { grid-template-columns: repeat(6, 168px); gap: 12px; }
+
+.buy-v2 .buy-card { width: 168px; height: 128px; padding: 12px 13px; overflow: hidden; border-radius: 8px;
+  background: linear-gradient(170deg, rgba(255,255,255,.075) 0%, rgba(255,255,255,.02) 55%, rgba(0,0,0,.12) 100%), #11141a;
+  border: 1px solid rgba(255,255,255,.12); box-shadow: 0 8px 22px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.06); }
+.buy-v2 .buy-card::before { content: ''; position: absolute; inset: auto 0 0 0; height: 55%; pointer-events: none; background: linear-gradient(0deg, rgba(0,0,0,.45), transparent); }
+.buy-v2 .buy-card > * { position: relative; }
+.buy-v2 .buy-art { position: absolute; left: 10px; right: 10px; top: 9px; height: 56px; display: grid; place-items: center;
+  background: no-repeat center / contain; filter: drop-shadow(0 6px 10px rgba(0,0,0,.55)); transition: filter .22s ease, transform .22s cubic-bezier(.2,.8,.2,1); }
+.buy-v2 .buy-card .buy-art .i-icon { width: 36px; height: 36px; margin: 0; fill: #fff; }
+.buy-v2 .buy-label { font-size: 13px; font-weight: 800; color: #fff; }
+.buy-v2 .buy-label .muted { color: rgba(255,255,255,.55); }
+.buy-v2 .buy-price { margin-top: 3px; font-family: var(--font); font-size: 13px; font-weight: 900; letter-spacing: .02em; color: #fff; }
+.buy-v2 .buy-card:hover { transform: translateY(-4px); border-color: rgba(255,255,255,.55); background-color: #151922; box-shadow: 0 14px 30px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.08); }
+.buy-v2 .buy-card:hover .buy-art { transform: scale(1.06); }
+/* Não dá para pagar: escurecido, nome apagado e preço a vermelho. */
+.buy-v2 .buy-card.expensive { background: #0c0e12; border-color: rgba(255,79,94,.18); box-shadow: none; opacity: 1; }
+.buy-v2 .buy-card.expensive .buy-art { filter: grayscale(1) brightness(.32); }
+.buy-v2 .buy-card.expensive .buy-art .i-icon { fill: #8a919e; }
+.buy-v2 .buy-card.expensive .buy-label, .buy-v2 .buy-card.expensive .buy-label .muted { color: rgba(255,255,255,.38); }
+.buy-v2 .buy-card.expensive .buy-price { color: var(--accent); }
+.buy-v2 .buy-card.expensive:hover { transform: none; border-color: rgba(255,79,94,.4); background-color: #0c0e12; box-shadow: none; }
+.buy-v2 .buy-card.expensive:hover .buy-art { transform: none; }
+/* Equipada / no máximo: contorno e brilho da cor do servidor. */
+.buy-v2 .buy-card.selected { border-color: var(--accent); background: linear-gradient(170deg, rgba(255,79,94,.3) 0%, rgba(255,79,94,.08) 60%), #15101a;
+  box-shadow: 0 0 0 1px rgba(255,79,94,.45), 0 12px 30px rgba(255,79,94,.22); }
+.buy-v2 .buy-card.selected .buy-price { color: #ffb3ab; }
+.buy-v2 .buy-card.sellable .buy-price { color: #fff; }
+
+/* === Passe (cartões ao estilo da aba VIPs) === */
+.pass-v3 { gap: 14px; }
+.pv-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; flex-shrink: 0; }
+.vip-card.pv-card { height: auto; min-height: 0; gap: 14px; padding: 20px 22px 18px; }
+.vip-card.pv-card:hover { transform: translateY(-3px); }
+.pv-card .vip-emblem { width: 60px; height: 60px; border-radius: 16px; }
+.pv-card .vip-emblem svg { width: 32px; height: 32px; }
+.pv-card .vip-name { font-size: 24px; }
+.pv-gold { background: linear-gradient(90deg, #ffe08a, #ffb938); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.pv-perks { flex: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.pv-perks li { font-size: 13px; }
+.pv-buy { display: flex; align-items: center; gap: 16px; margin-top: auto; }
+.pv-buy .vip-price { font-size: 28px; flex-shrink: 0; }
+.pv-buy .vip-cta { flex: 1; width: auto; height: 46px; }
+.pv-premium .vip-confirm { margin-top: auto; }
+.pv-active { margin-top: auto; padding: 12px 14px; border-radius: 8px; background: rgba(61,220,151,.08); border: 1px solid rgba(61,220,151,.4); }
+.vip-card.pv-premium.active { border-color: rgba(61,220,151,.55); }
+/* Progresso: cor do servidor (vermelho → laranja). */
+.pv-progress { --vip: #ff4f5e; --vip-2: #ff9a6b; --vip-rgb: 255, 79, 94; }
+.pv-level { font-size: 26px; font-weight: 900; color: #fff; text-shadow: 0 2px 10px rgba(255,79,94,.6); }
+.pv-xp { display: flex; flex-direction: column; gap: 10px; margin-top: auto; }
+.pv-bar { position: relative; height: 12px; border-radius: 6px; overflow: hidden; background: rgba(255,255,255,.07); box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+.pv-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: linear-gradient(90deg, #ff4f5e, #ff9a6b); box-shadow: 0 0 14px rgba(255,79,94,.55); transition: width .5s cubic-bezier(.2,.8,.2,1); }
+.pv-bar i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%); background-size: 200% 100%; animation: pv-bar-shine 2.6s linear infinite; }
+@keyframes pv-bar-shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.pv-xp-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 700; }
+.pv-xp-row .muted { font-weight: 400; font-size: 12px; text-align: right; }
+/* Pista dos níveis: recompensas como pequenos cartões VIP (barra e brilho da cor da raridade). */
+.pass-v3 .pv-track-panel { padding: 16px 18px 12px; border-radius: 10px; background: linear-gradient(170deg, rgba(255,185,56,.06), rgba(255,255,255,.01) 40%), var(--panel); }
+.pass-v3 .pass-rows-label span:last-child { color: #ffb938; }
+.pass-v3 .pass-level-num { border-bottom-width: 3px; border-radius: 2px; }
+.pass-v3 .pass-level.reached .pass-level-num { border-image: linear-gradient(90deg, #ff4f5e, #ff9a6b) 1; color: #fff; }
+.pass-v3 .pass-reward { position: relative; border-radius: 10px; border: 1px solid rgba(255,255,255,.1); border-bottom-width: 1px;
+  background: linear-gradient(165deg, color-mix(in srgb, var(--r, #8a919e) 22%, transparent) 0%, rgba(255,255,255,.02) 55%), #12151b;
+  box-shadow: 0 8px 20px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.05); transition: transform .2s cubic-bezier(.2,.8,.2,1), border-color .2s ease, box-shadow .2s ease; }
+.pass-v3 .pass-reward::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--r, rgba(255,255,255,.18)); }
+.pass-v3 .pass-reward.premium { border-color: rgba(255,185,56,.28);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--r, #ffb938) 24%, transparent) 0%, rgba(255,185,56,.04) 55%), #15130f; }
+.pass-v3 .pass-reward.premium:not([style])::before { background: linear-gradient(90deg, #ffb938, #ffe08a); }
+.pass-v3 .pass-reward:not(.locked):not(.claimed) { border-color: rgba(255,255,255,.45); box-shadow: 0 0 0 1px rgba(255,255,255,.15), 0 12px 26px rgba(0,0,0,.4); animation: pv-ready 2.2s ease-in-out infinite; }
+@keyframes pv-ready { 50% { box-shadow: 0 0 0 1px rgba(255,255,255,.3), 0 0 22px rgba(255,255,255,.14), 0 12px 26px rgba(0,0,0,.4); } }
+.pass-v3 .pass-reward:hover { transform: translateY(-3px); }
+.pass-v3 .pass-reward.locked { opacity: .5; filter: saturate(.6); }
+.pass-v3 .pass-reward.claimed { opacity: .55; }
+.pass-v3 .pass-reward .btn.small { border-radius: 6px; font-weight: 900; letter-spacing: .08em; }
+.pass-v3 .pass-reward.premium .btn.small { background: linear-gradient(90deg, #ffb938, #ffe08a); color: #1a1306; border-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .pv-bar i::after, .pass-v3 .pass-reward { animation: none !important; } }

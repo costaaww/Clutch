@@ -160,7 +160,7 @@ export function AdminStore({ run }: { run: Run }) {
           <Row label="Nome"><input value={String(v.label ?? '')} maxLength={40} onChange={e => set('label', e.target.value)} /></Row>
           {edit.kind === 'bundle'
             ? <Row label="Desconto %"><input type="number" min={0} max={90} value={String(v.discount ?? 25)} onChange={e => set('discount', e.target.value)} /></Row>
-            : <Row label="Preço (Coins)"><input type="number" min={1} value={String(v.price ?? '')} onChange={e => set('price', e.target.value)} /></Row>}
+            : edit.kind === 'pack' && <Row label="Preço (Coins)"><input type="number" min={1} value={String(v.price ?? '')} onChange={e => set('price', e.target.value)} /></Row>}
           {edit.kind !== 'crate' && (
             <Row label="Começa em">
               <div className="st-inline">
@@ -172,7 +172,7 @@ export function AdminStore({ run }: { run: Run }) {
           <p className="adm-hint">
             {edit.kind === 'bundle' ? t('Com data: fica à venda a partir desse dia até começar o próximo agendado. Sem data: entra na rotação mensal.')
               : edit.kind === 'pack' ? t('Com data: só aparece na Loja a partir desse dia. Mete peças dos dois sexos: cada jogador vê as do seu.')
-              : t('Preço = chave para abrir. Sem itens: pode sair qualquer peça de roupa paga. Com itens: só esses (roupa do sexo do jogador e skins de armas).')}
+              : t('Abrir é grátis. Sem itens: pode sair qualquer peça de roupa paga. Com itens: só esses (roupa do sexo do jogador e skins de armas).')}
           </p>
           {edit.kind === 'bundle' ? (
             <>
@@ -286,7 +286,7 @@ export function AdminStore({ run }: { run: Run }) {
               <div key={c.id} className="adm-row">
                 <div className="adm-main">
                   <div className="adm-name">{c.label}</div>
-                  <div className="adm-sub">{t('Chave')}: {c.price} Coins · {c.items.length ? t('{0} itens', c.items.length) : t('Todas as peças pagas')}</div>
+                  <div className="adm-sub">{c.items.length ? t('{0} itens', c.items.length) : t('Todas as peças pagas')}</div>
                 </div>
                 <div className="adm-actions">
                   <button className="btn ghost small" onClick={() => setEdit({ kind: 'crate', isNew: false, value: { ...c } })}>{t('Editar')}</button>

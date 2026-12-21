@@ -1,6 +1,5 @@
-import { formatNumber, t } from '../i18n'
+import { t } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
-import { CoinIcon } from '../components/Icons'
 import type { ClothingData, ClothingRarity, Result, ShopItem, Skin, WardrobeSection } from '../types'
 import { normalizeClothing } from '../types'
 import type { WardrobeView } from './WardrobePage'
@@ -23,16 +22,14 @@ interface Props {
   onChanged?: () => void
 }
 
-const fmt = formatNumber
 
 /** Aba Caixas: caixa escolhida em destaque (abre-se aqui, com a roleta), o que pode sair e as caixas do jogador.
- *  O sorteio e o custo (Config.Crates.OpenCost; 0 = grátis) são sempre do servidor. */
-export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedded, onChanged }: Props) {
+ *  Abrir é grátis; o sorteio é sempre do servidor. */
+export function CratesPage({ run, onCoins, sections, skin, onView, embedded, onChanged }: Props) {
   const [inv, setInv] = useState<CratesData | null>(null)
   const [data, setData] = useState<ClothingData | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reel, setReel] = useState<{ items: string[]; offset: number; width: number; spinning: boolean; won: string; count?: number } | null>(null)
   const hero = useRef<HTMLDivElement>(null)
@@ -47,14 +44,11 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
   const boxes = inv?.boxes ?? []
   const crate = boxes.find(c => c.id === selected) ?? boxes.find(c => (c.count ?? 0) > 0) ?? boxes[0]
   const left = crate?.count ?? 0
-  const keys = crate?.keys ?? 0
-  // Com chave grátis (códigos) abrir não custa Coins; o servidor decide na mesma.
-  const price = keys > 0 ? 0 : crate?.price ?? 0
   const unopened = boxes.reduce((s, b) => s + (b.count ?? 0), 0)
   const catalog = inv?.catalog ?? {}
   const rarities = inv?.rarities ?? []
 
-  useBack(reel?.spinning ? () => {} : preview ? () => setPreview(null) : reel ? () => setReel(null) : confirming ? () => setConfirming(false) : null)
+  useBack(reel?.spinning ? () => {} : preview ? () => setPreview(null) : reel ? () => setReel(null) : null)
 
   // Clique de cada peça que passa pela linha do meio enquanto a roleta gira.
   useEffect(() => {
@@ -128,12 +122,10 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
   const open = async () => {
     if (!crate) return
     setBusy(true)
-    const res = (await run('inventory:openBox', { id: crate.id })) as Result & { coins?: number; id?: string; count?: number; keys?: number }
+    const res = (await run('inventory:openBox', { id: crate.id })) as Result & { coins?: number; id?: string; count?: number }
     setBusy(false)
-    setConfirming(false)
     if (!res.ok || !res.id) return
     if (res.coins !== undefined) onCoins(res.coins)
-    if (res.keys !== undefined) setInv(v => (v ? { ...v, boxes: v.boxes.map(b => (b.id === crate.id ? { ...b, keys: res.keys } : b)) } : v))
     const items = Array.from({ length: REEL_LEN }, filler)
     items[REEL_WIN] = res.id
     const width = Math.max(320, (hero.current?.clientWidth ?? 900) - 48)
@@ -190,7 +182,7 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
 
   const won = reel ? rarityOf(reel.won) : null
   const level = won ? Math.max(0, rarities.findIndex(r => r.id === won.id)) : 0
-  const canOpen = !!crate && left > 0 && drops.length > 0 && coins >= price && !busy
+  const canOpen = !!crate && left > 0 && drops.length > 0 && !busy
 
   return (
     <div className={`crates-page ${embedded ? 'embedded' : ''}`}>
@@ -204,21 +196,11 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
               <div className="cp-hero-art"><CrateArt id={crate.id} /></div>
               <h2 className="cp-hero-name">{t(crate.label)}</h2>
               <span className="cp-hero-count">{t('Tens {0}', left)}</span>
-              {keys > 0 && <span className="cp-keys">{keys === 1 ? t('1 chave grátis') : t('{0} chaves grátis', keys)}</span>}
               <div className="cp-hero-actions">
-                {confirming ? (
-                  <>
-                    <button className="btn" disabled={busy} onClick={open}>{t('Confirmar')} · <CoinIcon /> {fmt(price)}</button>
-                    <button className="btn ghost" disabled={busy} onClick={() => setConfirming(false)}>{t('Cancelar')}</button>
-                  </>
-                ) : (
-                  <button className="btn cp-open" disabled={!canOpen} onClick={() => (price > 0 ? setConfirming(true) : open())}>
-                    {left <= 0 ? t('Não tens esta caixa') : coins < price ? t('Coins insuficientes') : keys > 0 ? t('Abrir grátis') : t('Abrir')}
-                    {left > 0 && price > 0 && <> · <CoinIcon /> {fmt(price)}</>}
-                  </button>
-                )}
+                <button className="btn cp-open" disabled={!canOpen} onClick={open}>
+                  {left <= 0 ? t('Não tens esta caixa') : t('Abrir')}
+                </button>
               </div>
-              {price > 0 && <p className="muted small cp-note">{t('Cada caixa abre com uma chave ({0} Coins). Podem sair itens repetidos: ficam a contar no Inventário.', fmt(price))}</p>}
             </>
           )}
           {crate && reel && won && (
@@ -240,16 +222,10 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
                   <h2 className="cp-won-name">{nameOf(reel.won)}</h2>
                   {(reel.count ?? 1) > 1 && <span className="cr-dup">{t('Repetido · agora tens ×{0}', reel.count ?? 1)}</span>}
                   <div className="cp-hero-actions">
-                    {left > 0 && <button className="btn" disabled={!canOpen} onClick={() => (price > 0 ? setConfirming(true) : open())}>{keys > 0 ? t('Abrir outra grátis') : t('Abrir outra')}{price > 0 && <> · <CoinIcon /> {fmt(price)}</>}</button>}
+                    {left > 0 && <button className="btn" disabled={!canOpen} onClick={() => { setReel(null); open() }}>{t('Abrir outra')}</button>}
                     <button className="btn ghost" onClick={() => setPreview(reel.won)}>{t('Ver')}</button>
                     <button className="btn ghost" onClick={() => setReel(null)}>{t('Fechar')}</button>
                   </div>
-                  {confirming && (
-                    <div className="cp-hero-actions">
-                      <button className="btn small" disabled={busy} onClick={() => { setReel(null); open() }}>{t('Confirmar')}</button>
-                      <button className="btn ghost small" disabled={busy} onClick={() => setConfirming(false)}>{t('Cancelar')}</button>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -282,7 +258,6 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
           <div className="panel cp-earn">
             <h4>{t('Como ganhar')}</h4>
             <ul>{(inv?.howToEarn ?? []).map(line => <li key={line}>{t(line)}</li>)}</ul>
-            {price > 0 && <p className="muted small cp-cost"><CoinIcon /> {t('Abrir uma caixa custa {0} Coins (a chave).', fmt(price))}</p>}
           </div>
         </aside>
       </div>
@@ -295,9 +270,8 @@ export function CratesPage({ coins, run, onCoins, sections, skin, onView, embedd
         <div className="cp-grid">
           {boxes.map(c => (
             <button key={c.id} style={{ '--r': topColor(c) } as React.CSSProperties} className={`cp-card ${c.id === crate?.id ? 'active' : ''} ${(c.count ?? 0) > 0 ? '' : 'empty'}`} disabled={!!reel?.spinning}
-              onClick={() => { setSelected(c.id); setReel(null); setConfirming(false) }}>
+              onClick={() => { setSelected(c.id); setReel(null) }}>
               {(c.count ?? 0) > 0 && <span className="cp-card-count mono">×{c.count}</span>}
-              {(c.keys ?? 0) > 0 && <span className="cp-card-keys mono" title={t('{0} chaves grátis', c.keys ?? 0)}>{t('{0} grátis', c.keys ?? 0)}</span>}
               <span className="cp-card-art"><CrateArt id={c.id} /></span>
               <b className="cp-card-name">{t(c.label)}</b>
             </button>

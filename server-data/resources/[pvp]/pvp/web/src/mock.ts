@@ -187,11 +187,8 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     return { ok: true, message: 'Código ativado: recebeste 5 caixas (Caixa Amberforge) e 5 chaves grátis.' }
   } else if (event === 'inventory:openBox') {
     const box = mockBoxes.find(b => b.id === payload.id)!
-    box.count -= 1
-    const free = (box.keys ?? 0) > 0
-    if (free) box.keys = (box.keys ?? 0) - 1
-    else mockShop.coins -= box.price
-    return { ok: true, coins: mockShop.coins, keys: box.keys ?? 0, id: 'cloth:m:torso_1:4', rarity: 'Rare', count: 2, result: 'Caixa aberta: recebeste Casaco 4 (Rara).' } as Result
+    box.count -= 1 // abrir é grátis (como no servidor)
+    return { ok: true, id: 'cloth:m:torso_1:4', rarity: 'Rare', count: 2, result: 'Caixa aberta: recebeste Casaco 4 (Rara).' } as Result
   } else if (event === 'admin:store') {
     const rar = [{ id: 'Common', label: 'Comum', color: '#b9bec7', price: 1000 }, { id: 'Rare', label: 'Rara', color: '#5b9dff', price: 3500 }, { id: 'Epic', label: 'Épica', color: '#bd7bff', price: 5000 }]
     return { ok: true, message: payload.action === 'get' ? undefined : 'Loja atualizada.', today: '2026-12-17', bundleNow: 'sunken',
@@ -783,3 +780,12 @@ if (!new URLSearchParams(window.location.search).get('torneio')) {
     emitNui('tournament:live', { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: a, scoreB: b, round })
   }, 5000)
 }
+// Pré-visualização do menu de compra: ?jogo=compra&dinheiro=3100 (partida simulada com o menu B já aberto).
+if (new URLSearchParams(window.location.search).get('jogo') === 'compra') setTimeout(() => {
+  startMockGame()
+  const money = Number(new URLSearchParams(window.location.search).get('dinheiro') || 3100)
+  mockGame = { ...mockGame, timeLeft: 600, economy: { ...mockGame.economy, money } }
+  emitNui('game:state', mockGame)
+  mockBuy = true
+  setTimeout(() => emitNui('game:buy', true), 300)
+}, 1200)

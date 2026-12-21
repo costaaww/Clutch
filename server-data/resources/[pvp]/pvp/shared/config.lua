@@ -334,11 +334,11 @@ Config.Wardrobe = {
 -- Roupa: cada peça (componente/prop do GTA) tem de ser obtida, exceto a roupa por defeito (drawable 0 nos componentes,
 -- nada nos acessórios) e os braços, que acompanham o casaco. Ter uma peça dá todas as cores dela.
 -- Id de uma peça: 'cloth:<m|f>:<campo>:<drawable>' (ex.: 'cloth:m:torso_1:15'). Lógica em shared/clothing.lua.
--- Caixas (aba Caixas do lobby). OpenCost = Coins para abrir cada caixa (a chave); 0 = abrir é grátis e a NUI esconde o preço.
+-- Caixas (aba Caixas do lobby). Abrir é grátis (server/admin.lua, pvp:inventory:openBox). OpenCost só serve de valor por defeito do price das caixas, que já não se cobra.
 -- HowToEarn = linhas do quadro "Como ganhar" da aba Caixas.
 Config.Crates = {
     OpenCost = 60, -- ≈ 0,50 €
-    HowToEarn = { -- de onde vêm as caixas (o custo de abrir é mostrado à parte, a partir de OpenCost)
+    HowToEarn = { -- de onde vêm as caixas
         'Desafios diários e semanais',
         'Passe de batalha (grátis e premium)',
         'Oferecidas pela staff em eventos',

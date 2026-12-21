@@ -873,7 +873,7 @@ lib.callback.register('pvp:inventory:get', function(src)
     end
     for crateId, ids in pairs(Store.Boxes(p.inventory)) do
         local c = Store.CrateFor(crateId)
-        boxes[#boxes + 1] = { id = crateId, label = c.label, price = c.price, items = c.items, weights = c.weights, count = #ids }
+        boxes[#boxes + 1] = { id = crateId, label = c.label, price = 0, items = c.items, weights = c.weights, count = #ids }
         for _, id in ipairs(c.items) do
             if Shop.ById[id] then catalog[id] = view(Shop.ById[id]) end
         end
@@ -883,15 +883,13 @@ lib.callback.register('pvp:inventory:get', function(src)
     for _, b in ipairs(boxes) do have[b.id] = true end
     for _, c in ipairs(Store.Crates) do
         if not have[c.id] then
-            boxes[#boxes + 1] = { id = c.id, label = c.label, price = c.price, items = c.items, weights = c.weights, count = 0 }
+            boxes[#boxes + 1] = { id = c.id, label = c.label, price = 0, items = c.items, weights = c.weights, count = 0 }
             for _, id in ipairs(c.items) do
                 if Shop.ById[id] then catalog[id] = view(Shop.ById[id]) end
             end
         end
     end
     table.sort(boxes, function(a, b) return a.label < b.label end)
-    local keys = DB.CrateKeys(p.identifier)
-    for _, b in ipairs(boxes) do b.keys = keys[b.id] end -- chaves grátis (códigos)
     local sounds = {}
     for _, s in ipairs(Config.Settings.KillSounds) do
         if Settings.OwnsSound(p.inventory, s.id) then sounds[#sounds + 1] = { id = s.id, label = s.label } end
@@ -912,7 +910,7 @@ lib.callback.register('pvp:inventory:useSound', function(src, data)
     return { ok = true, settings = p.settings }
 end)
 
--- data = { id = caixa }: abre uma caixa dessas. O sorteio é feito aqui e gravado na mesma transação que cobra a chave.
+-- data = { id = caixa }: abre uma caixa dessas (grátis). O sorteio é feito aqui e gravado na mesma transação que tira a caixa.
 lib.callback.register('pvp:inventory:openBox', function(src, data)
     local p = PVP.Players[src]
     if not p then return { ok = false, error = T.NotLoaded } end
@@ -922,14 +920,11 @@ lib.callback.register('pvp:inventory:openBox', function(src, data)
     if not box then return { ok = false, error = T.BoxNone } end
     local crate = Store.CrateFor(crateId)
     buying[src] = true
-    -- Chave grátis (códigos): gasta-se antes de cobrar Coins.
-    local keys = DB.CrateKeys(p.identifier)[crate.id] or 0
-    local price = keys > 0 and 0 or crate.price
-    if p.coins < price then buying[src] = nil return { ok = false, error = T.NotEnoughCoins } end
+    -- Abrir uma caixa é grátis: não se cobram Coins nem se gastam chaves (o price das caixas fica sem uso).
     local id = Store.Roll(Store.Drops(crate, Clothing.Sex(p.skin and p.skin.sex), p.inventory), math.random, crate.weights)
     if not id then buying[src] = nil return { ok = false, error = T.CrateEmpty } end
 
-    local ok = DB.OpenBox(p.identifier, box, id, price, p.coins - price, 'crate:' .. crate.id, keys > 0 and crate.id or nil)
+    local ok = DB.OpenBox(p.identifier, box, id, 0, p.coins, 'crate:' .. crate.id, nil)
     buying[src] = nil
     if not ok then return { ok = false, error = T.PurchaseFailed } end
     if PVP.Players[src] ~= p then return { ok = false } end
@@ -940,13 +935,10 @@ lib.callback.register('pvp:inventory:openBox', function(src, data)
     p.inventory[id] = p.inventory[id] or os.time()
     p.counts = p.counts or {}
     p.counts[id] = count > 1 and count or nil
-    p.coins = p.coins - price
-    TriggerClientEvent('pvp:coins', src, p.coins)
     if Clothing.Parse(id) then TriggerClientEvent('pvp:clothing:owned', src, id) end
     local rarity = Clothing.Rarity[Store.RarityOf(id)] or Clothing.Rarity.Common
     -- result (e não message): a NUI só o mostra quando a roleta pára, para não estragar a surpresa.
-    return { ok = true, result = T.CrateReceived:format(rewardName(id), rarity.label), coins = p.coins, id = id, rarity = rarity.id, count = count,
-        keys = math.max(0, keys - 1) }
+    return { ok = true, result = T.CrateReceived:format(rewardName(id), rarity.label), coins = p.coins, id = id, rarity = rarity.id, count = count }
 end)
 
 AddEventHandler('playerDropped', function() buying[source] = nil end)
