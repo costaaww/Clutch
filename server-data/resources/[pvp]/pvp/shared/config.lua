@@ -986,6 +986,9 @@ Config.Text = {
 -- O que dá para bloquear no servidor (explosões, dar armas, tirar tarefas, fogo…) é SEMPRE bloqueado, seja qual for o castigo.
 Config.Anticheat = {
     Enabled = true,
+    -- Temporário (21/12), pedido do Antonio: nenhuma deteção expulsa nem bane, todas só reportam (aba Admin e Discord).
+    -- Para repor os castigos de cada deteção (action), voltar a pôr false.
+    ReportOnly = true,
     BanHours = 0,          -- duração dos bans automáticos (0 = permanente; 1, 24, 168 ou 720 também servem)
     Window = 60,           -- segundos em que as deteções de um jogador se somam
     Heartbeat = 15,        -- o client dá sinal de vida a cada N segundos…

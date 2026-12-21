@@ -9,6 +9,7 @@
 Anticheat = {}
 
 local C = Config.Anticheat
+if C.ReportOnly then print('^3[pvp] anti-batota: modo só report (sem kick nem ban) — temporário, 21/12^7') end
 local L = C.Limits
 local T = Config.Text
 
@@ -105,7 +106,8 @@ function Anticheat.Detect(src, kind, detail)
     s.times, s.details = {}, {}
 
     local staff = Admin.IsMod(src)
-    local action = staff and 'log' or d.action
+    -- ReportOnly (temporário, 21/12, pedido do Antonio): tudo só reporta, sem kick nem ban.
+    local action = (staff or C.ReportOnly) and 'log' or d.action
     if action == 'log' then -- só avisa, no máximo uma vez por minuto por deteção (não enche o Discord)
         local key = src .. ':' .. kind
         if lastLog[key] and now - lastLog[key] < 60 then return end
