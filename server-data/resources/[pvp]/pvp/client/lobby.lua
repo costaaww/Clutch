@@ -487,6 +487,10 @@ function Lobby.Enter(members)
     Lobby.open = true
     -- Silencia o som do mundo (vento, cidade, trânsito); os sons de interface continuam (ex.: pré-ouvir o som de kill).
     StartAudioScene('CHARACTER_CHANGE_IN_SKY_SCENE')
+    -- O topo da Maze Bank (z 326) tem o vento forte de altitude do GTA, que a cena acima não cortava: vento a 0 m/s
+    -- e ambiente do mundo mudo enquanto se está no lobby. Lobby.Leave repõe os dois antes da partida.
+    StartAudioScene('FBI_HEIST_H5_MUTE_AMBIENCE_SCENE')
+    SetWind(0.0)
 
     if not IsScreenFadedOut() then
         DoScreenFadeOut(250)
@@ -522,6 +526,9 @@ function Lobby.Leave()
     if not Lobby.open then return end
     Lobby.open = false
     StopAudioScene('CHARACTER_CHANGE_IN_SKY_SCENE')
+    StopAudioScene('FBI_HEIST_H5_MUTE_AMBIENCE_SCENE')
+    -- SetWind(-1) devolve o vento ao jogo; com o Boost FPS ligado fica a 0 (como em PVP.ApplyBoostFps).
+    if PVP.Setting('boostFps') then SetWindSpeed(0.0) else SetWind(-1.0) end
     Lobby.ClearWeapon()
 
     for _, entry in pairs(peds) do
