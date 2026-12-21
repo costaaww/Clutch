@@ -145,7 +145,7 @@ local function layout(o, list)
         if p:sub(1, 4) == 'drum' or p:sub(1, 4) == 'mag_' then mag = true end
     end
     if a.mzp and not muzzle then out[#out + 1] = { a.mzp, ZERO, ZERO } end
-    if a.magp and not mag then out[#out + 1] = { a.magp, ZERO, ZERO } end
+    if a.magp and not mag then out[#out + 1] = { a.magp, ZERO, ZERO, true } end
     if a.gripp then
         local grip = false
         for _, p in ipairs(list) do if p == 'grip' then grip = true end end
@@ -153,11 +153,12 @@ local function layout(o, list)
     end
     for _, p in ipairs(list) do
         if p:sub(1, 4) == 'mag_' and a.magx then
-            out[#out + 1] = { a.magx, ZERO, ZERO }
+            out[#out + 1] = { a.magx, ZERO, ZERO, true }
         else
             local pos, rot = placePart(p, a, barrel)
             if pos then
-                out[#out + 1] = { ('w_vg_at_%s_%s'):format(p, o.theme), pos, rot }
+                local isMag = p:sub(1, 4) == 'drum' or p:sub(1, 4) == 'mag_'
+                out[#out + 1] = { ('w_vg_at_%s_%s'):format(p, o.theme), pos, rot, isMag }
             else
                 print(('^3[pvp] acessório %s sem ponto de encaixe na skin %s^7'):format(p, o.model))
             end
@@ -178,14 +179,23 @@ local function setParts(o, list, far)
     if not DoesEntityExist(o.body) then return end
     local at = GetEntityCoords(o.body)
     for _, w in ipairs(want) do
-        local name, pos, rot = w[1], w[2], w[3]
+        local name, pos, rot, isMag = w[1], w[2], w[3], w[4]
         if loadModel(joaat(name)) and DoesEntityExist(o.body) then
             local e = CreateObjectNoOffset(joaat(name), at.x, at.y, at.z, false, false, false)
             SetEntityCollision(e, false, false)
             SetEntityAsMissionEntity(e, true, true)
             release(joaat(name))
             if far then SetEntityLodDist(e, 10000) end
-            AttachEntityToEntity(e, o.body, -1, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
+            -- o carregador vai preso ao osso do carregador da arma (WAPClip): assim sai da arma ao recarregar, como o normal
+            local clip = isMag and o.gun and DoesEntityExist(o.gun) and GetEntityBoneIndexByName(o.gun, 'WAPClip') or -1
+            if clip ~= -1 and o.goff then
+                local w = GetWorldPositionOfEntityBone(o.gun, clip)
+                local b = GetOffsetFromEntityGivenWorldCoords(o.gun, w.x, w.y, w.z)
+                local off = o.goff + pos - b
+                AttachEntityToEntity(e, o.gun, clip, off.x, off.y, off.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
+            else
+                AttachEntityToEntity(e, o.body, -1, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
+            end
             o.parts[#o.parts + 1] = e
         end
     end
@@ -228,8 +238,9 @@ local function attach(o, gun)
         local w = GetWorldPositionOfEntityBone(gun, bone)
         g = GetOffsetFromEntityGivenWorldCoords(gun, w.x, w.y, w.z)
     end
-    AttachEntityToEntity(o.body, gun, -1, g.x + 0.100, g.y + (o.skin.kind == 'p' and 0.016 or 0.023), g.z + 0.057,
-        0.0, 0.0, 0.0, false, false, false, false, 2, true)
+    o.gun = gun
+    o.goff = vec3(g.x + 0.100, g.y + (o.skin.kind == 'p' and 0.016 or 0.023), g.z + 0.057) -- onde fica a skin, no referencial da arma
+    AttachEntityToEntity(o.body, gun, -1, o.goff.x, o.goff.y, o.goff.z, 0.0, 0.0, 0.0, false, false, false, false, 2, true)
 end
 
 local function drop(ped)

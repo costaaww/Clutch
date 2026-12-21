@@ -88,8 +88,19 @@ def vanilla_drum(bm, name):
         zmax = max(v.co.z for v in tmp.verts)
         neck = [v.co for v in tmp.verts if v.co.z > zmax - 0.02]
         nx = (min(c.x for c in neck) + max(c.x for c in neck)) / 2
+        nw = max(c.x for c in neck) - min(c.x for c in neck)
+        ny = max(c.y for c in neck) - min(c.y for c in neck)
+        # the drum sits right under the gun, like in GTA: only 5 mm of the neck shows above the drum body
+        top = zmax - 0.02
+        z = zmax - 0.005
+        while z > zmax - 0.12:
+            sl = [v.co for v in tmp.verts if abs(v.co.z - z) < 0.003]
+            if sl and (max(c.x for c in sl) - min(c.x for c in sl) > nw * 1.6 or max(c.y for c in sl) - min(c.y for c in sl) > ny * 1.6):
+                top = z + 0.005
+                break
+            z -= 0.002
         for v in tmp.verts:
-            v.co -= Vector((nx, 0, zmax - 0.02))
+            v.co -= Vector((nx, 0, top))
         me = bpy.data.meshes.new(name + '_geo')
         tmp.to_mesh(me)
         tmp.free()
