@@ -213,16 +213,34 @@ AddEventHandler('entityDamaged', function(victim, attacker, weapon)
     SetEntityHealth(victim, 0)
 end)
 
---- Quem me matou (id do servidor) ou 0: o antitank guarda-o (o GTA pode não saber, fui eu a pôr a vida a 0).
+-- Último jogador que me acertou (pedido do Antonio, 21/12): às vezes o GTA não regista quem matou
+-- (GetPedSourceOfDeath dá 0) e a morte ficava sem "Morreste para X" / "Mataste X". Usa-se quem acertou há pouco.
+local LAST_HIT_MS = 5000
+local lastHit = nil -- { id, at }
+
+AddEventHandler('gameEventTriggered', function(name, args)
+    if not Ffa.active or name ~= 'CEventNetworkEntityDamage' then return end
+    local victim, attacker = args[1], args[2]
+    if victim ~= PlayerPedId() or not attacker or attacker == victim or not DoesEntityExist(attacker) then return end
+    if IsEntityAVehicle(attacker) then attacker = GetPedInVehicleSeat(attacker, -1) end
+    if not attacker or attacker == 0 or not IsEntityAPed(attacker) or not IsPedAPlayer(attacker) then return end
+    local id = GetPlayerServerId(NetworkGetPlayerIndexFromPed(attacker))
+    if id and id > 0 then lastHit = { id = id, at = GetGameTimer() } end
+end)
+
+--- Quem me matou (id do servidor) ou 0: o antitank guarda-o (o GTA pode não saber, fui eu a pôr a vida a 0);
+--- senão o GTA; senão quem me acertou nos últimos segundos.
 local function killerOf(ped)
     if headKill and GetGameTimer() - headKill.at < 3000 then return headKill.attacker, true end
     local src = GetPedSourceOfDeath(ped)
     if src and src ~= 0 and src ~= ped then
         if IsEntityAVehicle(src) then src = GetPedInVehicleSeat(src, -1) end
         if src and src ~= 0 and IsEntityAPed(src) and IsPedAPlayer(src) then
-            return GetPlayerServerId(NetworkGetPlayerIndexFromPed(src)), false
+            local id = GetPlayerServerId(NetworkGetPlayerIndexFromPed(src))
+            if id and id > 0 then return id, false end
         end
     end
+    if lastHit and GetGameTimer() - lastHit.at < LAST_HIT_MS then return lastHit.id, false end
     return 0, false
 end
 
@@ -298,7 +316,7 @@ local function loop()
                 deadSince = GetGameTimer()
                 local killer, head = killerOf(ped)
                 if outZone then killer, head = 0, false end
-                headKill = nil
+                headKill, lastHit = nil, nil
                 -- O servidor confirma e devolve o nome de quem matou (e avisa quem matou: "Mataste X").
                 TriggerServerEvent('pvp:ffa:died', killer, head == true, outZone)
                 PVP.SendUI('ffa:dead', { respawn = info.respawn or 3, cause = outZone and 'zone' or (killer ~= 0 and 'player' or 'other') })

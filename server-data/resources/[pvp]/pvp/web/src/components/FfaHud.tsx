@@ -154,7 +154,8 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
 
       {!prompt && !fill && <div className="ffa-hint"><kbd>TAB</kbd>{t('escolher arma')} · <kbd>F3</kbd>{t('cancelar procura')}</div>}
 
-      {showKill && !death && (
+      {/* Também por cima do ecrã de morte: quem morre logo a seguir a matar continua a ver o "Mataste X". */}
+      {showKill && (
         <div className="ffa-kill" key={showKill.at}>
           {t('Mataste')} <b>{showKill.victim}</b>{showKill.headshot && <span className="ffa-hs">{t('Headshot')}</span>}
         </div>
