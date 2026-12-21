@@ -119,7 +119,7 @@ for model in models:
         bm.faces.ensure_lookup_table()
         mz = [f for f in bm.faces if f.index not in remove and all(v.co.x > cut - 0.0005 and abs(v.co.y) < 0.045 and abs(v.co.z - bz) < 0.045 for v in f.verts)]
         rec['muzzle_cut'] = round(cut, 4)
-        rec['muzzle_piece'] = 'w_vg_pc5_mz_' + model[5:]
+        rec['muzzle_piece'] = 'w_vg_pc6_mz_' + model[5:]
         r, bb = piece(bm, mz, rec['muzzle_piece'], None)
         rec['mzbb'] = bb
         remove |= set(f.index for f in mz)
@@ -228,8 +228,11 @@ for model in models:
                 vs = [v.co for f in g for v in f.verts]
                 core_ = sum(1 for p in vs if inside(p))
                 wide_ = sum(1 for p in vs if inside(p, 0.02))  # the base plate lip sticks out a little
-                if wide_ >= 0.95 * len(vs) and core_ >= 0.5 * len(vs):
+                if wide_ >= 0.85 * len(vs) and core_ >= 0.5 * len(vs):
                     mf += g
+                if os.environ.get('MAGDBG'):
+                    zs_ = [p.z for p in vs]; xs_ = [p.x for p in vs]
+                    print('GRP %d verts core %.2f wide %.2f x[%.3f,%.3f] z[%.3f,%.3f] %s' % (len(vs), core_ / len(vs), wide_ / len(vs), min(xs_), max(xs_), min(zs_), max(zs_), 'IN' if (wide_ >= 0.85 * len(vs) and core_ >= 0.5 * len(vs)) else 'out'), flush=True)
             rec['zcut'] = round(zcut, 4)
             rec['magwell'] = [round(bx + k * (zcut - bzm), 4), 0, round(zcut, 4)]
             # drums: the GTA drum's sides rise beside the magazine up to the underside of the gun, so they line up
@@ -244,8 +247,8 @@ for model in models:
             if topx:
                 rec['opening'] = [round(min(topx), 4), round(max(topx), 4)]
                 rec['magwell'] = [round((min(topx) + max(topx)) / 2, 4), 0, round(zcut, 4)]  # centre of the opening
-            rec['mag_piece'] = 'w_vg_pc5_mag_' + model[5:]
-            rec['magx'] = 'w_vg_at6_magx_' + model[5:]
+            rec['mag_piece'] = 'w_vg_pc6_mag_' + model[5:]
+            rec['magx'] = 'w_vg_at7_magx_' + model[5:]
             r1, rec['magbb'] = piece(bm, mf, rec['mag_piece'], None)
             # stretch along the magazine's own axis (from the centre of its top to the centre of its bottom),
             # so the extended mag keeps the line of the normal one and sits in the opening
@@ -276,7 +279,7 @@ for model in models:
         gf = [f for f in bm.faces if f.index not in remove and all(v.co.z < hz - 0.006 and 0.12 < v.co.x < 0.30 and abs(v.co.y) < 0.04 for v in f.verts)]
         if gf:
             xs_ = [v.co.x for f in gf for v in f.verts]
-            rec['grip_piece'] = 'w_vg_pc5_grip_' + model[5:]
+            rec['grip_piece'] = 'w_vg_pc6_grip_' + model[5:]
             rec['grip'] = [round((min(xs_) + max(xs_)) / 2, 4), 0, hz]
             r, rec['gripbb'] = piece(bm, gf, rec['grip_piece'], None)
             remove |= set(f.index for f in gf)
@@ -289,7 +292,7 @@ for model in models:
     for o in bpy.data.objects:  # pieces are exported; drop them before exporting the core
         if o.name.startswith('w_vg_pc') or o.name.startswith('w_vg_at'):
             bpy.data.objects.remove(o)
-    rec['core'] = 'w_vg_cr5_' + model[5:]
+    rec['core'] = 'w_vg_cr6_' + model[5:]
     drawable.name = rec['core']
     bb_ = [v.co for v in ob.data.vertices]
     rec['corebb'] = ([min(q[i] for q in bb_) for i in range(3)], [max(q[i] for q in bb_) for i in range(3)])
