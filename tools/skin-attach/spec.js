@@ -9,7 +9,7 @@ const W={
  combatpdw:{flash:'fl_l',scope:'sc_small',grip:'gripv',mag2:'mag_m',drum:'drum8_pdw'},
  assaultsmg:{flash:'fl_l',scope:'sc_macro',mag2:'mag_m',supp:'sup_l'},
  bullpuprifle:{flash:'fl_l',scope:'sc_small',grip:'gripv',mag2:'mag_l',supp:'sup_l'},
- specialcarbine:{flash:'fl_l',scope:'sc_med',grip:'gripv',mag2:'mag_l',supp:'sup_l',drum:'drum7_sc'},
+ specialcarbine:{flash:'fl_l',scope:'sc_med',grip:'gripv',mag2:'mag_l',supp:'sup_l',drum:'drum10_sc'},
  bullpuprifle_mk2:{holo:'sc_holo',flash:'fl_l',flat:'mz_flat',grip:'gripv2',macro:'sc_macro',tactical:'mz_tac',mag2:'mag_l',precision:'mz_prec',scope:'sc_small',supp:'sup_l',heavy:'barrel'},
  specialcarbine_mk2:{holo:'sc_holo',flash:'fl_l',flat:'mz_flat',grip:'gripv2',macro:'sc_macro',tactical:'mz_tac',mag2:'mag_l',precision:'mz_prec',scope:'sc_large',supp:'sup_l',heavy:'barrel'},
 };
