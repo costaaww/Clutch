@@ -178,9 +178,12 @@ local function setParts(o, list, far)
     o.parts, o.partsKey, o.mags, o.clipOn, o.clipRel = {}, key, {}, nil, nil
     if not DoesEntityExist(o.body) then return end
     local at = GetEntityCoords(o.body)
+    local missing = false
     for _, w in ipairs(want) do
         local name, pos, rot, isMag = w[1], w[2], w[3], w[4]
-        if loadModel(joaat(name)) and DoesEntityExist(o.body) then
+        if not (loadModel(joaat(name)) and DoesEntityExist(o.body)) then
+            missing = true
+        else
             local e = CreateObjectNoOffset(joaat(name), at.x, at.y, at.z, false, false, false)
             SetEntityCollision(e, false, false)
             SetEntityAsMissionEntity(e, true, true)
@@ -192,6 +195,7 @@ local function setParts(o, list, far)
             if isMag then o.mags[#o.mags + 1] = { ent = e, pos = pos, rot = rot, name = name } end
         end
     end
+    if missing then o.partsKey = nil end -- alguma peça não carregou: tenta outra vez no próximo ciclo
 end
 
 local function destroy(o)
