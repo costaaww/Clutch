@@ -851,7 +851,15 @@ on('onResourceStop', (resource) => {
     if (resource !== RES) return;
     stopped = true;
     stopHeartbeat();
-    if (ws) try { ws.close(1000); } catch (e) { /* já fechado */ }
+    // Tira os handlers antes de fechar: o fecho da ligação acaba depois de o pvp já ter parado e, com os handlers
+    // ainda lá, o Node chamava código de um resource que já não existe (suspeita dos crashes SEGV do FXServer a seguir
+    // a "restart pvp", 20-21/12).
+    const socket = ws;
+    ws = null;
+    if (socket) {
+        socket.onmessage = null; socket.onclose = null; socket.onerror = null; socket.onopen = null;
+        try { socket.close(1000); } catch (e) { /* já fechado */ }
+    }
 });
 
 setTimeout(() => {
