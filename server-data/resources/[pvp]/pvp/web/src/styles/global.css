@@ -3238,3 +3238,14 @@ kbd { display: inline-block; min-width: 22px; height: 20px; line-height: 18px; p
 .ffa-death-timer { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ffa-death-bar { width: 100%; height: 3px; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; }
 .ffa-death-bar span { display: block; height: 100%; background: var(--accent); transition: width .25s linear; }
+/* Placar ao vivo no bracket e na faixa "Ao vivo" (evento tournament:live a cada ronda) e cartão clicável para assistir. */
+.tn-live-score { display: inline-block; margin: 0 6px; padding: 1px 8px; border-radius: 3px; background: var(--accent); color: #fff; font-size: 14px; animation: tn-score-pop .35s cubic-bezier(.22, 1, .36, 1); }
+.tn-live-round { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.tn-match-round { margin-left: auto; margin-right: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.tn-score.live { color: var(--accent); font-weight: 800; animation: tn-score-pop .35s cubic-bezier(.22, 1, .36, 1); }
+@keyframes tn-score-pop { from { transform: scale(1.5); opacity: .4; } to { transform: none; opacity: 1; } }
+.tn-match.watchable { cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+.tn-match.watchable:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(255, 79, 94, .25); }
+.tn-match.watchable.busy { opacity: .7; cursor: progress; }
+.tn-watch-hint { padding: 3px 8px 5px; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); text-align: center; }
+.tn-live-match .tn-live-score { color: #fff; font-size: 14px; margin: 0 6px; }

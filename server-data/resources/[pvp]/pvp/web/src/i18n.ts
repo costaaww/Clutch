@@ -290,6 +290,7 @@ const en: Record<string, string> = {
   'Os adversários ganham a partida se vencerem esta ronda': 'The enemy wins the match if they win this round',
   'Quem vencer esta ronda ganha a partida': 'Whoever wins this round wins the match',
   'Só .50': '.50 only',
+  'Clicar para assistir': 'Click to watch',
   'Loadout do torneio': 'Tournament loadout',
   'Tudo desbloqueado': 'All unlocked',
   'Só se usa nas partidas do torneio.': 'Only used in tournament matches.',

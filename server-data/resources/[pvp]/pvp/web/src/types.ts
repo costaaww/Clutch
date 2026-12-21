@@ -707,9 +707,23 @@ export interface TournamentInfo {
   next: TournamentMatch | false
   eliminated: boolean
   /** Partida do torneio a decorrer no servidor (só há uma de cada vez). playing: já começou (dá para assistir). */
-  live?: { id: number; a: string; b: string; playing: boolean } | false
+  live?: TournamentLive | false
   /** Caster do torneio ou staff: mostra o botão "Assistir". */
   canWatch?: boolean
+}
+
+/** Partida do torneio ao vivo. Placar (rondas ganhas de a e b), ronda e prolongamento chegam a cada ronda
+ *  (evento tournament:live); ausentes antes da 1.ª ronda começar. */
+export interface TournamentLive {
+  id: number
+  a: string
+  b: string
+  playing: boolean
+  scoreA?: number
+  scoreB?: number
+  round?: number
+  overtime?: boolean
+  otRound?: number | false
 }
 
 export interface TournamentData extends Result {

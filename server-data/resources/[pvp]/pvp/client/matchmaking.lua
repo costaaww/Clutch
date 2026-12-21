@@ -4,6 +4,11 @@ PVP.Forward('mm:cancel', 'pvp:mm:cancel')
 PVP.Forward('ranking:get', 'pvp:ranking:get')
 PVP.Forward('tournament:get', 'pvp:tournament:get') -- aba Torneio (server/tournament.lua)
 
+-- Placar da partida do torneio ao vivo (a cada ronda): só o cartão ao vivo, sem recarregar o bracket.
+RegisterNetEvent('pvp:tournament:live', function(view)
+    PVP.SendUI('tournament:live', view or false)
+end)
+
 -- O bracket mudou (equipa inscrita, resultado, ...): a aba Torneio volta a pedir os dados se estiver aberta.
 RegisterNetEvent('pvp:tournament:changed', function()
     PVP.SendUI('tournament:changed', {})

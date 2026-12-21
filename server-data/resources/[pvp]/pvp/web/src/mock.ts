@@ -691,7 +691,7 @@ function mockTournament() {
   return { ok: true, tournament: { ...base, state: 'a_decorrer', rounds: [
     { round: 1, label: 'Quartos de final', matches: r1 }, { round: 2, label: 'Meias-finais', matches: r2 }, { round: 3, label: 'Final', matches: r3 },
   ], third: m(8, 3, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: r2[1],
-  live: { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true }, canWatch: true } }
+  live: { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 }, canWatch: true } }
 }
 
 /** Caster a assistir a P5 (botão "Assistir" na aba Torneio, ou ?espectar=1 / ?espectar=livre no browser). */
@@ -763,3 +763,13 @@ window.addEventListener('keydown', e => {
 })
 const mockTourLoadout: Record<string, Record<string, string>> = {}
 const mockTourSkins: Record<string, string> = {}
+// Placar ao vivo (aba Torneio, bracket a meio): a cada 5 s a P5 ganha uma ronda, como o evento tournament:live do jogo.
+if (!new URLSearchParams(window.location.search).get('torneio')) {
+  let a = 4, b = 3, round = 8
+  setInterval(() => {
+    if (a >= 6 || b >= 6) return
+    round += 1
+    if (round % 2) a += 1; else b += 1
+    emitNui('tournament:live', { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: a, scoreB: b, round })
+  }, 5000)
+}

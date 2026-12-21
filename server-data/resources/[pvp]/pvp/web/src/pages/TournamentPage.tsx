@@ -5,7 +5,7 @@ import { t } from '../i18n'
 import { useNuiEvent } from '../hooks/useNui'
 import { timeLeft } from './ShopPage'
 import { LoadoutPage } from './LoadoutPage'
-import type { Result, TournamentData, TournamentInfo, TournamentMatch, TournamentTeam } from '../types'
+import type { Result, TournamentData, TournamentInfo, TournamentLive, TournamentMatch, TournamentTeam } from '../types'
 
 interface Props {
   run: (event: string, data?: object) => Promise<Result>
@@ -42,12 +42,16 @@ function normalize(info: TournamentInfo): TournamentInfo {
 export function TournamentPage({ run }: Props) {
   const [data, setData] = useState<TournamentInfo | false | null>(null)
   const [view, setView] = useState<View | null>(null)
+  // Placar ao vivo (evento tournament:live a cada ronda): substitui o "live" do último pvp:tournament:get.
+  const [liveNow, setLiveNow] = useState<TournamentLive | false | undefined>(undefined)
+  useNuiEvent<TournamentLive | false>('tournament:live', v => setLiveNow(v || false))
 
   const load = useCallback(() => {
     run('tournament:get').then(res => {
       if (!res.ok) return
       const tour = (res as TournamentData).tournament
       setData(tour ? normalize(tour) : false)
+      setLiveNow(undefined) // os dados acabados de chegar já trazem o placar
     })
   }, [run])
 
@@ -62,11 +66,13 @@ export function TournamentPage({ run }: Props) {
   const hasBracket = data.rounds.length > 0
   const podium = data.state === 'terminado' && data.podium ? data.podium : null
   const current: View = view ?? (podium ? 'podium' : hasBracket ? 'bracket' : 'teams')
+  const live = liveNow !== undefined ? liveNow : data.live || false
+  const canWatch = data.canWatch === true
 
   return (
     <div className="tn">
       <Header info={data} teams={teams} />
-      {data.live && <LiveStrip live={data.live} canWatch={data.canWatch === true} run={run} />}
+      {live && <LiveStrip live={live} canWatch={canWatch} run={run} />}
 
       <section className={`tn-card tn-body ${current === 'loadout' ? 'tn-body-clear' : ''}`}>
         <header className="tn-body-head">
@@ -81,7 +87,7 @@ export function TournamentPage({ run }: Props) {
 
         {current === 'podium' && podium && <Podium podium={podium} teams={teams} prizes={data.prizes} />}
         {current === 'bracket' && (hasBracket
-          ? <Bracket info={data} teams={teams} />
+          ? <Bracket info={data} teams={teams} live={live} canWatch={canWatch} run={run} />
           : <div className="tn-empty-inline">
               <b>{t('O bracket ainda não foi sorteado.')}</b>
               <span>{t('É sorteado pela staff quando fecharem as inscrições.')}</span>
@@ -95,10 +101,12 @@ export function TournamentPage({ run }: Props) {
 }
 
 /** Partida do torneio ao vivo (só há uma de cada vez). Casters e staff têm o botão "Assistir". */
-function LiveStrip({ live, canWatch, run }: { live: Exclude<TournamentInfo['live'], false | undefined>; canWatch: boolean; run: Props['run'] }) {
+/** Pedir para assistir à partida ao vivo (casters e staff): o mesmo que /assistir. */
+function useWatch(run: Props['run']) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const watch = () => {
+    if (busy) return
     setBusy(true)
     setError('')
     run('tournament:watch').then(res => {
@@ -106,13 +114,28 @@ function LiveStrip({ live, canWatch, run }: { live: Exclude<TournamentInfo['live
       if (!res.ok) setError(res.error ?? t('Não foi possível assistir.'))
     })
   }
+  return { busy, error, watch }
+}
+
+/** "Ronda 6" ou "Prolongamento · ronda 2" da partida ao vivo; '' antes da 1.ª ronda. */
+function liveRound(live: TournamentLive) {
+  if (live.round === undefined) return ''
+  return live.overtime ? t('Prolongamento · ronda {0}', live.otRound || 1) : t('Ronda {0}', live.round)
+}
+const hasScore = (live: TournamentLive) => typeof live.scoreA === 'number' && typeof live.scoreB === 'number'
+
+function LiveStrip({ live, canWatch, run }: { live: TournamentLive; canWatch: boolean; run: Props['run'] }) {
+  const { busy, error, watch } = useWatch(run)
   return (
     <section className="tn-card tn-live">
       <span className="tn-live-dot" />
       <span className="tn-live-kicker">{t('Ao vivo')}</span>
       <b className="tn-live-match">
-        <span className="mono">P{live.id}</span> {live.a} <small>vs</small> {live.b}
+        <span className="mono">P{live.id}</span> {live.a}{' '}
+        {hasScore(live) ? <span className="tn-live-score mono" key={`${live.scoreA}-${live.scoreB}`}>{live.scoreA} - {live.scoreB}</span> : <small>vs</small>}
+        {' '}{live.b}
       </b>
+      {live.playing && liveRound(live) && <span className="tn-live-round">{liveRound(live)}</span>}
       {!live.playing && <span className="tn-live-wait">{t('A aceitar / a escolher o mapa')}</span>}
       {error && <span className="tn-live-error">{error}</span>}
       {canWatch && (
@@ -206,7 +229,13 @@ function Legend() {
   )
 }
 
-function Bracket({ info, teams }: { info: TournamentInfo; teams: Record<number, TournamentTeam> }) {
+interface LiveProps {
+  live: TournamentLive | false
+  canWatch: boolean
+  run: Props['run']
+}
+
+function Bracket({ info, teams, live, canWatch, run }: { info: TournamentInfo; teams: Record<number, TournamentTeam> } & LiveProps) {
   const total = info.rounds.length
   // Altura de cada "fatia" da primeira ronda: as rondas seguintes ocupam o dobro, para os jogos ficarem a meio dos dois de onde vêm.
   const first = info.rounds[0]?.matches.length ?? 1
@@ -222,7 +251,7 @@ function Bracket({ info, teams }: { info: TournamentInfo; teams: Record<number, 
                 <div key={m.id} className={`tn-slot ${r.round < total ? 'feeds' : ''} ${m.position % 2 ? 'top' : 'bottom'}`}
                   style={{ height: slot * 2 ** (r.round - 1) }}>
                   {r.round > 1 && <i className="tn-in" />}
-                  <MatchCard match={m} teams={teams} />
+                  <MatchCard match={m} teams={teams} live={live} canWatch={canWatch} run={run} />
                 </div>
               ))}
             </div>
@@ -233,7 +262,7 @@ function Bracket({ info, teams }: { info: TournamentInfo; teams: Record<number, 
             <div className="tn-round-head">{t('3.º lugar')}</div>
             <div className="tn-round-body">
               <div className="tn-slot" style={{ height: slot * 2 ** (total - 1) }}>
-                <MatchCard match={info.third} teams={teams} />
+                <MatchCard match={info.third} teams={teams} live={live} canWatch={canWatch} run={run} />
               </div>
             </div>
           </div>
@@ -243,8 +272,13 @@ function Bracket({ info, teams }: { info: TournamentInfo; teams: Record<number, 
   )
 }
 
-function MatchCard({ match: m, teams }: { match: TournamentMatch; teams: Record<number, TournamentTeam> }) {
+function MatchCard({ match: m, teams, live, canWatch, run }: { match: TournamentMatch; teams: Record<number, TournamentTeam> } & LiveProps) {
   const done = m.state === 'terminado' || m.state === 'bye'
+  // Partida a decorrer: placar ao vivo; casters e staff clicam no cartão para assistir (como /assistir).
+  const now = live && live.id === m.id && m.state === 'a_jogar' ? live : null
+  const scored = !!now && hasScore(now)
+  const watchable = !!now && now.playing && canWatch
+  const { busy, error, watch } = useWatch(run)
   const row = (id: number | undefined, score: number | undefined) => {
     const tm = id ? teams[id] : undefined
     const won = done && m.winner !== undefined && m.winner === id
@@ -253,19 +287,28 @@ function MatchCard({ match: m, teams }: { match: TournamentMatch; teams: Record<
       <div className={`tn-team ${won ? 'won' : ''} ${lost ? 'lost' : ''} ${tm?.self ? 'self' : ''} ${tm ? '' : 'tbd'}`}>
         {tm?.seed !== undefined && <span className="tn-seed mono">{tm.seed}</span>}
         <span className="tn-team-name">{tm ? tm.name : m.state === 'bye' ? t('Sem adversário') : t('A definir')}</span>
-        <span className="tn-score mono">{m.state === 'terminado' && score !== undefined ? score : ''}</span>
+        <span className={`tn-score mono ${scored ? 'live' : ''}`} key={scored ? `${score}` : undefined}>
+          {(m.state === 'terminado' || scored) && score !== undefined ? score : ''}
+        </span>
       </div>
     )
   }
   return (
-    <div className={`tn-match ${m.state}`}>
+    <div
+      className={`tn-match ${m.state} ${watchable ? 'watchable' : ''} ${busy ? 'busy' : ''}`}
+      onClick={watchable ? watch : undefined}
+      title={watchable ? t('Clicar para assistir') : undefined}
+      role={watchable ? 'button' : undefined}
+    >
       <div className="tn-match-head">
         <span className="mono">P{m.id}</span>
+        {now && now.playing && liveRound(now) && <span className="tn-match-round">{liveRound(now)}</span>}
         {m.state === 'a_jogar' && <span className="tn-live">{t('Ao vivo')}</span>}
         {m.state === 'bye' && <span>{t('Passa direto')}</span>}
       </div>
-      {row(m.a, m.scoreA)}
-      {row(m.b, m.scoreB)}
+      {row(m.a, scored ? now!.scoreA : m.scoreA)}
+      {row(m.b, scored ? now!.scoreB : m.scoreB)}
+      {watchable && <div className="tn-watch-hint">{error || t('Clicar para assistir')}</div>}
     </div>
   )
 }

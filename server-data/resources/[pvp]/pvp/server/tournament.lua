@@ -19,6 +19,7 @@ local state = nil      -- vista do torneio atual (o mais recente; ver Tournament
 local loadedAt = 0
 local live = {}        -- [id da partida do torneio] = match de server/matches.lua a decorrer
 local testMatch = nil -- partida de TESTE do modo torneio (/torneio teste, /torneioteste): fora do bracket
+local liveScore = {}  -- [id da partida do bracket] = { a, b, round, overtime, otRound }: placar da partida a decorrer
 
 local function fail(message) return { ok = false, error = message } end
 local function ok(message) return { ok = true, message = message } end
@@ -782,6 +783,7 @@ function Tournament.OnGameFinished(info, winnerSide, score, players)
         return
     end
     live[info.matchId] = nil
+    liveScore[info.matchId] = nil
     if not state then return end
     local m = matchById(info.matchId)
     if not m or m.estado ~= 'a_jogar' then return end
@@ -796,6 +798,7 @@ function Tournament.OnGameFinished(info, winnerSide, score, players)
     local loser = winner == m.a and m.b or m.a
     local res = record(m, winner, { score[sideOf[winner]] or 0, score[sideOf[loser]] or 0 })
     print(('[pvp] torneio: %s'):format(res.ok and res.message or res.error))
+    TriggerEvent('pvp:tournament:channel') -- resultado final na mensagem do bracket no Discord
 end
 
 --- A partida de torneio fechou (server/matches.lua, Matches.Finish). Se não houve resultado, volta a "pronto".
@@ -807,6 +810,7 @@ function Tournament.OnMatchClosed(match)
     end
     if not info or live[info.matchId] ~= match then return end
     live[info.matchId] = nil
+    liveScore[info.matchId] = nil
     if info.finished then return end -- acabou no jogo: o resultado grava-se em Tournament.OnGameFinished
     CreateThread(function()
         local m = state and matchById(info.matchId)
@@ -828,11 +832,42 @@ local function dateParts(txt)
         wday = tonumber(os.date('%w', ts)), startsIn = ts - os.time() }
 end
 
---- Partida do torneio ao vivo, para a aba (botão Assistir) e o Discord: { id, a, b, playing }.
+--- Partida do torneio ao vivo, para a aba (botão Assistir, placar no bracket) e o Discord:
+--- { id, a, b, playing, scoreA, scoreB, round, overtime, otRound } (o placar só depois da 1.ª ronda começar).
 local function liveView()
     local m, match = liveMatch()
     if not m then return nil end
-    return { id = m.id, a = teamLabel(m.a), b = teamLabel(m.b), playing = match ~= nil and Game.IsRunning(match.id) }
+    local s = liveScore[m.id]
+    return { id = m.id, a = teamLabel(m.a), b = teamLabel(m.b), playing = match ~= nil and Game.IsRunning(match.id),
+        scoreA = s and s.a or nil, scoreB = s and s.b or nil, round = s and s.round or nil,
+        overtime = s and s.overtime or nil, otRound = s and s.otRound or nil }
+end
+
+--- Rondas ganhas por cada equipa do bracket (a, b) a partir do score por lado (o score acompanha a equipa nas trocas).
+function Tournament.TeamScore(teamOf, players, score, teamA, teamB)
+    local sideOf = {}
+    for src, pl in pairs(players) do
+        local team = teamOf[src]
+        if team then sideOf[team] = pl.side end
+    end
+    return score[sideOf[teamA]] or 0, score[sideOf[teamB]] or 0
+end
+do
+    local a, b = Tournament.TeamScore({ [1] = 10, [2] = 20 }, { [1] = { side = 'defenders' }, [2] = { side = 'attackers' } },
+        { attackers = 4, defenders = 2 }, 10, 20)
+    assert(a == 2 and b == 4)
+end
+
+--- Partida do torneio no jogo: começou uma ronda ou acabou uma (server/game.lua). Atualiza o placar ao vivo na aba
+--- Torneio de quem a tem aberta (evento leve, sem recarregar o bracket) e, com limite, a mensagem do bracket no Discord.
+function Tournament.OnRoundUpdate(info, score, players, round, rules)
+    if not info or info.test or not info.matchId or not state then return end
+    local m = matchById(info.matchId)
+    if not m or live[m.id] == nil then return end
+    local a, b = Tournament.TeamScore(info.teamOf, players, score, m.a, m.b)
+    liveScore[m.id] = { a = a, b = b, round = round, overtime = rules and rules.overtime or false, otRound = rules and rules.otRound or false }
+    TriggerClientEvent('pvp:tournament:live', -1, liveView() or false)
+    TriggerEvent('pvp:tournament:channel') -- server/discord_bot.js edita a mensagem do bracket (no máximo 1 vez a cada 20 s)
 end
 
 --- Estado para a NUI (sem IDs do Discord). selfDiscord: o Discord de quem pede, para destacar a equipa dele.

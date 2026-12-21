@@ -578,8 +578,11 @@ function bracketEmbed(st) {
     const third = matches.find((m) => m.third);
     if (third) fields.push({ name: '3.º lugar', value: matchLine(third, teams), inline: false });
     if (st.live) {
+        const L = st.live;
+        const score = L.scoreA !== undefined && L.scoreA !== null
+            ? ` **${L.scoreA} - ${L.scoreB}** · ${L.overtime ? `prolongamento, ronda ${L.otRound}` : `ronda ${L.round}`}` : '';
         fields.unshift({ name: '🔴 Ao vivo', inline: false,
-            value: `\`P${st.live.id}\` **${clean(st.live.a, 24)}** vs **${clean(st.live.b, 24)}**${st.live.playing ? '' : ' (a aceitar / a escolher o mapa)'}` });
+            value: `\`P${L.id}\` **${clean(L.a, 24)}** vs **${clean(L.b, 24)}**${L.playing ? score : ' (a aceitar / a escolher o mapa)'}` });
     }
     const podium = podiumLines(st, teams);
     if (podium.length) fields.push({ name: st.state === 'terminado' ? 'Pódio' : 'Pódio (provisório)', value: podium.join('\n'), inline: false });
@@ -618,6 +621,20 @@ async function updateTourneyChannel() {
     const msg = await rest('POST', `/channels/${channel}/messages`, body);
     if (msg && msg.id) global.exports[RES].tournamentSetMessage(st.id, String(msg.id));
 }
+
+// Placar ao vivo e resultado final (server/tournament.lua, TriggerEvent): edita a mensagem do bracket no canal no
+// máximo 1 vez a cada 20 s (a última atualização nunca se perde: fica marcada para o fim da espera).
+let channelTimer = null;
+let channelLast = 0;
+on('pvp:tournament:channel', () => {
+    if (channelTimer) return;
+    const wait = Math.max(0, channelLast + 20000 - Date.now());
+    channelTimer = setTimeout(() => {
+        channelTimer = null;
+        channelLast = Date.now();
+        updateTourneyChannel().catch((e) => console.log(`${TAG} não consegui atualizar o bracket no canal: ${e.message}`));
+    }, wait);
+});
 
 const TOURNEY_ACTIONS = {
     'criar': (o) => ['create', { nome: o.nome, data: o.data }],

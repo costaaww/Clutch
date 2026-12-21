@@ -1227,6 +1227,14 @@ function Game.SwapSides(game)
     for _, pl in pairs(game.players) do pl.side = OTHER[pl.side] end
 end
 
+--- Partida do torneio: placar ao vivo na aba Torneio e no Discord (server/tournament.lua). Nunca interrompe a ronda.
+local function roundUpdate(game)
+    if not (Tournament and Tournament.OnRoundUpdate and game.match.tournament) then return end
+    local ok, err = pcall(Tournament.OnRoundUpdate, game.match.tournament, game.score, game.players, game.round,
+        game.rules.Info(game.round, game.score, game.phase, game.otStreak))
+    if not ok then print('^3[pvp] torneio: placar ao vivo falhou: ' .. tostring(err) .. '^7') end
+end
+
 local function startRound(game)
     game.round = game.round + 1
     game.phase, game.roundWinner = 'buy', nil
@@ -1244,6 +1252,7 @@ local function startRound(game)
             for _, src in ipairs(active(game)) do PVP.Notify(src, 'info', T.TournamentSwapped) end
         end
         for _, pl in pairs(game.players) do rules.Loadout(pl, game.round) end
+        roundUpdate(game) -- placar ao vivo no bracket (ronda nova)
     elseif game.round == HALF + 1 then
         Game.SwapSides(game)
         game.lossStreak = { attackers = 0, defenders = 0 }
@@ -1374,6 +1383,7 @@ local function endRound(game, winner)
     if game.rules then
         game.rules.UpdateStreak(game.otStreak, game.round, winner)
         game.winner = game.rules.Winner(game.score, game.round, game.otStreak) -- 6 rondas, ou 2 seguidas no prolongamento
+        roundUpdate(game) -- placar ao vivo no bracket (ronda ganha)
     else
         game.winner = Game.Winner(game.score, cfg.RoundsToWin)
     end
