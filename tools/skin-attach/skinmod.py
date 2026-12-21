@@ -1,4 +1,5 @@
 # Splits each skin into pieces so attachments can replace parts of it:
+# Version 3 names (cr3, pc3, at3): the game keeps models cached by name, so a changed shape needs a new name.
 #  - <model>                 the skin without its magazine and muzzle device (overwrites stream/<model>.ydr)
 #  - w_vg_pc_mag_<skin>      the skin's own magazine (drawn when no extended mag / drum)
 #  - w_vg_pc_mz_<skin>       the skin's own muzzle device (drawn when no suppressor / brake / heavy barrel)
@@ -118,7 +119,7 @@ for model in models:
         bm.faces.ensure_lookup_table()
         mz = [f for f in bm.faces if f.index not in remove and all(v.co.x > cut - 0.0005 and abs(v.co.y) < 0.045 and abs(v.co.z - bz) < 0.045 for v in f.verts)]
         rec['muzzle_cut'] = round(cut, 4)
-        rec['muzzle_piece'] = 'w_vg_pc_mz_' + model[5:]
+        rec['muzzle_piece'] = 'w_vg_pc3_mz_' + model[5:]
         r, bb = piece(bm, mz, rec['muzzle_piece'], None)
         rec['mzbb'] = bb
         remove |= set(f.index for f in mz)
@@ -194,8 +195,8 @@ for model in models:
             sides = [ray((mx_ + dx, dy, zcut - 0.1), (0, 0, 1)) for dy in (-0.045, -0.035, 0.035, 0.045) for dx in (-0.01, 0.01)]
             sides = [h.z for h in sides if h and zcut < h.z < zcut + 0.12]
             rec['drumwell'] = [round(mx_, 4), 0, round(min(sides) if sides else zcut, 4)]
-            rec['mag_piece'] = 'w_vg_pc_mag_' + model[5:]
-            rec['magx'] = 'w_vg_at_magx_' + model[5:]
+            rec['mag_piece'] = 'w_vg_pc3_mag_' + model[5:]
+            rec['magx'] = 'w_vg_at3_magx_' + model[5:]
             r1, rec['magbb'] = piece(bm, mf, rec['mag_piece'], None)
             def st(co):
                 d = zcut - co.z
@@ -215,7 +216,7 @@ for model in models:
         gf = [f for f in bm.faces if f.index not in remove and all(v.co.z < hz - 0.006 and 0.12 < v.co.x < 0.30 and abs(v.co.y) < 0.04 for v in f.verts)]
         if gf:
             xs_ = [v.co.x for f in gf for v in f.verts]
-            rec['grip_piece'] = 'w_vg_pc_grip_' + model[5:]
+            rec['grip_piece'] = 'w_vg_pc3_grip_' + model[5:]
             rec['grip'] = [round((min(xs_) + max(xs_)) / 2, 4), 0, hz]
             r, rec['gripbb'] = piece(bm, gf, rec['grip_piece'], None)
             remove |= set(f.index for f in gf)
@@ -226,9 +227,9 @@ for model in models:
     bm.to_mesh(ob.data)
     bm.free()
     for o in bpy.data.objects:  # pieces are exported; drop them before exporting the core
-        if o.name.startswith('w_vg_pc_') or o.name.startswith('w_vg_at_'):
+        if o.name.startswith('w_vg_pc') or o.name.startswith('w_vg_at'):
             bpy.data.objects.remove(o)
-    rec['core'] = 'w_vg_cr_' + model[5:]
+    rec['core'] = 'w_vg_cr3_' + model[5:]
     drawable.name = rec['core']
     bb_ = [v.co for v in ob.data.vertices]
     rec['corebb'] = ([min(q[i] for q in bb_) for i in range(3)], [max(q[i] for q in bb_) for i in range(3)])
