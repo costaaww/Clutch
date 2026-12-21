@@ -24,7 +24,9 @@ for(const [m,a] of Object.entries(A)){
   const sight=r.sight||a.sight;
   if(sight)p.push(`sight = ${f(sight)}`);
   if(a.flash){p.push(`flash = ${f(a.flash)}`);p.push(`side = ${a.flash_side}`)}
-  const grip=r.grip||a.grip;
+  let grip=r.grip||a.grip;
+  const VB=require('./vanbones.json');
+  if(grip&&VB[a.weapon]) grip=[VB[a.weapon].grip_s[0],0,grip[2]];  // the hand goes where the GTA grip is
   if(grip)p.push(`grip = ${f(grip)}`);
   p.push(`mag = ${f(a.mag)}`);p.push(`tilt = ${a.mag_tilt.toFixed(1)}`);
   if(r.grip_piece)p.push(`gripp = '${r.grip_piece}'`);

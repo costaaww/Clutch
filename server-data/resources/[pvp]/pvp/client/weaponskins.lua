@@ -110,7 +110,7 @@ local function placePart(part, a, barrel)
     elseif kind == 'fl_' then
         -- a lanterna grande já está virada para a direita da arma; do lado esquerdo vira-se 180° (sem depender do sentido das rotações)
         return a.flash, (a.side == 1) and vec3(180.0, 0.0, 0.0) or ZERO
-    elseif part == 'grip' then
+    elseif part:sub(1, 4) == 'grip' then
         return a.grip, ZERO
     elseif part:sub(1, 4) == 'drum' and a.magwell then
         return a.magwell, ZERO
@@ -148,7 +148,7 @@ local function layout(o, list)
     if a.magp and not mag then out[#out + 1] = { a.magp, ZERO, ZERO, true } end
     if a.gripp then
         local grip = false
-        for _, p in ipairs(list) do if p == 'grip' then grip = true end end
+        for _, p in ipairs(list) do if p:sub(1, 4) == 'grip' then grip = true end end
         if not grip then out[#out + 1] = { a.gripp, ZERO, ZERO } end
     end
     for _, p in ipairs(list) do
@@ -248,6 +248,11 @@ local function drop(ped)
     if not r then return end
     WS.rigs[ped] = nil
     hide(r.gun, false)
+    if DoesEntityExist(r.gun) then -- os acessórios normais voltam a ver-se
+        for _, obj in ipairs(GetGamePool('CObject')) do
+            if GetEntityAttachedTo(obj) == r.gun then ResetEntityAlpha(obj) end
+        end
+    end
     destroy(r.obj)
 end
 
@@ -344,13 +349,31 @@ CreateThread(function()
     end
 end)
 
+-- Os carregadores e acessórios normais do GTA são objetos à parte, presos à arma (e à mão ao recarregar):
+-- escondem-se para não aparecerem ao lado das peças da skin (ex.: dois carregadores na mão ao recarregar).
+local lastScan = 0
+local function hideExtras(ped, r)
+    local ours = { [r.obj.body] = true }
+    for _, e in ipairs(r.obj.parts) do ours[e] = true end
+    for _, e in ipairs(r.obj.spins) do ours[e.ent] = true end
+    for _, obj in ipairs(GetGamePool('CObject')) do
+        if not ours[obj] then
+            local att = GetEntityAttachedTo(obj)
+            if att == r.gun or (att == ped and IsPedReloading(ped)) then SetEntityAlpha(obj, 0, false) end
+        end
+    end
+end
+
 CreateThread(function()
     while true do
         local busy = false
-        for _, r in pairs(WS.rigs) do
+        local scan = GetGameTimer() - lastScan > 500
+        if scan then lastScan = GetGameTimer() end
+        for ped, r in pairs(WS.rigs) do
             if DoesEntityExist(r.gun) and DoesEntityExist(r.obj.body) then
                 busy = true
                 hide(r.gun, true) -- o jogo volta a mostrar a arma em algumas ações
+                if scan or IsPedReloading(ped) then hideExtras(ped, r) end
                 animate(r.obj)
             end
         end

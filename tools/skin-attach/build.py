@@ -64,56 +64,65 @@ def uv_box(bm):
 
 
 VAN = os.path.normpath(os.path.join(HERE, '..', 'van'))  # GTA models extracted by extract.py
-DRUMS = {'drum_pdw': 'w_sb_pdw_boxmag', 'drum_sc': 'w_ar_specialcarbine_boxmag'}  # the GTA drums, retextured with the theme
-_drum_cache = {}
+# GTA attachments retextured with the theme. The geometry keeps the GTA position relative to the gun:
+# drums relative to where the magazine comes out of the receiver, grips relative to the bottom of the handguard
+# (vanbones.json: GTA bones and surfaces in the skin frame, from vb.py). New names when the shape changes (cache).
+VB = json.load(open(os.path.join(HERE, 'vanbones.json')))
+VANILLA = {
+    'drum3_pdw': ('w_sb_pdw_boxmag', 'w_sb_pdw_mag1', ['combatpdw']),
+    'drum3_sc': ('w_ar_specialcarbine_boxmag', 'w_ar_specialcarbine_mag1', ['specialcarbine']),
+    'gripv': ('w_at_ar_afgrip', None, ['combatpdw', 'specialcarbine', 'bullpuprifle']),
+    'gripv2': ('w_at_afgrip_2', None, ['bullpuprifle_mk2', 'specialcarbine_mk2']),
+}
+DRUMS = VANILLA  # (kept name: make() checks it)
 
 
-def vanilla_drum(bm, name):
-    """Copy the GTA drum geometry into bm: origin at the centre of its neck, 2 cm below the top (that part sits inside the gun)."""
-    if name not in _drum_cache:
-        before = set(bpy.data.objects)
-        bpy.ops.sollumz.import_assets(directory=VAN, files=[{'name': name + '.ydr'}])
-        new = [o for o in bpy.data.objects if o not in before]
-        meshes = [o for o in new if o.type == 'MESH']
-        ob = max(meshes, key=lambda o: len(o.data.vertices))
-        tmp = bmesh.new()
-        tmp.from_mesh(ob.data)
-        tmp.transform(ob.matrix_world)
+def load_geo(name):
+    before = set(bpy.data.objects)
+    bpy.ops.sollumz.import_assets(directory=VAN, files=[{'name': name + '.ydr'}])
+    new = [o for o in bpy.data.objects if o not in before]
+    ob = max((o for o in new if o.type == 'MESH'), key=lambda o: len(o.data.vertices))
+    tmp = bmesh.new()
+    tmp.from_mesh(ob.data)
+    tmp.transform(ob.matrix_world.copy())
+    for o in new:
+        bpy.data.objects.remove(o)
+    return tmp, None
+
+
+def vanilla_part(bm, part):
+    if part not in _drum_cache:
+        model, mag, weapons = VANILLA[part]
+        tmp, _ = load_geo(model)
         area = collections.Counter()
         for f in tmp.faces:
             area[f.material_index] += f.calc_area()
         rank = {mi: r for r, (mi, _) in enumerate(area.most_common())}
         for f in tmp.faces:
             f.material_index = [MAIN, SEC, ACC, DARK, TER][min(rank[f.material_index], 4)]
-        zmax = max(v.co.z for v in tmp.verts)
-        neck = [v.co for v in tmp.verts if v.co.z > zmax - 0.02]
-        nx = (min(c.x for c in neck) + max(c.x for c in neck)) / 2
-        nw = max(c.x for c in neck) - min(c.x for c in neck)
-        ny = max(c.y for c in neck) - min(c.y for c in neck)
-        # the drum sits right under the gun, like in GTA: only 5 mm of the neck shows above the drum body
-        top = zmax - 0.02
-        z = zmax - 0.005
-        while z > zmax - 0.12:
-            sl = [v.co for v in tmp.verts if abs(v.co.z - z) < 0.003]
-            if sl and (max(c.x for c in sl) - min(c.x for c in sl) > nw * 1.6 or max(c.y for c in sl) - min(c.y for c in sl) > ny * 1.6):
-                top = z + 0.005
-                break
-            z -= 0.002
+        if mag:  # drum: origin where the GTA magazine comes out of the receiver
+            w = VB[weapons[0]]
+            e = w['recv_bottom_at_clip_s'] - w['clip_s'][2]
+            m, _ = load_geo(mag)
+            sl = [v.co.x for v in m.verts if abs(v.co.z - e) < 0.006] or [v.co.x for v in m.verts]
+            m.free()
+            off = Vector(((min(sl) + max(sl)) / 2, 0, e))
+        else:  # grip: origin at the bottom of the GTA handguard, above the grip bone
+            hs = [VB[w]['hg_bottom_at_grip_s'] - VB[w]['grip_s'][2] for w in weapons]
+            off = Vector((0, 0, sum(hs) / len(hs)))
         for v in tmp.verts:
-            v.co -= Vector((nx, 0, top))
-        me = bpy.data.meshes.new(name + '_geo')
+            v.co -= off
+        me = bpy.data.meshes.new(part + '_geo')
         tmp.to_mesh(me)
         tmp.free()
-        for o in new:
-            bpy.data.objects.remove(o)
-        _drum_cache[name] = me
-    bm.from_mesh(_drum_cache[name])
+        _drum_cache[part] = me
+    bm.from_mesh(_drum_cache[part])
 
 
 def make(part, theme, roles):
     bm = bmesh.new()
     if part in DRUMS:
-        vanilla_drum(bm, DRUMS[part])
+        vanilla_part(bm, part)
     else:
         PARTS[part](bm, theme)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00001)

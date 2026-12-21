@@ -14,7 +14,7 @@ def place(part, a, on=()):
         return list(a['sight']), (0, 0, 0)
     if part.startswith('fl_'):
         return list(a['flash']), ((180, 0, 0) if a.get('flash_side', 0) == 1 else (0, 0, 0))  # fl_l already hangs to -Y
-    if part == 'grip':
+    if part.startswith('grip'):
         return list(a['grip']), (0, 0, 0)
     # mags and drum
     m = list(a['mag'])
