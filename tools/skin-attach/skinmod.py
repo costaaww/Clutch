@@ -119,7 +119,7 @@ for model in models:
         bm.faces.ensure_lookup_table()
         mz = [f for f in bm.faces if f.index not in remove and all(v.co.x > cut - 0.0005 and abs(v.co.y) < 0.045 and abs(v.co.z - bz) < 0.045 for v in f.verts)]
         rec['muzzle_cut'] = round(cut, 4)
-        rec['muzzle_piece'] = 'w_vg_pc3_mz_' + model[5:]
+        rec['muzzle_piece'] = 'w_vg_pc4_mz_' + model[5:]
         r, bb = piece(bm, mz, rec['muzzle_piece'], None)
         rec['mzbb'] = bb
         remove |= set(f.index for f in mz)
@@ -175,16 +175,18 @@ for model in models:
                 bmesh.ops.bisect_plane(bm, geom=list(set([e for f in near for e in f.edges] + near + [v for f in near for v in f.verts])), plane_co=(0, 0, zcut), plane_no=(0, 0, 1))
                 bm.faces.index_update()
                 bm.faces.ensure_lookup_table()
+            # half width of the mag + margin: keeps straps and slings that pass beside the mag in the body
+            YW = 0.05 if grip_mag else (a['mag_size'][1] or 0.03) / 2 + 0.008
             def in_band(p):
                 cx = bx + k * (p.z - bzm)
-                return abs(p.x - cx) < L / 2 + 0.008 and abs(p.y) < 0.05 and p.z < zcut + 0.08
+                return abs(p.x - cx) < L / 2 + 0.008 and abs(p.y) < YW and p.z < zcut + 0.08
             # by the face centre: long faces that go up into the receiver come with the mag (only their lower end stretches)
             mf = [f for f in bm.faces if f.index not in remove and f.calc_center_median().z < zcut
                   and all(in_band(v.co) for v in f.verts)]
             # plus loose bits of the base plate well below the cut that stick out of the band (the mag is tilted)
             def low_band(p):
                 cx = bx + k * (p.z - bzm)
-                return p.z < zcut - 0.02 and abs(p.x - cx) < L / 2 + 0.03 and abs(p.y) < 0.05
+                return p.z < zcut - 0.02 and abs(p.x - cx) < L / 2 + 0.03 and abs(p.y) < YW
             got = set(f.index for f in mf)
             mf += [f for f in bm.faces if f.index not in remove and f.index not in got and all(low_band(v.co) for v in f.verts)]
             rec['zcut'] = round(zcut, 4)
@@ -201,8 +203,8 @@ for model in models:
             if topx:
                 rec['opening'] = [round(min(topx), 4), round(max(topx), 4)]
                 rec['magwell'] = [round((min(topx) + max(topx)) / 2, 4), 0, round(zcut, 4)]  # centre of the opening
-            rec['mag_piece'] = 'w_vg_pc3_mag_' + model[5:]
-            rec['magx'] = 'w_vg_at4_magx_' + model[5:]
+            rec['mag_piece'] = 'w_vg_pc4_mag_' + model[5:]
+            rec['magx'] = 'w_vg_at5_magx_' + model[5:]
             r1, rec['magbb'] = piece(bm, mf, rec['mag_piece'], None)
             # stretch along the magazine's own axis (from the centre of its top to the centre of its bottom),
             # so the extended mag keeps the line of the normal one and sits in the opening
@@ -215,6 +217,12 @@ for model in models:
             axis = (top_c - bot_c).normalized()
             rec['magaxis'] = [round(axis.x, 3), round(axis.z, 3)]
             def st(co):
+                if grip_mag:  # pistols: the grip is cut flat, so stretch straight down following the grip's lean
+                    d = zcut - co.z
+                    if d <= 0:
+                        return co
+                    nz = zcut - d * stretch
+                    return Vector((co.x + k * (nz - co.z), co.y, nz))
                 along = (top_c - co).dot(axis)  # how far below the top, along the mag
                 if along <= 0:
                     return co
@@ -231,7 +239,7 @@ for model in models:
         gf = [f for f in bm.faces if f.index not in remove and all(v.co.z < hz - 0.006 and 0.12 < v.co.x < 0.30 and abs(v.co.y) < 0.04 for v in f.verts)]
         if gf:
             xs_ = [v.co.x for f in gf for v in f.verts]
-            rec['grip_piece'] = 'w_vg_pc3_grip_' + model[5:]
+            rec['grip_piece'] = 'w_vg_pc4_grip_' + model[5:]
             rec['grip'] = [round((min(xs_) + max(xs_)) / 2, 4), 0, hz]
             r, rec['gripbb'] = piece(bm, gf, rec['grip_piece'], None)
             remove |= set(f.index for f in gf)
@@ -244,7 +252,7 @@ for model in models:
     for o in bpy.data.objects:  # pieces are exported; drop them before exporting the core
         if o.name.startswith('w_vg_pc') or o.name.startswith('w_vg_at'):
             bpy.data.objects.remove(o)
-    rec['core'] = 'w_vg_cr3_' + model[5:]
+    rec['core'] = 'w_vg_cr4_' + model[5:]
     drawable.name = rec['core']
     bb_ = [v.co for v in ob.data.vertices]
     rec['corebb'] = ([min(q[i] for q in bb_) for i in range(3)], [max(q[i] for q in bb_) for i in range(3)])
