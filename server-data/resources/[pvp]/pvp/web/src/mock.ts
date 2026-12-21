@@ -2,13 +2,26 @@
 import { emitNui } from './hooks/useNui'
 import type { FriendsData, GameState, LobbyOpen, Match, PassData, Rank, Result, ShopData, ShopItem, LoadoutWeapon } from './types'
 
-const rank = (id: string, name: string, color: string, mmr: number, division: number, progress: number): Rank => ({
-  id, name, color, mmr, min: 0, division, divisionLabel: ['I', 'II', 'III'][division - 1], progress, toNext: 40,
-})
+// Os mesmos limites de shared/ranks.lua (sem divisões): o rank de exemplo sai sempre do MMR.
+export const MOCK_RANKS = [
+  { id: 'bronze', name: 'Bronze', color: '#c9824f', min: 0, max: 149 },
+  { id: 'silver', name: 'Prata', color: '#b9c6d3', min: 150, max: 349 },
+  { id: 'gold', name: 'Ouro', color: '#f2c14e', min: 350, max: 599 },
+  { id: 'platinum', name: 'Platina', color: '#4fd1c5', min: 600, max: 899 },
+  { id: 'diamond', name: 'Diamante', color: '#7b8cff', min: 900, max: 1249 },
+  { id: 'emerald', name: 'Esmeralda', color: '#3ddc84', min: 1250, max: 1649 },
+  { id: 'master', name: 'Mestre', color: '#d56bff', min: 1650 },
+]
+export const rankOf = (mmr: number): Rank => {
+  const r = [...MOCK_RANKS].reverse().find(x => mmr >= x.min) ?? MOCK_RANKS[0]
+  return r.max === undefined ? { ...r, mmr, progress: 1 } : { ...r, mmr, progress: (mmr - r.min) / (r.max + 1 - r.min), toNext: r.max + 1 - mmr }
+}
+/** Assinatura antiga dos exemplos: só o MMR conta. */
+const rank = (_id: string, _name: string, _color: string, mmr: number, ..._rest: number[]): Rank => rankOf(mmr)
 
 
 let data: LobbyOpen
-const PREVIEW_SKIP_NAME = ['resultado', 'aba'].some(k => new URLSearchParams(window.location.search).has(k))
+const PREVIEW_SKIP_NAME = ['resultado', 'aba', 'emblemas'].some(k => new URLSearchParams(window.location.search).has(k))
 
 /** Simula as respostas do servidor no browser: procura → partida → banimentos. */
 const skin = (weapon: string, weaponLabel: string, theme: string, label: string, rarity: string, color: string, price: number, owned = false): ShopItem =>
@@ -280,11 +293,11 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
   } else if (event === 'ranking:get') {
     const names = ['Nyx', 'Vortex', 'Kaze', 'Sara', 'Duarte', 'Miguel', 'Rafa', 'Inês', 'Leo', 'Bruno', 'Marta', 'Zé', 'Hugo', 'Rita']
     const top = names.map((name, i) => {
-      const mmr = 2950 - i * 140
+      const mmr = 1980 - i * 118
       const tier = mmr >= 2800 ? ['master', 'Mestre', '#d05cff'] : mmr >= 2400 ? ['emerald', 'Esmeralda', '#34d17d'] : mmr >= 2000 ? ['diamond', 'Diamante', '#7d8cff'] : ['platinum', 'Platina', '#46c1c4']
       return { position: i + 1, name, mmr, wins: 60 - i * 3, losses: 20 + i, rank: rank(tier[0], tier[1], tier[2], mmr, 1 + (i % 3), 0.5) }
     })
-    return { ok: true, top, me: { ...top[0], position: 87, name: 'Tomás', mmr: data.profile.mmr, self: true }, profile: data.profile, season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 } } as Result
+    return { ok: true, top, me: { ...top[0], position: 87, name: 'Tomás', mmr: data.profile.mmr, rank: rankOf(data.profile.mmr), self: true }, profile: data.profile, season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 } } as Result
   } else if (event === 'loadout:get') {
     return { ok: true, weapons: mockLoadout, maxLevel: 10 } as Result
   } else if (event === 'tournament:loadoutGet') { // Loadout do torneio: armas do torneio, tudo desbloqueado
@@ -573,9 +586,9 @@ export function loadMock() {
       name: 'Jogador #1',
       needsName: !PREVIEW_SKIP_NAME, // pré-visualizações do Ranking (?resultado, ?aba=ranking) saltam o nome
       coins: 2450,
-      mmr: 1340,
-      rank: rank('gold', 'Ouro', '#e6b84a', 1340, 2, 0.4),
-      stats: { wins: 48, losses: 31, kills: 812, deaths: 604, assists: 210, matches: 79, bestStreak: 7, peakMmr: 1410, winRate: 60.8, kd: 1.34 },
+      mmr: 420,
+      rank: rankOf(420),
+      stats: { wins: 48, losses: 31, kills: 812, deaths: 604, assists: 210, matches: 79, bestStreak: 7, peakMmr: 465, winRate: 60.8, kd: 1.34 },
     },
     party: {
       id: 1,
@@ -592,15 +605,7 @@ export function loadMock() {
       { id: '2v2', label: '2v2', teamSize: 2, description: 'Dupla contra dupla. Comunicação e trocas rápidas decidem cada ronda.' },
       { id: '5v5', label: '5v5', teamSize: 5, description: 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 4 rondas vence.' },
     ],
-    ranks: [
-      { id: 'bronze', name: 'Bronze', color: '#b8784a', min: 0, max: 799 },
-      { id: 'silver', name: 'Prata', color: '#b4bec8', min: 800, max: 1199 },
-      { id: 'gold', name: 'Ouro', color: '#e6b84a', min: 1200, max: 1599 },
-      { id: 'platinum', name: 'Platina', color: '#46c1c4', min: 1600, max: 1999 },
-      { id: 'diamond', name: 'Diamante', color: '#7d8cff', min: 2000, max: 2399 },
-      { id: 'emerald', name: 'Esmeralda', color: '#34d17d', min: 2400, max: 2799 },
-      { id: 'master', name: 'Mestre', color: '#d05cff', min: 2800 },
-    ],
+    ranks: MOCK_RANKS,
   }
 
   const members = data.party.members.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, rank: m.rank }))
@@ -629,7 +634,7 @@ export function loadMock() {
 // Pré-visualização: K simula a minha morte e mostra o relatório de combate (no jogo vem do servidor).
 window.addEventListener('keydown', e => {
   if (e.key !== 'k' || !mockGame) return
-  const r = { id: 'gold', name: 'Ouro', color: '#e6b84a', mmr: 1480, division: 3, divisionLabel: 'III', progress: 0.4 }
+  const r = rankOf(1480)
   emitNui('game:spectate', { name: 'Kaze' })
   emitNui('game:combat', {
     killedBy: { name: 'Nyx', mmr: 1480, rank: r, weapon: 'specialcarbine' },
@@ -862,17 +867,17 @@ if (mockResultKind) {
     if (!data) return
     clearInterval(wait)
     const win = mockResultKind !== 'derrota'
-    const full = (r: Rank, min: number, toNext: number) => ({ ...r, min, toNext })
-    const before = win ? full(rank('silver', 'Prata', '#b4bec8', 742, 3, 0.9), 500, 8) : full(rank('platinum', 'Platina', '#46c1c4', 1012, 1, 0.14), 1000, 72)
-    const after = win ? full(rank('gold', 'Ouro', '#e6b84a', 775, 1, 0.3), 750, 59) : full(rank('gold', 'Ouro', '#e6b84a', 992, 3, 0.9), 750, 8)
+    // Mesma conta que o servidor (Game.MmrBreakdown + Ranks.Performance): vitória 135 → 175 (Bronze → Prata), derrota 610 → 599 (Platina → Ouro).
+    const before = rankOf(win ? 135 : 610)
+    const after = rankOf(win ? 175 : 599)
     const players = ['Tomás', 'Rafa', 'Inês', 'Kaze', 'Leo'].map((name, i) => ({ id: i === 0 ? 1 : 40 + i, name, alive: true, kills: 7 - i, deaths: 3 + i % 2, assists: i, money: 0, mvp: win && i === 0 }))
     const enemies = ['Nyx', 'Vortex', 'Duarte', 'Sara', 'Miguel'].map((name, i) => ({ id: 60 + i, name, alive: true, kills: 5 - i, deaths: 4, assists: 1, money: 0, mvp: !win && i === 0 }))
     emitNui('game:result', {
       won: win, winner: win ? 'attackers' : 'defenders', myTeam: 'attackers', score: win ? { attackers: 13, defenders: 9 } : { attackers: 8, defenders: 13 },
       map: 'Pedreira', mode: '5v5', mmrBefore: before.mmr, mmrAfter: after.mmr, rankBefore: before, rank: after,
       mmrLines: win
-        ? [{ label: 'Vitória', value: 25 }, { label: 'Abates ({0})', arg: 7, value: 7 }, { label: 'MVP da partida', value: 3 }, { label: 'Limite do bónus ({0})', arg: 8, value: -2 }]
-        : [{ label: 'Derrota', value: -20 }],
+        ? [{ label: 'Vitória', value: 28 }, { label: 'Abates ({0})', arg: 7, value: 7 }, { label: 'Assistências ({0})', arg: 2, value: 1 }, { label: 'Headshots ({0})', arg: 4, value: 1 }, { label: 'Dano ({0})', arg: 1284, value: 2 }, { label: 'MVP da partida', value: 4 }, { label: 'Acima da média da equipa', value: 3 }, { label: 'Limite do bónus ({0})', arg: 12, value: -6 }]
+        : [{ label: 'Derrota', value: -20 }, { label: 'Abates ({0})', arg: 4, value: 4 }, { label: 'Assistências ({0})', arg: 3, value: 1 }, { label: 'Dano ({0})', arg: 702, value: 1 }, { label: 'Acima da média da equipa', value: 3 }],
       stats: win ? { kills: 7, deaths: 3, assists: 2, headshots: 4, damage: 1284, mvp: true } : { kills: 4, deaths: 6, assists: 3, headshots: 1, damage: 702, mvp: false },
       xp: win ? 250 : 100,
       drops: win ? mockDrops(2) : undefined,

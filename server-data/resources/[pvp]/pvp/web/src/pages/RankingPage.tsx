@@ -31,6 +31,26 @@ const DEMO_BLOCKS = [
 ]
 const DEMO_FLOOR = 0.596
 
+/** Faixa de MMR de um rank, ex.: "150–349" ou "1650+". */
+const mmrRange = (r: RankDef) => (r.max !== undefined ? `${r.min}–${r.max}` : `${r.min}+`)
+
+/** Só no browser: ?emblemas mostra todos os emblemas em grande (prints). */
+const SHOW_BADGES = isBrowser && new URLSearchParams(window.location.search).has('emblemas')
+
+function BadgeSheet({ ranks }: { ranks: RankDef[] }) {
+  return (
+    <div className="rk-badge-sheet">
+      {ranks.map(r => (
+        <div key={r.id} className="rk-badge-card" style={{ ['--rc' as string]: r.color }}>
+          <RankBadge rank={r} size={176} />
+          <b>{t(r.name)}</b>
+          <span className="mono">{mmrRange(r)} MMR</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 const winRate = (e: LeaderboardEntry) => (e.wins + e.losses ? Math.round((e.wins / (e.wins + e.losses)) * 100) : 0)
 /** Quantos lugares acima e abaixo do jogador mostra a vista "Perto de mim". */
 const NEAR = 5
@@ -100,6 +120,7 @@ export function RankingPage({ profile, ranks, run }: Props) {
     // Cor do rank com transparência em hex de 8 dígitos (o CEF do FiveM pode não ter color-mix).
     <div className="rk" style={{ ['--rank' as string]: rank.color, ['--rank-soft' as string]: `${rank.color}24` }}>
       {isBrowser && <DemoStage />}
+      {SHOW_BADGES && <BadgeSheet ranks={ranks} />}
 
       {/* Pódio: nome, rank e MMR por cima de cada lugar; número grande na frente de cada plataforma. */}
       <div className="rk-podium">
@@ -134,6 +155,16 @@ export function RankingPage({ profile, ranks, run }: Props) {
           <span className="rk-kicker">{t('Classificação geral')}</span>
           <h2>Ranking</h2>
           {board?.season && <span className="rk-season">{t(board.season.name)} · {t('Termina em {0}', timeLeft(board.season.endsIn))}</span>}
+          {/* Escada de ranks: todos os ranks com o MMR de cada um; o teu destacado. */}
+          <ol className="rk-ladder">
+            {[...ranks].reverse().map(r => (
+              <li key={r.id} className={r.id === rank.id ? 'current' : ''} style={{ ['--rc' as string]: r.color }}>
+                <RankBadge rank={r} size={34} />
+                <span className="rk-ladder-name">{t(r.name)}</span>
+                <span className="rk-ladder-mmr mono">{mmrRange(r)}</span>
+              </li>
+            ))}
+          </ol>
         </div>
 
         <section className="rk-me">
@@ -147,7 +178,7 @@ export function RankingPage({ profile, ranks, run }: Props) {
             <div className="rk-me-sub">
               <span><span className="mono">{rank.mmr}</span> MMR</span>
               <span>{rank.toNext !== undefined
-                ? <><span className="mono">{rank.toNext}</span> {t('para a próxima divisão')}</>
+                ? <><span className="mono">{rank.toNext}</span> {t('para o próximo rank')}</>
                 : t('Rank máximo alcançado')}</span>
             </div>
             <div className="rk-me-foot">

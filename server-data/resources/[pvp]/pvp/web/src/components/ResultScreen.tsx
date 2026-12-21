@@ -1,6 +1,6 @@
 import { t } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { GameResult, MatchDrop, Rank, Result } from '../types'
+import type { GameResult, MatchDrop, Rank, RankDef, Result } from '../types'
 import { isBrowser } from '../hooks/useNui'
 import { FlagIcon } from './Icons'
 import { ReportModal } from './ReportModal'
@@ -12,6 +12,8 @@ interface Props {
   result: GameResult
   selfId: number
   reasons: { id: string; label: string }[]
+  /** Lista dos ranks (Config/shared/ranks.lua, vem no lobby): o rank seguinte no fim da barra. */
+  ranks?: RankDef[]
   run: (event: string, data?: object) => Promise<Result>
   onClose: () => void
 }
@@ -76,7 +78,7 @@ interface RankFrame { pct: number; trail: number; rank: Rank; mmr: number; shown
 /** Estado da barra no instante ms (função pura: o mesmo instante dá sempre o mesmo frame). */
 function rankFrame(before: Rank, after: Rank, mmrBefore: number, mmrAfter: number, ms: number): RankFrame {
   const delta = mmrAfter - mmrBefore
-  const crossed = before.id !== after.id || (before.division ?? 0) !== (after.division ?? 0)
+  const crossed = before.id !== after.id
   const up = delta >= 0
   const p0 = clamp01(before.progress), p1 = clamp01(after.progress)
   const total = crossed ? RANK_A + RANK_PAUSE + RANK_B : RANK_FILL
@@ -100,8 +102,8 @@ function rankFrame(before: Rank, after: Rank, mmrBefore: number, mmrAfter: numbe
   return { pct, trail: up ? pct : start, rank: after, mmr, shown, swapped: true, done: e >= total }
 }
 
-/** Rank em destaque: emblema, divisão, barra a encher/esvaziar com o MMR ganho ou perdido e a subida/descida. */
-function RankProgress({ before, after, mmrBefore, mmrAfter }: { before: Rank; after: Rank; mmrBefore: number; mmrAfter: number }) {
+/** Rank em destaque: emblema, nome, barra a encher/esvaziar com o MMR ganho ou perdido e a subida/descida. */
+function RankProgress({ before, after, mmrBefore, mmrAfter, ranks }: { before: Rank; after: Rank; mmrBefore: number; mmrAfter: number; ranks: RankDef[] }) {
   const [ms, setMs] = useState(Number.isFinite(FROZEN) ? FROZEN : 0)
   const startRef = useRef(0)
   useEffect(() => {
@@ -120,23 +122,21 @@ function RankProgress({ before, after, mmrBefore, mmrAfter }: { before: Rank; af
   const f = rankFrame(before, after, mmrBefore, mmrAfter, ms)
   const delta = mmrAfter - mmrBefore
   const up = delta >= 0
-  const tierChanged = before.id !== after.id
-  const crossed = tierChanged || (before.division ?? 0) !== (after.division ?? 0)
-  const label = !crossed ? '' : tierChanged ? t(up ? 'Promovido a {0}' : 'Despromovido para {0}', t(after.name))
-    : t(up ? 'Subiste de divisão' : 'Desceste de divisão')
+  const label = before.id === after.id ? '' : t(up ? 'Promovido a {0}' : 'Despromovido para {0}', t(after.name))
   const r = f.rank
-  const toNext = f.done ? r.toNext : undefined
+  // Rank seguinte (da lista do lobby): emblema e nome no fim da barra.
+  const next = ranks[ranks.findIndex(x => x.id === r.id) + 1]
 
   return (
     <section className={`rsr ${up ? 'up' : 'down'} ${f.swapped ? 'swapped' : ''}`} style={{ '--rc': r.color } as React.CSSProperties}>
-      <div className="rsr-badge" key={`${r.id}${r.division ?? 0}`}>
+      <div className="rsr-badge" key={r.id}>
         <RankBadge rank={r} size={118} />
       </div>
       <div className="rsr-main">
         <div className="rsr-top">
           <div className="rsr-title">
             <span className="rsr-kicker">{t('Rank competitivo')}</span>
-            <b className="rsr-name" key={r.id + (r.division ?? 0)}>{t(r.name)} {r.divisionLabel}</b>
+            <b className="rsr-name" key={r.id}>{t(r.name)}</b>
           </div>
           <div className={`rsr-delta mono ${up ? 'up' : 'down'}`}>
             <b>{signed(f.shown)}</b><small>MMR</small>
@@ -147,23 +147,32 @@ function RankProgress({ before, after, mmrBefore, mmrAfter }: { before: Rank; af
           <i className="rsr-fill" style={{ width: `${f.pct * 100}%` }} />
           <span className="rsr-head" style={{ left: `${f.pct * 100}%` }} />
         </div>
+        <div className="rsr-scale mono">
+          <span>{r.min}</span>
+          {r.max !== undefined && <span>{r.max + 1}</span>}
+        </div>
         <div className="rsr-foot">
           <span className="mono rsr-mmr">{f.mmr} MMR</span>
           {f.swapped && label && <span className={`rsr-change ${up ? 'up' : 'down'}`}>{label}</span>}
-          <span className="rsr-next">{toNext !== undefined && toNext > 0 ? t('faltam {0} para subir', toNext) : r.toNext === undefined && f.done ? t('Rank máximo') : ''}</span>
+          {f.done && (next && r.toNext !== undefined
+            ? <span className="rsr-next">{t('Faltam {0} para', r.toNext)} <RankBadge rank={next} size={20} /> <b style={{ color: next.color }}>{t(next.name)}</b></span>
+            : r.toNext === undefined ? <span className="rsr-next">{t('Rank máximo')}</span> : null)}
         </div>
       </div>
     </section>
   )
 }
 
-export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
+export function ResultScreen({ result, selfId, reasons, ranks, run, onClose }: Props) {
   const [reporting, setReporting] = useState(false)
   const [details, setDetails] = useState(false)
   const others = [...result.teams.attackers, ...result.teams.defenders].filter(p => p.id !== selfId)
   const mine = result.myTeam
   const enemy = otherSide(mine)
   const delta = result.mmrAfter !== undefined && result.mmrBefore !== undefined ? result.mmrAfter - result.mmrBefore : null
+  // Bónus de desempenho = soma das linhas depois da primeira (vitória/derrota/abandono), como no servidor.
+  const lines = result.mmrLines ?? []
+  const bonus = lines.slice(1).reduce((n, l) => n + l.value, 0)
   const s = result.stats
   const hsPct = s && s.kills > 0 ? Math.round((s.headshots / s.kills) * 100) : 0
   const kd = s ? (s.deaths > 0 ? s.kills / s.deaths : s.kills).toFixed(2) : '0.00'
@@ -187,7 +196,7 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
       </header>
 
       {rank && result.mmrAfter !== undefined && result.mmrBefore !== undefined && (
-        <RankProgress before={result.rankBefore ?? rank} after={rank} mmrBefore={result.mmrBefore} mmrAfter={result.mmrAfter} />
+        <RankProgress before={result.rankBefore ?? rank} after={rank} mmrBefore={result.mmrBefore} mmrAfter={result.mmrAfter} ranks={Array.isArray(ranks) ? ranks : []} />
       )}
 
       {details ? (
@@ -223,6 +232,12 @@ export function ResultScreen({ result, selfId, reasons, run, onClose }: Props) {
                 <div><b>{s.damage}</b><small>{t('Dano')}</small></div>
                 <div><b>{hsPct}%</b><small>{t('Headshots')}</small></div>
                 <div><b>{kd}</b><small>K/D</small></div>
+              </div>
+            )}
+            {lines.length > 1 && (
+              <div className="res-perf">
+                <span>{t('Bónus de desempenho')}</span>
+                <b className={bonus >= 0 ? 'up' : 'down'}>{signed(bonus)} MMR</b>
               </div>
             )}
             {result.xp !== undefined && (

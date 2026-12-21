@@ -10,7 +10,7 @@ Este documento descreve tudo o que é preciso saber sobre o servidor **Clutch PV
 
 - Lobby 3D com o grupo, separadores e loja ao estilo Valorant/Fortnite.
 - Partidas por rondas (atacantes contra defensores) com fase de compra, economia, troca de lados ao intervalo e prolongamento.
-- Matchmaking por MMR, ranks com divisões e temporadas.
+- Matchmaking por MMR, ranks (sem divisões) e temporadas.
 - Cosméticos: skins de armas (modelos 3D com efeitos), editor de personagem, loja diária, pacotes mensais e passe de batalha.
 - Social: grupos de até 5, convites, lista de amigos, bloqueios, chat e voz de grupo, reports para o Discord.
 
@@ -76,7 +76,7 @@ pvp/
 │  ├─ config.lua             Config.* — modos, matchmaking, veto, economia, jogo, itens, vestuário, definições,
 │  │                         desafios, passe, reports, amigos, grupo, lobby, textos (Config.Text)
 │  ├─ lang.lua               idiomas: Lang.List, Lang.en (dicionário "texto pt" → "texto en"), Lang.T
-│  ├─ ranks.lua              Ranks: MMR → rank/divisão, pontos de vitória/derrota
+│  ├─ ranks.lua              Ranks: MMR → rank (sem divisões), pontos de vitória/derrota e bónus de desempenho
 │  ├─ utils.lua              Utils.Ratio, Utils.Truncate (UTF-8), Utils.Throttle (só servidor)
 │  ├─ maps.lua               Maps: lista de mapas (zona e spawns)
 │  ├─ weapons.lua            Weapons: armas das partidas, preços, categorias, pistola grátis, faca
@@ -462,7 +462,7 @@ Além disso, de 2 em 2 segundos o servidor verifica a arma na mão de cada jogad
 
 ### Fim da partida (`finishGame`)
 
-- **MMR:** vitória +25, derrota −20, abandono −70 (−20 − 50). Nunca abaixo de 0.
+- **MMR (por desempenho, `Game.MmrBreakdown` + `Ranks.Performance`):** vitória +28, derrota −20, abandono −70 (−20 − 50, sem bónus). Quem acabou a partida ganha um bónus, na vitória e na derrota: +1 por abate (máx. 8), +1 a cada 2 assistências (máx. 3), +1 a cada 3 headshots (máx. 3), +1 a cada 600 de dano (máx. 3), MVP +4, acima da média da própria equipa (abates + assistências/2) +3; total do bónus limitado a +12 (linha "Limite do bónus"). Equipa com menos jogadores perde metade. As linhas vão no `mmrLines` do resultado. Nunca abaixo de 0.
 - **MVP:** quem tem mais kills; em empate, o que tem menos mortes. Quem saiu não pode ser MVP.
 - `DB.SaveMatch` grava tudo numa **única transação**: `pvp_matches` (finished, resultado, vencedor), `pvp_match_players` (com MMR antes e depois), `pvp_stats`, `pvp_ranking` (MMR, pico, vitórias/derrotas, sequência de vitórias) e `pvp_penalties` (abandono). A mesma conta ligada duas vezes conta uma só vez.
 - Depois: `Ranking.Invalidate()`, `Progression.OnMatchFinished` (desafios e XP do passe; quem abandonou não conta), estatísticas por arma (`pvp_weapon_xp.kills/headshots/hits`) e `lastMatch` guardado em cada jogador (para reportar a partir do ecrã final).
@@ -475,20 +475,19 @@ Além disso, de 2 em 2 segundos o servidor verifica a arma na mão de cada jogad
 
 ### Ranks (`shared/ranks.lua`)
 
-- Todos começam com MMR 0 (Bronze I).
-- Cada rank tem 3 divisões (I, II, III), exceto Mestre.
+- Todos começam com MMR 0 (Bronze). **Sem divisões** (pedido do Antonio): um rank por faixa de MMR.
 
 | Rank | MMR |
 |---|---|
-| Bronze | 0–799 |
-| Prata | 800–1199 |
-| Ouro | 1200–1599 |
-| Platina | 1600–1999 |
-| Diamante | 2000–2399 |
-| Esmeralda | 2400–2799 |
-| Mestre | 2800+ |
+| Bronze | 0–149 |
+| Prata | 150–349 |
+| Ouro | 350–599 |
+| Platina | 600–899 |
+| Diamante | 900–1249 |
+| Esmeralda | 1250–1649 |
+| Mestre | 1650+ |
 
-`Ranks.FromMMR(mmr)` devolve `{ id, name, color, mmr, min, max, division, divisionLabel, progress, toNext }` e usa aritmética inteira. Tem asserts.
+`Ranks.FromMMR(mmr)` devolve `{ id, name, color, mmr, min, max, progress, toNext }` (progress até ao rank seguinte). Os limites só baixaram em relação à tabela antiga (assert): ninguém desceu de rank com a mudança. Emblemas em `web/src/components/RankBadge.tsx` (SVG próprios, um por rank; `?aba=ranking&emblemas` no `npm run dev` mostra-os todos).
 
 ### Ranking
 

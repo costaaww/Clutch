@@ -1413,30 +1413,39 @@ end
 
 --- Pontos aplicados no fim da partida, linha a linha (para o ecrã final) e o total.
 --- { { label, value, arg? } }: label é texto da NUI (traduzido lá); arg entra no {0}.
+--- s = { kills, assists, headshots, damage, mvp, aboveTeam } (estatísticas do servidor nesta partida).
+--- Desempenho (Ranks.Performance): cada parte tem limite e o total também (Max); conta na vitória e na derrota
+--- (quem joga bem ganha mais e perde menos), nunca no abandono.
 --- short: a equipa do jogador tinha menos jogadores (partida alternativa, ex.: 5v4) — perde só ShortTeamLoss dos pontos.
-function Game.MmrBreakdown(won, abandoned, kills, mvp, short)
+function Game.MmrBreakdown(won, abandoned, s, short)
+    s = s or {}
     local lines = { { label = abandoned and 'Abandono' or won and 'Vitória' or 'Derrota', value = Game.MmrDelta(won, abandoned) } }
     if short and not won and not abandoned then
         lines[1] = { label = 'Derrota (equipa com menos jogadores)', value = -math.floor(Ranks.LossPoints * (Config.Matchmaking.ShortTeamLoss or 1) + 0.5) }
     end
     local total = lines[1].value
-    if not abandoned then
-        local perf, bonus = Ranks.Performance, 0
-        if kills > 0 then
-            lines[#lines + 1] = { label = 'Abates ({0})', arg = kills, value = kills * perf.PerKill }
-            bonus = bonus + kills * perf.PerKill
+    if abandoned then return lines, total end
+
+    local P, bonus = Ranks.Performance, 0
+    local function add(label, arg, value)
+        if value > 0 then
+            lines[#lines + 1] = { label = label, arg = arg, value = value }
+            bonus = bonus + value
         end
-        if mvp then
-            lines[#lines + 1] = { label = 'MVP da partida', value = perf.Mvp }
-            bonus = bonus + perf.Mvp
-        end
-        if bonus > perf.Max then
-            lines[#lines + 1] = { label = 'Limite do bónus ({0})', arg = perf.Max, value = perf.Max - bonus }
-            bonus = perf.Max
-        end
-        total = total + bonus
     end
-    return lines, total
+    local kills, assists, hs = math.floor(s.kills or 0), math.floor(s.assists or 0), math.floor(s.headshots or 0)
+    local damage = math.floor(s.damage or 0)
+    add('Abates ({0})', kills, math.min(P.KillsMax, kills * P.PerKill))
+    add('Assistências ({0})', assists, math.min(P.AssistsMax, assists // P.AssistsPer))
+    add('Headshots ({0})', hs, math.min(P.HeadshotsMax, hs // P.HeadshotsPer))
+    add('Dano ({0})', damage, math.min(P.DamageMax, damage // P.DamagePer))
+    if s.mvp then add('MVP da partida', nil, P.Mvp) end
+    if s.aboveTeam then add('Acima da média da equipa', nil, P.AboveTeam) end
+    if bonus > P.Max then
+        lines[#lines + 1] = { label = 'Limite do bónus ({0})', arg = P.Max, value = P.Max - bonus }
+        bonus = P.Max
+    end
+    return lines, total + bonus
 end
 
 --- Admin deixa de assistir: volta ao seu bucket do lobby e fica disponível.
@@ -1533,10 +1542,22 @@ local function finishGame(game)
     end
     if mvp then mvp.mvp = true end
     local sizes = { attackers = #match.teams.attackers, defenders = #match.teams.defenders }
+    -- Média da equipa (abates + assistências / 2) de quem acabou a partida: "Acima da média da equipa" no MMR.
+    local rating = function(pl) return pl.kills + pl.assists / 2 end
+    local teamSum, teamN = { attackers = 0, defenders = 0 }, { attackers = 0, defenders = 0 }
+    for _, pl in pairs(game.players) do
+        if not pl.left then
+            teamSum[pl.side] = teamSum[pl.side] + rating(pl)
+            teamN[pl.side] = teamN[pl.side] + 1
+        end
+    end
     for _, pl in pairs(game.players) do
         local total
         local short = sizes[pl.side] < sizes[pl.side == 'attackers' and 'defenders' or 'attackers']
-        pl.mmrLines, total = Game.MmrBreakdown(pl.won, pl.left, pl.kills, pl.mvp, short)
+        local n = teamN[pl.side]
+        local aboveTeam = n > 1 and rating(pl) > 0 and rating(pl) > teamSum[pl.side] / n
+        pl.mmrLines, total = Game.MmrBreakdown(pl.won, pl.left, { kills = pl.kills, assists = pl.assists, headshots = pl.headshots,
+            damage = pl.damage, mvp = pl.mvp, aboveTeam = aboveTeam }, short)
         pl.mmrAfter = math.max(0, pl.mmrBefore + total)
         if match.tournament then -- partidas do torneio (server/tournament.lua) não mexem no MMR
             pl.mmrLines, pl.mmrAfter = { { label = 'Partida de torneio (sem MMR)', value = 0 } }, pl.mmrBefore
@@ -2163,16 +2184,21 @@ end)
 
 assert(Game.MmrDelta(true, false) == Ranks.WinPoints and Game.MmrDelta(false, false) == -Ranks.LossPoints)
 assert(Game.MmrDelta(false, true) == -(Ranks.LossPoints + Ranks.AbandonPenalty))
-do
+do -- MMR por desempenho: vitória/derrota + bónus com limites (Ranks.Performance)
     local P = Ranks.Performance
-    local _, t1 = Game.MmrBreakdown(true, false, 0, false)
-    local _, t2 = Game.MmrBreakdown(false, false, 2, false)
-    local l3, t3 = Game.MmrBreakdown(true, false, 50, true)
-    local _, t4 = Game.MmrBreakdown(false, true, 9, true)
-    local _, t5 = Game.MmrBreakdown(false, false, 0, false, true)
+    local _, t1 = Game.MmrBreakdown(true, false, {})
+    local _, t2 = Game.MmrBreakdown(false, false, { kills = 2 })
+    local l3, t3 = Game.MmrBreakdown(true, false, { kills = 50, assists = 40, headshots = 30, damage = 99999, mvp = true, aboveTeam = true })
+    local _, t4 = Game.MmrBreakdown(false, true, { kills = 9, mvp = true })
+    local _, t5 = Game.MmrBreakdown(false, false, {}, true)
+    local _, t6 = Game.MmrBreakdown(true, false, { kills = 3, assists = 5, headshots = 4, damage = 1300 })
     assert(t5 == -math.floor(Ranks.LossPoints * (Config.Matchmaking.ShortTeamLoss or 1) + 0.5), 'equipa mais pequena perde menos')
-    assert(t1 == Ranks.WinPoints and t2 == -Ranks.LossPoints + math.min(P.Max, 2 * P.PerKill))
-    assert(t3 == Ranks.WinPoints + P.Max and l3[#l3].value < 0 and t4 == -(Ranks.LossPoints + Ranks.AbandonPenalty))
+    assert(t1 == Ranks.WinPoints and t2 == -Ranks.LossPoints + 2 * P.PerKill)
+    assert(t3 == Ranks.WinPoints + P.Max and l3[#l3].value < 0, 'bónus limitado')
+    assert(t4 == -(Ranks.LossPoints + Ranks.AbandonPenalty), 'abandono sem bónus')
+    assert(t6 == Ranks.WinPoints + 3 + 2 + 1 + 2, 'abates + assistências + headshots + dano')
+    local _, lossGood = Game.MmrBreakdown(false, false, { kills = 20, mvp = true, aboveTeam = true })
+    assert(lossGood < 0 and lossGood == -Ranks.LossPoints + P.Max, 'quem joga bem perde menos, mas perde')
 end
 assert(Game.LossReward(1) == E.Loss[1] and Game.LossReward(3) == E.Loss[3] and Game.LossReward(7) == E.Loss[#E.Loss])
 do -- compras: dinheiro, troca com reembolso na mesma ronda, venda pela pistola grátis

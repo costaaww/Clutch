@@ -4143,3 +4143,26 @@ body.podium-view .watermark { display: none; }
 
 .sb-foot { padding-top: 12px; border-top: 1px solid rgba(255,255,255,.06); text-align: center; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .sb-v2-wrap, .sb-v2, .sb-row, .sb-v2::after, .sb-crown { animation: none; } }
+/* Ecrã final (ranks sem divisões): limites do rank por baixo da barra e o rank seguinte no fim. */
+.rsr-scale { display: flex; justify-content: space-between; margin-top: -6px; font-size: 11px; color: var(--muted); }
+.rsr-next { display: inline-flex; align-items: center; gap: 6px; }
+.rsr-next .rank-badge { filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .6)); }
+.rsr-next b { font-weight: 900; text-transform: uppercase; letter-spacing: .04em; }
+/* Aba Ranking: escada de ranks (sem divisões) por baixo do título. */
+.rk-ladder { list-style: none; display: flex; flex-direction: column; gap: 4px; margin-top: 18px; width: 250px; animation: res-rise .5s .15s var(--ease) both; }
+.rk-ladder li { display: flex; align-items: center; gap: 10px; padding: 3px 10px 3px 4px; background: rgba(10, 12, 17, .55); border: 1px solid transparent; border-left: 2px solid transparent; }
+.rk-ladder li.current { background: linear-gradient(90deg, rgba(255, 255, 255, .07), rgba(10, 12, 17, .6)); border-color: rgba(255, 255, 255, .08); border-left-color: var(--rc); }
+.rk-ladder-name { flex: 1; font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--rc); }
+.rk-ladder li:not(.current) .rk-ladder-name { opacity: .75; }
+.rk-ladder-mmr { font-size: 11px; color: var(--muted); }
+.rk-badge-sheet { position: fixed; inset: 0; z-index: 50; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 22px 18px; padding: 60px;
+  background: radial-gradient(ellipse at 50% 40%, #1a1f2a, #07090c 75%); }
+.rk-badge-card { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 230px; padding: 18px 10px 16px; background: rgba(255, 255, 255, .025); border: 1px solid var(--line); border-top: 2px solid var(--rc); }
+.rk-badge-card b { font-size: 20px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: var(--rc); }
+.rk-badge-card span { font-size: 12px; color: var(--muted); }
+.res-perf { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding: 10px 12px; background: rgba(255, 255, 255, .04); border-left: 2px solid var(--ok); font-size: 13px; }
+.res-perf b { font-weight: 900; }
+.res-perf b.up { color: var(--ok); }
+.res-perf b.down { color: var(--accent); }
+.res-perf + .res-xp { margin-top: 8px; }
+.res-points .res-line { padding: 5px 0; }

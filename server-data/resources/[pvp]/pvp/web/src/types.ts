@@ -9,8 +9,6 @@ export interface Rank {
   mmr: number
   min: number
   max?: number
-  division?: number
-  divisionLabel: string
   progress: number
   toNext?: number
 }
