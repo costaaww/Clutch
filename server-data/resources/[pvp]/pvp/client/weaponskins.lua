@@ -61,7 +61,7 @@ local function build(model, coords, far)
         print(('^3[pvp] skin %s não carregou (o modelo não está no jogo: faz refresh, restart pvp e volta a entrar)^7'):format(model))
         return
     end
-    local o = { skin = s, theme = s.t, spins = {} }
+    local o = { skin = s, theme = s.t, model = model, spins = {}, parts = {} }
     local function spawn(name)
         local e = CreateObjectNoOffset(joaat(name), coords.x, coords.y, coords.z, false, false, false)
         SetEntityCollision(e, false, false)
@@ -80,8 +80,105 @@ local function build(model, coords, far)
     return o
 end
 
+-- Acessórios com o tema da skin (shared/weaponattach.lua). Os acessórios normais ficam escondidos debaixo da skin,
+-- por isso cada acessório equipado ganha uma peça do tema, presa à skin no ponto certo.
+-- As skins estão partidas em peças: o corpo (o modelo da skin), a ponta do cano (mzp) e o carregador (magp).
+-- O silenciador, os freios e o cano pesado substituem a ponta do cano; o carregador alargado troca o carregador
+-- da skin por uma versão mais comprida dele (magx); o tambor encaixa no sítio do carregador (magwell).
+local ZERO = vec3(0.0, 0.0, 0.0)
+
+--- Posição e rotação (graus) da peça no referencial da skin.
+local function placePart(part, a, barrel)
+    local kind = part:sub(1, 3)
+    if kind == 'sup' or kind == 'mz_' then
+        local m = a.muzzle
+        if barrel then return vec3(m.x + SkinAttach.BarrelLen, m.y, m.z), ZERO end
+        return m, ZERO
+    elseif part == 'barrel' then
+        return a.muzzle, ZERO
+    elseif kind == 'sc_' then
+        return a.sight, ZERO
+    elseif kind == 'fl_' then
+        return a.flash, vec3((a.side or 0) * 90.0, 0.0, 0.0) -- a lanterna pende para baixo; roda para o lado da arma
+    elseif part == 'grip' then
+        return a.grip, ZERO
+    elseif part == 'drum' and a.magwell then
+        return a.magwell, vec3(0.0, a.tilt or 0.0, 0.0)
+    end
+    return vec3(a.mag.x, a.mag.y, a.mag.z + 0.004), vec3(0.0, a.tilt or 0.0, 0.0) -- carregadores: seguem a inclinação do da skin
+end
+
+--- Tipos de peça a mostrar numa skin: has(hash do componente) diz se a arma tem esse acessório.
+local function partsFor(model, has)
+    local a = SkinAttach.Anchors[model]
+    local map = a and SkinAttach.Parts[a.weapon]
+    local list = {}
+    if not map then return list end
+    for _, att in ipairs(Loadout.Weapons[a.weapon] or {}) do
+        local part = map[att.id]
+        if part and has(att.hash) then list[#list + 1] = part end
+    end
+    table.sort(list)
+    return list
+end
+
+--- Modelos a criar presos à skin: { nome, posição, rotação }, com as peças da própria skin que ficam.
+local function layout(o, list)
+    local a = SkinAttach.Anchors[o.model]
+    local out = {}
+    if not a then return out end
+    local muzzle, mag, barrel = false, false, false
+    for _, p in ipairs(list) do
+        local kind = p:sub(1, 3)
+        if kind == 'sup' or kind == 'mz_' or p == 'barrel' then muzzle = true end
+        if p == 'barrel' then barrel = true end
+        if p == 'drum' or p:sub(1, 4) == 'mag_' then mag = true end
+    end
+    if a.mzp and not muzzle then out[#out + 1] = { a.mzp, ZERO, ZERO } end
+    if a.magp and not mag then out[#out + 1] = { a.magp, ZERO, ZERO } end
+    for _, p in ipairs(list) do
+        if p:sub(1, 4) == 'mag_' and a.magx then
+            out[#out + 1] = { a.magx, ZERO, ZERO }
+        else
+            local pos, rot = placePart(p, a, barrel)
+            if pos then
+                out[#out + 1] = { ('w_vg_at_%s_%s'):format(p, o.theme), pos, rot }
+            else
+                print(('^3[pvp] acessório %s sem ponto de encaixe na skin %s^7'):format(p, o.model))
+            end
+        end
+    end
+    return out
+end
+
+--- Cria (ou troca) as peças de uma skin já criada. far: ver build().
+local function setParts(o, list, far)
+    local want = layout(o, list)
+    local names = {}
+    for i, w in ipairs(want) do names[i] = w[1] end
+    local key = table.concat(names, ',')
+    if o.partsKey == key then return end
+    for _, e in ipairs(o.parts) do if DoesEntityExist(e) then DeleteEntity(e) end end
+    o.parts, o.partsKey = {}, key
+    if not DoesEntityExist(o.body) then return end
+    local at = GetEntityCoords(o.body)
+    for _, w in ipairs(want) do
+        local name, pos, rot = w[1], w[2], w[3]
+        if loadModel(joaat(name)) and DoesEntityExist(o.body) then
+            local e = CreateObjectNoOffset(joaat(name), at.x, at.y, at.z, false, false, false)
+            SetEntityCollision(e, false, false)
+            SetEntityAsMissionEntity(e, true, true)
+            SetModelAsNoLongerNeeded(joaat(name))
+            if far then SetEntityLodDist(e, 10000) end
+            AttachEntityToEntity(e, o.body, -1, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, false, false, false, false, 2, true)
+            o.parts[#o.parts + 1] = e
+        end
+    end
+end
+
 local function destroy(o)
     if not o then return end
+    for _, e in ipairs(o.parts or {}) do if DoesEntityExist(e) then DeleteEntity(e) end end
     for _, h in ipairs(o.fx or {}) do if h then StopParticleFxLooped(h, false) end end -- false = efeito em pausa (pulse)
     for _, p in ipairs(o.spins) do if DoesEntityExist(p.ent) then DeleteEntity(p.ent) end end
     if DoesEntityExist(o.body) then DeleteEntity(o.body) end
@@ -142,6 +239,7 @@ function WS.Preview(obj, model)
     if not o then return end
     attach(o, obj)
     hide(obj, true)
+    setParts(o, partsFor(model, function(h) return HasWeaponGotWeaponComponent(obj, h) end), true)
     WS.preview = { gun = obj, model = model, obj = o, theme = o.theme }
 end
 
@@ -180,11 +278,18 @@ local function tick()
                         attach(obj, gun)
                         hide(gun, true)
                         WS.why[n.ped] = 'criada'
+                        r = WS.rigs[n.ped]
                     else
                         WS.why[n.ped] = not obj and 'o modelo não criou' or ('a arma mudou durante o carregamento (%s → %s)'):format(gun, GetCurrentPedWeaponEntityIndex(n.ped))
                         destroy(obj)
                     end
                 end
+            end
+        end
+        for ped, r in pairs(WS.rigs) do
+            if live[ped] then -- acessórios: os do jogador podem mudar com a arma na mão
+                local weapon = GetSelectedPedWeapon(ped)
+                setParts(r.obj, partsFor(r.model, function(h) return HasPedGotWeaponComponent(ped, weapon, h) end), false)
             end
         end
         for ped in pairs(WS.rigs) do if not live[ped] then drop(ped) end end

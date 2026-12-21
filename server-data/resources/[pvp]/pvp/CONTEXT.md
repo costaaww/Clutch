@@ -114,7 +114,7 @@ pvp/
 │  ├─ shop.lua               shop:get / shop:buy + saldo
 │  ├─ wardrobe.lua           editor de personagem, equipar skins, clone 3D da arma, loadout
 │  └─ weaponskins.lua        desenha as skins por cima das armas (adaptado do pack Skinforge)
-├─ stream/                   93 ficheiros: modelos .ydr das skins (w_vg_*), texturas vgt_*.ytd,
+├─ stream/                   93 ficheiros: modelos .ydr das skins (w_vg_*), texturas vgt_*.ytd; stream/attach: acessórios do tema (w_vg_at_*),
 │                            peças que rodam w_vg_p_*.ydr, skinforge.ytyp
 └─ web/                      NUI (React)
    ├─ src/App.tsx            raiz: estado global, eventos NUI, separadores, modais
@@ -593,6 +593,13 @@ Além disso, de 2 em 2 segundos o servidor verifica a arma na mão de cada jogad
   - a arma original fica com alpha 0 (não invisível, porque isso escondia também a skin);
   - há peças que rodam, luz e texturas animadas (o fumo de partículas foi removido) (vídeos em `web/public/skins/fx`, um por tema).
 - **Só muda o aspeto.** Dano, munição e recuo ficam iguais.
+- **Acessórios com o tema da skin** (`shared/weaponattach.lua`, modelos em `stream/attach`): com skin, os acessórios normais ficam escondidos debaixo dela. Por isso cada acessório equipado ganha uma peça do tema (154 modelos `w_vg_at_<peça>_<tema>`, 18 tipos de peça), presa à skin:
+  - `SkinAttach.Parts[arma][acessório]` diz o tipo de peça; `SkinAttach.Anchors[modelo]` tem os pontos de encaixe de cada skin (boca do cano, topo, lado, punho, carregador e a inclinação dele);
+  - na mão vê-se com `HasPedGotWeaponComponent` (atualiza com a arma na mão); na Loja e nos Loadouts com `HasWeaponGotWeaponComponent` no clone 3D;
+  - as peças usam as texturas `vgt_<tema>` das skins (o `stream/attach/clutch_attach.ytyp` aponta para elas), por isso o brilho animado também passa para elas;
+  - foram geradas no Blender 5.3 + Sollumz com os scripts em `tools/skin-attach` (ver o README dessa pasta).
+  - **as skins estão partidas em peças**: `stream/w_vg_<skin>.ydr` é o corpo, sem carregador nem ponta do cano. A ponta do cano (`w_vg_pc_mz_*`) só aparece sem silenciador, freio ou cano pesado. O carregador (`w_vg_pc_mag_*`) só aparece sem carregador alargado ou tambor. O carregador alargado é o próprio carregador da skin, mais comprido (`w_vg_at_magx_*`). Nas pistolas e na Micro SMG o carregador está no punho, por isso o alargado é uma peça que sai por baixo;
+  - a Bullpup MK2 perdeu a mira que vinha no modelo da skin (pedido do Antonio). Os originais do pack estão em `D:\Skinforge_FULL_310_skins`.
 
 ### Aparência do personagem
 

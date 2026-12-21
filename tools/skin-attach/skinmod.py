@@ -1,0 +1,170 @@
+# Splits each skin into pieces so attachments can replace parts of it:
+#  - <model>                 the skin without its magazine and muzzle device (overwrites stream/<model>.ydr)
+#  - w_vg_pc_mag_<skin>      the skin's own magazine (drawn when no extended mag / drum)
+#  - w_vg_pc_mz_<skin>       the skin's own muzzle device (drawn when no suppressor / brake / heavy barrel)
+#  - w_vg_at_magx_<skin>     the skin's magazine stretched down: the extended magazine
+# Bullpup MK2 also loses the optic built into the skin. Originals are read from the Skinforge pack folder.
+# Usage: blender -b -P skinmod.py -- <outdir> [model ...]
+import bpy, addon_utils, sys, os, json, math, bmesh
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+addon_utils.enable('bl_ext.user_default.sollumz', default_set=True)
+from bl_ext.user_default.sollumz.tools.drawablehelper import convert_obj_to_drawable
+HERE = os.path.dirname(os.path.abspath(__file__))
+STREAM = r"D:\pvp\server-data\resources\[pvp]\pvp\stream"
+ORIG = r"D:\Skinforge_FULL_310_skins\skinforge\stream"   # untouched originals (the bullpup MK2 gets overwritten in STREAM)
+args = sys.argv[sys.argv.index('--') + 1:]
+OUT = args[0]
+ANCH = json.load(open(os.path.join(HERE, 'anchors.json')))
+models = args[1:] or list(ANCH)
+STRETCH = 1.45
+os.makedirs(os.path.join(OUT, 'skins'), exist_ok=True)
+info = {}
+
+
+def export(drawable, directory):
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    def sel(o):
+        o.select_set(True)
+        for c in o.children:
+            sel(c)
+    sel(drawable)
+    return bpy.ops.sollumz.export_assets(directory=directory, direct_export=True, use_custom_settings=True,
+                                         target_formats={'NATIVE'}, target_versions={'GEN8'}, limit_to_selected=True)
+
+
+def piece(bm, faces, name, mw, stretch=None):
+    """Export the given faces of bm as a drawable named name (geometry kept in the skin frame)."""
+    b2 = bm.copy()
+    keep = set(f.index for f in faces)
+    b2.faces.ensure_lookup_table()
+    bmesh.ops.delete(b2, geom=[f for f in b2.faces if f.index not in keep], context='FACES')
+    if stretch:
+        for v in b2.verts:
+            v.co = stretch(v.co)
+    me = bpy.data.meshes.new(name)
+    b2.to_mesh(me)
+    b2.free()
+    for m in MATS:
+        me.materials.append(m)
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    d = convert_obj_to_drawable(o)
+    d.location = (0, 0, 0)
+    d.name = name
+    o.name = name + '_m'
+    r = export(d, os.path.join(OUT, 'skins'))
+    P = [v.co.copy() for v in me.vertices]
+    return r, ([min(q[i] for q in P) for i in range(3)], [max(q[i] for q in P) for i in range(3)])
+
+
+for model in models:
+    a = ANCH[model]
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    for me in list(bpy.data.meshes):
+        bpy.data.meshes.remove(me)
+    bpy.ops.sollumz.import_assets(directory=ORIG, files=[{"name": model + ".ydr"}])
+    drawable = next(o for o in bpy.data.objects if o.sollum_type == 'sollumz_drawable')
+    ob = next(o for o in bpy.data.objects if o.type == 'MESH' and o.sollum_type == 'sollumz_drawable_model')
+    assert (ob.matrix_world.translation.length < 1e-6 and abs(ob.matrix_world.determinant() - 1) < 1e-4), model
+    MATS = list(ob.data.materials)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.faces.ensure_lookup_table()
+    T = BVHTree.FromBMesh(bm)
+    def ray(o, d):
+        return T.ray_cast(Vector(o), Vector(d))[0]
+    rec = {'theme': a['theme']}
+    remove = set()
+
+    # Bullpup MK2: the optic built into the skin goes away for good
+    if a['weapon'] == 'bullpuprifle_mk2':
+        rail = 0.0786
+        for f in bm.faces:
+            c = f.calc_center_median()
+            if c.z > rail + 0.0025 and all(-0.12 < v.co.x < 0.085 for v in f.verts):
+                remove.add(f.index)
+        rec['sight_removed'] = len(remove)
+
+    # muzzle device: walk back from the tip while the profile is wider than the bare barrel
+    bz = a['bore']
+    tip = a['muzzle'][0]
+    xs, rs = [], []
+    x = tip - 0.001
+    while x > tip - 0.16:
+        h = ray((x, 0, bz + 0.3), (0, 0, -1))
+        xs.append(x)
+        rs.append((h.z - bz) if h else 0.0)
+        x -= 0.002
+    valid = [r for r in rs if r > 0.001]
+    rb = min(valid) if valid else 0
+    cut = None
+    if valid:
+        i = 0
+        while i < len(rs) and rs[i] > rb + 0.0025 and rs[i] < 0.03:
+            i += 1
+        if 3 <= i <= 35 and i < len(rs) and rs[i] <= rb + 0.0025:  # 6 mm to 7 cm: longer is the handguard, not a muzzle device
+            cut = xs[i]
+    if cut:
+        mz = [f for f in bm.faces if f.index not in remove and all(v.co.x > cut - 0.0005 and abs(v.co.y) < 0.045 and abs(v.co.z - bz) < 0.045 for v in f.verts)]
+        rec['muzzle_cut'] = round(cut, 4)
+        rec['muzzle_piece'] = 'w_vg_pc_mz_' + model[5:]
+        r, bb = piece(bm, mz, rec['muzzle_piece'], None)
+        rec['mzbb'] = bb
+        remove |= set(f.index for f in mz)
+        print("MUZZLE", model, "cut %.3f" % cut, len(mz), r, flush=True)
+
+    # magazine (not on pistols: there the grip is the magazine and the extended one sticks out below)
+    if a['kind'] == 'l' and a['weapon'] != 'microsmg':  # the Micro SMG magazine is inside the grip, like a pistol
+        bx, bzm = a['mag'][0], a['mag'][2]
+        k = math.tan(math.radians(a['mag_tilt']))
+        L = a['mag_size'][0] or 0.05
+        zcut = None
+        z = bzm + 0.01
+        while z < bzm + 0.25:
+            cx = bx + k * (z - bzm)
+            hb = ray((cx - 0.15, 0, z), (1, 0, 0))
+            hf = ray((cx + 0.15, 0, z), (-1, 0, 0))
+            if not hb or not hf or (hf.x - hb.x) > L * 1.5 or hb.x < cx - L * 0.9 or hf.x > cx + L * 0.9:
+                zcut = z - 0.003
+                break
+            z += 0.003
+        if zcut is not None:
+            def in_mag(p):
+                cx = bx + k * (p.z - bzm)
+                return p.z < zcut + 0.002 and abs(p.x - cx) < L / 2 + 0.008 and abs(p.y) < 0.05
+            mf = [f for f in bm.faces if f.index not in remove and all(in_mag(v.co) for v in f.verts)]
+            rec['zcut'] = round(zcut, 4)
+            rec['magwell'] = [round(bx + k * (zcut - bzm), 4), 0, round(zcut, 4)]
+            rec['mag_piece'] = 'w_vg_pc_mag_' + model[5:]
+            rec['magx'] = 'w_vg_at_magx_' + model[5:]
+            r1, rec['magbb'] = piece(bm, mf, rec['mag_piece'], None)
+            def st(co):
+                d = zcut - co.z
+                if d <= 0:
+                    return co
+                nz = zcut - d * STRETCH
+                return Vector((co.x + k * (nz - co.z), co.y, nz))
+            r2, rec['magxbb'] = piece(bm, mf, rec['magx'], None, stretch=st)
+            remove |= set(f.index for f in mf)
+            print("MAG", model, "zcut %.3f" % zcut, len(mf), r1, r2, flush=True)
+        else:
+            print("NOMAG", model, flush=True)
+
+    # the core: everything else, same name as the skin
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index in remove], context='FACES')
+    bm.to_mesh(ob.data)
+    bm.free()
+    for o in bpy.data.objects:  # pieces are exported; drop them before exporting the core
+        if o.name.startswith('w_vg_pc_') or o.name.startswith('w_vg_at_'):
+            bpy.data.objects.remove(o)
+    r = export(drawable, os.path.join(OUT, 'skins'))
+    print("CORE", model, r, flush=True)
+    info[model] = rec
+
+f = os.path.join(OUT, 'skinmod.json')
+old = json.load(open(f)) if os.path.exists(f) else {}
+old.update(info)
+json.dump(old, open(f, 'w'), indent=1)

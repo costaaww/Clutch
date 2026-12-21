@@ -22,6 +22,7 @@ shared_scripts {
     'shared/weaponskins.lua',
     'shared/loadout.lua',
     'shared/shop.lua',
+    'shared/weaponattach.lua', -- acessórios com o tema da skin (depois do loadout e da loja)
     'shared/clothing.lua',
     'shared/ruin.lua',
 }
@@ -101,6 +102,7 @@ files {
     'web/dist/index.html',
     'web/dist/**/*',
     'stream/skinforge.ytyp',
+    'stream/attach/clutch_attach.ytyp',
     'data/clothing.json', -- quantas peças há de cada campo (gerado pelo /pvpfotos)
     'clothes/*.webp',     -- fotos das peças (geradas pelo /pvpfotos; aparecem depois de "restart pvp")
     'maps/*.webp',        -- imagens dos mapas (tiradas com /pvpmapa)
@@ -109,6 +111,8 @@ files {
 
 -- Skins de armas: os modelos em stream/ são enviados automaticamente; o .ytyp regista-os no jogo.
 data_file 'DLC_ITYP_REQUEST' 'stream/skinforge.ytyp'
+-- Acessórios com o tema da skin (stream/attach, gerados no Blender): usam as texturas vgt_<tema> das skins.
+data_file 'DLC_ITYP_REQUEST' 'stream/attach/clutch_attach.ytyp'
 
 dependencies {
     'es_extended',
