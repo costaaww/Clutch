@@ -515,11 +515,19 @@ function Lobby.Enter(members)
     SetEntityInvincible(ped, true)
 
     RequestCollisionAtCoord(o.x, o.y, o.z)
-    local timeout = GetGameTimer() + 5000
-    while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < timeout do
+    -- Texturas do topo da Maze Bank: às vezes o telhado aparecia liso/branco (modelos e texturas ainda em LOD).
+    -- Força a área em alta definição e carrega a cena à volta antes de tirar o ecrã preto.
+    SetHdArea(o.x, o.y, o.z, 80.0)
+    SetFocusPosAndVel(o.x, o.y, o.z, 0.0, 0.0, 0.0)
+    NewLoadSceneStartSphere(o.x, o.y, o.z, 80.0, 0)
+    local timeout = GetGameTimer() + 8000
+    while (not HasCollisionLoadedAroundEntity(ped) or not IsNewLoadSceneLoaded()) and GetGameTimer() < timeout do
         DoScreenFadeOut(0) -- o ESX faz fade-in no fim do spawn; mantém preto até a câmara do lobby estar pronta
         Wait(0)
     end
+    NewLoadSceneStop()
+    ClearFocus()
+    Wait(250) -- um pouco de margem para as texturas HD acabarem de entrar
 
     SetOverrideWeather(cfg.Weather)
     mainCam = createCam(cfg.Camera, vec3(o.x, o.y, slotPosition(1).z))
@@ -553,6 +561,7 @@ function Lobby.Leave()
 
     ClearOverrideWeather()
     NetworkClearClockTimeOverride()
+    ClearHdArea()
 
     local ped = PlayerPedId()
     if returnCoords then
