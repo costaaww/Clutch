@@ -126,16 +126,20 @@ end
 
 --- Sai do FFA. toLobby: volta ao bucket do lobby (não quando sai do jogo).
 -- Rádio no FFA (pedido do Antonio, 20/12): o grupo (party) fala entre si pela rádio do pma-voice, como numa
--- partida. Canal = RadioBase + id do grupo; quem está sozinho fica sem canal. O canal só aceita quem está no FFA
+-- partida. Canal = RadioBase + id do grupo; quem está sozinho fica numa rádio só sua. O canal só aceita quem está no FFA
 -- nesse grupo (addChannelCheck), para ninguém entrar na rádio dos outros pedindo o canal no client.
 local RADIO_BASE = F.RadioBase or 900000
 local radioChecks = {} -- [canal] = true
 
 local function voiceReady() return GetResourceState('pma-voice') == 'started' end
 
+local SOLO_BASE = F.SoloRadioBase or 1900000
+
+-- Sem grupo (pedido do Antonio, 21/12): cada um fica numa rádio só sua (SoloRadioBase + id do jogador), para poder
+-- carregar na tecla da rádio e fazer a animação; ninguém o ouve.
 function Ffa.RadioChannel(src)
     local party = Party and Party.Get and Party.Get(src)
-    if not party or #(party.members or {}) < 2 then return 0 end
+    if not party or #(party.members or {}) < 2 then return SOLO_BASE + src end
     return RADIO_BASE + party.id
 end
 

@@ -96,6 +96,7 @@ Config.Ffa = {
     Armour = 100,
     DefaultWeapon = 'specialcarbine',               -- arma de quem ainda não escolheu nenhuma no TAB
     RadioBase = 900000,                             -- rádio do grupo no FFA = base + id do grupo (as partidas usam 60000+)
+    SoloRadioBase = 1900000,                        -- sem grupo: rádio só tua = base + id do jogador (só para a animação)
 }
 
 Config.Veto = {
