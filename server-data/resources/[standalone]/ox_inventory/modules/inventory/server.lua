@@ -1609,10 +1609,21 @@ function Inventory.CanCarryAmount(inv, item)
     if type(item) ~= 'table' then item = Items(item) end
 	inv = Inventory(inv) --[[@as OxInventory]]
 
-    if inv and item then
-		local availableWeight = inv.maxWeight - inv.weight
-		return math.floor(availableWeight / item.weight)
-    end
+	if not inv or not item then return end
+
+	-- Espaço: o que falta para encher os stacks iguais e os slots livres.
+	local perSlot = item.stack and (item.limit or math.huge) or 1
+	local amount = Grid.countFits(inv, item.name, inv.slots) * perSlot
+
+	if item.stack then
+		for _, data in pairs(inv.items) do
+			if data.name == item.name then amount += math.max(0, perSlot - data.count) end
+		end
+	end
+
+	local byWeight = item.weight > 0 and math.floor((inv.maxWeight - inv.weight) / item.weight) or math.huge
+
+	return math.floor(math.min(amount, byWeight, 2147483647))
 end
 
 exports('CanCarryAmount', Inventory.CanCarryAmount)

@@ -233,45 +233,21 @@ const InventorySlot: React.ForwardRefRenderFunction<HTMLDivElement, SlotProps> =
                     : ''}
                 </p>
               )}
+              {inventoryType === 'shop' && !!item.price && (
+                <p className="item-slot-price">
+                  {item.currency && item.currency !== 'money' && item.currency !== 'black_money' ? (
+                    <img src={getItemUrl(item.currency)} alt="" />
+                  ) : (
+                    Locale.$ || '$'
+                  )}
+                  {item.price.toLocaleString('en-us')}
+                </p>
+              )}
             </div>
           </div>
           <div>
             {inventoryType !== 'shop' && item?.durability !== undefined && (
               <WeightBar percent={item.durability} durability />
-            )}
-            {inventoryType === 'shop' && item?.price !== undefined && (
-              <>
-                {item?.currency !== 'money' && item.currency !== 'black_money' && item.price > 0 && item.currency ? (
-                  <div className="item-slot-currency-wrapper">
-                    <img
-                      src={item.currency ? getItemUrl(item.currency) : 'none'}
-                      alt="item-image"
-                      style={{
-                        imageRendering: '-webkit-optimize-contrast',
-                        height: 'auto',
-                        width: '2vh',
-                        backfaceVisibility: 'hidden',
-                        transform: 'translateZ(0)',
-                      }}
-                    />
-                    <p>{item.price.toLocaleString('en-us')}</p>
-                  </div>
-                ) : (
-                  <>
-                    {item.price > 0 && (
-                      <div
-                        className="item-slot-price-wrapper"
-                        style={{ color: item.currency === 'money' || !item.currency ? '#2ECC71' : '#E74C3C' }}
-                      >
-                        <p>
-                          {Locale.$ || '$'}
-                          {item.price.toLocaleString('en-us')}
-                        </p>
-                      </div>
-                    )}
-                  </>
-                )}
-              </>
             )}
             <div className="inventory-slot-label-box">
               <FitLabel text={item.metadata?.label ? item.metadata.label : Items[item.name]?.label || item.name} w={w} h={h} />

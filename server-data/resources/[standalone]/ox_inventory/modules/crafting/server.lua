@@ -48,6 +48,9 @@ end
 
 for id, data in pairs(lib.load('data.crafting') or {}) do createCraftingBench(data.name or id, data) end
 
+---Bancada criada por outro recurso (também tem de a registar no cliente, com o mesmo id).
+exports('RegisterCraftingBench', function(id, data) createCraftingBench(id, data) end)
+
 ---@param bench table
 ---@param index number
 ---@return table?
@@ -377,7 +380,34 @@ lib.callback.register('ox_inventory:craftItem', function(source, id, index, reci
 
 			if not hooks.success then return false end
 
-			-- Os ingredientes são consumidos logo ao começar; se a barra for cancelada não há reembolso.
+			local started = GetGameTimer()
+
+			if not lib.callback.await('ox_inventory:startCrafting', source, id, recipeId, duration) then
+				hooks.success = false
+				return false
+			end
+
+			-- Os ingredientes só saem no fim: cancelar a barra (ou morrer) não gasta nada. Entretanto pode ter mudado tudo.
+			if GetGameTimer() - started < duration - 250 or Inventory(source) ~= left
+				or #(GetEntityCoords(GetPlayerPed(source)) - coords) > 10 then
+				hooks.success = false
+				return false
+			end
+
+			for slot, count in pairs(tbl) do
+				local invSlot = left.items[slot]
+
+				if not invSlot or not ingredients[invSlot.name] or count >= 1 and invSlot.count < count then
+					hooks.success = false
+					return false, 'craft_no_materials'
+				end
+			end
+
+			if not Inventory.CanCarryItem(left, craftedItem, craftCount, recipe.metadata, freed) then
+				hooks.success = false
+				return false, 'cannot_carry'
+			end
+
 			for name, needs in pairs(ingredients) do
 				if Inventory.GetItemCount(left, name) < needs then hooks.success = false return false, 'craft_no_materials' end
 			end
@@ -428,10 +458,9 @@ lib.callback.register('ox_inventory:craftItem', function(source, id, index, reci
 				end
 			end
 
-			local success = lib.callback.await('ox_inventory:startCrafting', source, id, recipeId, duration)
-
-			if success then
+			do
 				Inventory.AddItem(left, craftedItem, craftCount, recipe.metadata or {}, craftedItem.stack and toSlot or nil)
+				TriggerEvent('ox_inventory:crafted', source, id, recipe.name, craftCount)
 
 				if craftCfg.enabled then
 					local _, leveledUp = Xp.add(left.owner, recipeSkill(bench, recipe), recipe.xp or (recipe.jobXp and 0 or craftCfg.defaultXp)) -- receitas só de job não dão XP pessoal
@@ -451,7 +480,7 @@ lib.callback.register('ox_inventory:craftItem', function(source, id, index, reci
 				end
 			end
 
-			return success
+			return true
 		end
 	end
 end)

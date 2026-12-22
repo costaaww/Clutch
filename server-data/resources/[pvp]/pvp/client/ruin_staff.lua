@@ -141,16 +141,6 @@ local function apply(action, res)
     end
     if res.spectate then startSpectate(res.spectate, res.pos, res.name) end
     if res.noclip ~= nil and res.noclip ~= noclip then setNoclip(res.noclip, false) end
-    if res.view then
-        local v = res.view
-        PVP.SendUI('ruin:staffView', v)
-        print(('[pvp] ruína: inventário de %s (#%s), $%s'):format(v.name, tostring(v.pid), tostring(v.money)))
-        for _, group in ipairs({ { 'inventário', v.inventory }, { 'protegido', v.protected }, { 'stash', v.stash } }) do
-            local parts = {}
-            for _, e in ipairs(group[2] or {}) do parts[#parts + 1] = ('%dx %s'):format(e.count, e.label) end
-            print(('  %s: %s'):format(group[1], #parts > 0 and table.concat(parts, ', ') or '-'))
-        end
-    end
     if res.message then feed(res.message, 'success') end
 end
 
@@ -174,7 +164,7 @@ local function openMenu()
     CreateThread(function()
         if sendList() and Ruin.active and not Ruin.Screen() then
             PVP.SendUI('ruin:staffOpen')
-            Ruin.OpenScreen('staff', false)
+            Ruin.OpenScreen('staff')
         end
     end)
 end
@@ -185,6 +175,7 @@ RegisterKeyMapping('ruina_staff', 'Ruína: menu da staff', 'keyboard', R.StaffKe
 RegisterNUICallback('ruin:staff:action', function(data, cb)
     if type(data) ~= 'table' or type(data.action) ~= 'string' then return cb({ ok = false }) end
     local action = data.action
+    if action == 'inventory' then Ruin.CloseScreen() end -- o inventário do jogador abre no painel do ox_inventory
     local res = PVP.Localize(call(action, data))
     cb(res)
     apply(action, res)

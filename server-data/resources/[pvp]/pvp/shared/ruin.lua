@@ -2,7 +2,8 @@
 -- às safe zones do mapa, cada uma com os NPCs GERAL (banco, loja, stashes e garagem), TELEPORTAR e LOBBY. O STAND fica no
 -- MOTEL. O inventário (TAB, atalhos 1–5), o dinheiro da mão, os stashes e as malas no chão são do ox_inventory, que só
 -- funciona aqui: slots em ox_inventory/data/grid.lua, itens em data/items.lua, armas em data/weapons.lua; as regras
--- estão em server/ruin_inv.lua. O peso máximo do jogador é o Config.MaxWeight do es_extended.
+-- estão em server/ruin_inv.lua. O peso não conta: o limite são os slots e o máximo
+-- de cada item por slot (itemLimits em ox_inventory/data/grid.lua).
 -- O dinheiro do banco (server/ruin_bank.lua) não se perde ao morrer; o da mão e o sujo são itens e podem ser roubados.
 -- Quem morre fora de uma safe zone fica no chão DownSeconds e os outros podem revistá-lo, revivê-lo ou carregá-lo.
 -- Os carros não são itens: compram-se no stand e ficam na garagem do jogador (nunca se perdem).
@@ -15,9 +16,8 @@ Config.Ruin = {
     StartBank = 25000,      -- dinheiro no banco de quem entra pela primeira vez (na mão começa-se com 0)
     -- Kit inicial, uma vez por conta (também às contas antigas, na próxima entrada). O que não couber vai para o stash.
     StartKit = { { 'weapon_pistol50', 5 }, { 'clip', 50 } },
-    BankSeconds = 2,        -- barra de abrir o banco
-    StashSlots = 700,       -- células do stash (7 de largura)
-    StashMaxWeight = 5000,  -- kg do stash
+    StashSlots = 700,       -- slots do stash (5 por linha)
+    StashMaxWeight = 5000,  -- kg do stash (só conta se o ox_inventory voltar a usar o peso)
     SquadMax = 4,           -- jogadores por squad dentro da Ruína
     CrewMax = 25,           -- membros por crew (as crews ficam gravadas; na mesma crew há fogo amigo e não há blips)
     CrewName = { Min = 3, Max = 20 }, -- caracteres no nome de uma crew
@@ -71,7 +71,9 @@ Config.Ruin = {
         },
     },
 
-    -- Chat da Ruína (tecla T): só existe aqui; no lobby, no veto e nas partidas não há chat.
+    -- Rádio da Ruína (menu radial): frequências de 1 a Max; Base = primeiro canal no pma-voice (longe dos do FFA).
+    Radio = { Base = 2900000, Max = 999 },
+    -- Chat da Ruína (tecla T, o recurso chat do FiveM): só existe aqui; no lobby, no veto e nas partidas não há chat.
     Chat = { MaxLength = 200, Cooldown = 800 },
 
     -- Safe zones (raio SafeRadius): invencível, sem dano entre jogadores. A primeira é o spawn (interior: não aparece no
@@ -167,6 +169,9 @@ Config.Ruin = {
             { 'set_lighting_hangar_a' }, { 'set_lighting_wall_neutral' }, { 'set_lighting_tint_props', 7 },
             { 'set_office_modern' }, { 'set_bedroom_modern' }, { 'set_bedroom_tint', 7 }, { 'set_bedroom_blinds_open' } },
     },
+    -- Interiores do GTA que só existem se forem pedidos: Max Renda (fabrico da cidade), quinta de Grapeseed (AFK Farm) e
+    -- a entrada da Life Invader (dominação a solo).
+    Ipls = { 'refit_unload', 'farm', 'farmint', 'farm_lod', 'farm_props', 'des_farmhouse', 'facelobby' },
     -- Ilha de Cayo Perico: só fica carregada com o jogador a menos de Radius do centro.
     Island = { x = 4840.571, y = -5174.425, radius = 2000.0 },
 
@@ -200,7 +205,7 @@ Config.Ruin = {
         Cooldown = 10,      -- segundos entre carros tirados da garagem
         Range = 4.0,        -- metros até ao NPC para abrir a garagem
         Free = { { 'revolter', 'Revolter' }, { 'bf400', 'BF400' } },
-        RentPrice = 500,    -- os mesmos carros numa garagem de aluguer (da mão ou, se não chegar, do banco)
+        RentPrice = 500,    -- os mesmos carros numa garagem de aluguer fora das safe zones (da mão e, no que faltar, do banco); dentro é grátis
         RentModel = 'a_m_m_hillbilly_01',
         -- Garagens de aluguer, só na cidade, em Sandy e em Paleto: { NPC x, y, z, h, carro x, y, z, h }. Também dão os carros do jogador.
         Rentals = {
@@ -221,8 +226,8 @@ Config.Ruin = {
     Vehicles = {
         KeysRange = 4.0,
         RepairRange = 4.0, RepairSeconds = 3,
-        TrunkRange = 5.0, TrunkSlots = 70, -- células da mala (7 de largura)
-        TrunkWeight = 50,   -- kg; os modelos de Trunks levam mais
+        TrunkRange = 5.0, TrunkSlots = 70, -- slots da mala (5 por linha)
+        TrunkWeight = 50,   -- kg (só conta se o ox_inventory voltar a usar o peso); os modelos de Trunks levam mais
         Trunks = { kuruma = 100, kuruma2 = 100, baller7 = 200, baller8 = 200, jubilee = 250, rebla = 250 },
         -- Segundos que um carro vazio dura, conforme o sítio. Desaparece logo se quem saiu se afastar Distance metros.
         Empty = { Default = 20, Farm = 15, Red = 10, Blue = 5, Domination = 0, Distance = 7.5 },
@@ -284,43 +289,29 @@ Config.Ruin = {
     },
 
     -- Armas que podem existir na Ruína: { nome, etiqueta }. Todas se podem anunciar no mercado; as que se compram estão em
-    -- Shops. Novas armas: também em ox_inventory/data/weapons.lua e a imagem em web/public/ruin/items.
+    -- Shops. Novas armas: também em ox_inventory (data/weapons.lua e web/images).
     Weapons = {
-        { 'weapon_snspistol', 'SNS Pistol' }, { 'weapon_pistol', 'Pistol' }, { 'weapon_pistol_mk2', 'Pistol MK II' },
-        { 'weapon_pistol50', 'Pistol .50' }, { 'weapon_revolver', 'Revolver' }, { 'weapon_revolver_mk2', 'Revolver MK II' },
-        { 'weapon_machinepistol', 'Machine Pistol' }, { 'weapon_minismg', 'Mini SMG' }, { 'weapon_microsmg', 'Micro SMG' },
-        { 'weapon_tecpistol', 'Tec Pistol' }, { 'weapon_combatpdw', 'Combat PDW' }, { 'weapon_smg', 'SMG' },
-        { 'weapon_smg_mk2', 'SMG MK II' }, { 'weapon_assaultsmg', 'Assault SMG' }, { 'weapon_sawnoffshotgun', 'Sawnoff Shotgun' },
-        { 'weapon_compactrifle', 'Compact Rifle' }, { 'weapon_assaultrifle', 'Assault Rifle' }, { 'weapon_advancedrifle', 'Advanced Rifle' },
-        { 'weapon_gusenberg', 'Gusenberg Sweeper' }, { 'weapon_carbinerifle', 'Carbine Rifle' }, { 'weapon_bullpuprifle', 'Bullpup Rifle' },
-        { 'weapon_militaryrifle', 'Military Rifle' }, { 'weapon_specialcarbine', 'Special Carbine' }, { 'weapon_carbinerifle_mk2', 'Carbine MK II' },
-        { 'weapon_specialcarbine_mk2', 'Special Carbine MK II' }, { 'weapon_bullpuprifle_mk2', 'Bullpup Rifle MK II' },
-        { 'weapon_heavyrifle', 'Heavy Rifle' }, { 'weapon_tacticalrifle', 'Tactical Rifle' }, { 'weapon_mg', 'MG' },
-        { 'weapon_combatmg', 'M60' }, { 'weapon_combatmg_mk2', 'M60 MK II' }, { 'weapon_musket', 'Musket' }, { 'weapon_rpg', 'RPG' },
-        { 'weapon_marksmanrifle', 'Marksman Rifle' }, { 'weapon_hominglauncher', 'Homing Launcher' },
-        { 'weapon_marksmanrifle_mk2', 'Marksman Rifle MK II' }, { 'weapon_heavysniper', 'AWP' }, { 'weapon_heavysniper_mk2', 'AWP MK II' },
-        { 'weapon_sniperrifle', 'Sniper Rifle' },
+        { 'weapon_snspistol', 'SNS Pistol' }, { 'weapon_pistol', 'Pistol' }, { 'weapon_pistol_mk2', 'Pistol MK II' }, { 'weapon_pistol50', 'Pistol .50' },
+        { 'weapon_machinepistol', 'Machine Pistol' }, { 'weapon_microsmg', 'Micro SMG' }, { 'weapon_combatpdw', 'Combat PDW' }, { 'weapon_smg', 'SMG' },
+        { 'weapon_smg_mk2', 'SMG MK II' }, { 'weapon_assaultsmg', 'Assault SMG' }, { 'weapon_sawnoffshotgun', 'Sawnoff Shotgun' }, { 'weapon_compactrifle', 'Compact Rifle' },
+        { 'weapon_advancedrifle', 'Advanced Rifle' }, { 'weapon_bullpuprifle', 'Bullpup Rifle' }, { 'weapon_militaryrifle', 'Military Rifle' }, { 'weapon_specialcarbine', 'Special Carbine' },
+        { 'weapon_carbinerifle_mk2', 'Carbine MK II' }, { 'weapon_specialcarbine_mk2', 'Special Carbine MK II' }, { 'weapon_bullpuprifle_mk2', 'Bullpup Rifle MK II' }, { 'weapon_mg', 'MG' },
     },
     -- Os outros itens: { nome, etiqueta, tipo }. O que fazem está em ox_inventory/data/items.lua e data/weapons.lua.
     OtherItems = {
         { 'armour', 'Colete', 'consumivel' }, { 'bandage', 'Ligadura', 'consumivel' }, { 'medkit', 'Kit médico', 'consumivel' },
         { 'clip', 'Carregador', 'consumivel' }, { 'energetico', 'Energético', 'consumivel' },
         { 'coke', 'Cocaína', 'droga' }, { 'weed', 'Erva', 'droga' }, { 'meth', 'Metanfetamina', 'droga' },
-        { 'at_flashlight', 'Lanterna', 'acessorio' }, { 'at_suppressor_light', 'Silenciador de pistola', 'acessorio' },
-        { 'at_suppressor_heavy', 'Silenciador', 'acessorio' }, { 'at_grip', 'Punho', 'acessorio' }, { 'at_compensator', 'Compensador', 'acessorio' },
-        { 'at_scope_macro', 'Mira macro', 'acessorio' }, { 'at_scope_small', 'Mira pequena', 'acessorio' }, { 'at_scope_medium', 'Mira média', 'acessorio' },
-        { 'at_clip_extended_pistol', 'Carregador alargado (pistola)', 'acessorio' }, { 'at_clip_extended_smg', 'Carregador alargado (SMG)', 'acessorio' },
-        { 'at_clip_extended_rifle', 'Carregador alargado (espingarda)', 'acessorio' }, { 'at_clip_extended_mg', 'Carregador alargado (metralhadora)', 'acessorio' },
+        { 'at_flashlight', 'Lanterna', 'acessorio' }, { 'at_suppressor', 'Silenciador', 'acessorio' }, { 'at_grip', 'Punho', 'acessorio' },
+        { 'at_clip_extended', 'Carregador alargado', 'acessorio' }, { 'at_compensator', 'Compensador', 'acessorio' }, { 'at_scope', 'Mira', 'acessorio' },
     },
     -- Lojas: { item, preço }. coin = 'money' (da mão) ou 'coins' (Coins do Clutch); roles = NPCs que a abrem.
     Shops = {
         loja = { coin = 'money', roles = { 'loja', 'geral' }, items = {
             { 'armour', 1000 }, { 'bandage', 100 }, { 'medkit', 500 }, { 'clip', 250 }, { 'energetico', 200 },
             { 'weapon_snspistol', 10000 }, { 'weapon_pistol', 25000 }, { 'weapon_pistol_mk2', 30000 },
-            { 'at_flashlight', 1000 }, { 'at_suppressor_light', 1000 }, { 'at_suppressor_heavy', 1000 },
-            { 'at_grip', 1000 }, { 'at_compensator', 1000 }, { 'at_scope_macro', 1000 }, { 'at_scope_small', 1000 },
-            { 'at_scope_medium', 1000 }, { 'at_clip_extended_pistol', 1000 }, { 'at_clip_extended_smg', 1000 },
-            { 'at_clip_extended_rifle', 1000 }, { 'at_clip_extended_mg', 1000 },
+            { 'at_flashlight', 1000 }, { 'at_suppressor', 1000 }, { 'at_grip', 1000 }, { 'at_clip_extended', 1000 },
+            { 'at_compensator', 1000 }, { 'at_scope', 1000 },
         } },
         vip = { coin = 'coins', roles = { 'vip' }, items = {
             { 'weapon_pistol50', 25 }, { 'weapon_machinepistol', 62 }, { 'weapon_smg', 62 }, { 'weapon_microsmg', 62 },
@@ -332,7 +323,7 @@ Config.Ruin = {
         } },
     },
     EnergySeconds = 30, EnergySpeed = 1.3, -- energético: corre-se mais depressa durante uns segundos
-    -- Mercado: paga-se e recebe-se pelo banco. Uma oferta = 1 unidade.
+    -- Mercado: paga-se com o dinheiro da mão e, no que faltar, com o do banco; recebe-se pelo banco. Uma oferta = 1 unidade.
     MarketMaxPrice = 100000000,
     MarketMaxOffers = 15, -- ofertas por vender ao mesmo tempo, por jogador
 
@@ -410,7 +401,7 @@ Config.Ruin = {
     -- Trabalhos no mapa (server/ruin_work.lua). kind:
     --   'farm'  repete a cada seconds: tira take e dá give { item, quantidade } ('bank' = vai direto para o banco)
     --   'wash'  lava todo o dinheiro sujo da mão (Wash)
-    --   'craft' fabrica uma arma com dinheiro limpo: items = { arma, preço }
+    --   'craft' bancada do ox_inventory: cada arma custa dinheiro limpo da mão. items = { arma, preço }
     --   'sell'  compra armas por metade do preço da loja ou do fabrico, em dinheiro sujo
     -- (x, y, z) = coordenadas de um jogador nesse sítio. model = NPC; sem model é só o texto. radius = círculo no mapa.
     WorkRange = 3.0,      -- metros para começar
@@ -453,18 +444,15 @@ Config.Ruin = {
 Ruin = Ruin or {}
 local R = Config.Ruin
 
--- Catálogo: Ruin.Items[nome] = { name, label, type = 'weapon' | 'consumivel' | 'droga' | 'acessorio', weight (kg), maxPrice (mercado,
+-- Catálogo: Ruin.Items[nome] = { name, label, type = 'weapon' | 'consumivel' | 'droga' | 'acessorio', maxPrice (mercado,
 -- ou nil), order }. Ruin.ItemList segue a ordem da configuração (é a ordem das listas).
-Ruin.Items, Ruin.ItemList, Ruin.MarketList = {}, {}, {}
+Ruin.Items, Ruin.ItemList = {}, {}
 local function addItem(name, label, kind)
     assert(not Ruin.Items[name], 'item repetido na Ruína: ' .. name)
-    local it = { name = name, label = label, type = kind, weight = kind == 'weapon' and 1 or kind == 'droga' and 0.3 or 0.1, order = #Ruin.ItemList + 1 }
+    local it = { name = name, label = label, type = kind, order = #Ruin.ItemList + 1 }
     Ruin.Items[name] = it
     Ruin.ItemList[#Ruin.ItemList + 1] = it
-    if kind == 'weapon' then
-        it.maxPrice = R.MarketMaxPrice
-        Ruin.MarketList[#Ruin.MarketList + 1] = it
-    end
+    if kind == 'weapon' then it.maxPrice = R.MarketMaxPrice end
 end
 for _, w in ipairs(R.Weapons) do addItem(w[1], w[2], 'weapon') end
 for _, i in ipairs(R.OtherItems) do addItem(i[1], i[2], i[3]) end
@@ -483,10 +471,13 @@ for _, w in ipairs(R.Work) do
     for _, e in ipairs(w.items or {}) do crafted[e[1]] = e[2] end
 end
 
---- Preço de fabricar name no sítio w, ou nil se não se faz lá.
-function Ruin.CraftPrice(w, name)
-    for _, e in ipairs(w.items or {}) do if e[1] == name then return e[2] end end
-    return nil
+--- A bancada de um sítio 'craft' para o ox_inventory (RegisterCraftingBench). O dinheiro é o único ingrediente.
+function Ruin.CraftBench(w)
+    local items = {}
+    for i, e in ipairs(w.items) do
+        items[i] = { name = e[1]:upper(), ingredients = { money = e[2] }, duration = w.seconds * 1000, count = 1 }
+    end
+    return { id = 'ruina_' .. w.id, label = w.label, items = items }
 end
 
 --- O que dão por uma arma usada: metade do preço da loja (dinheiro) ou do fabrico. nil = não a compram.

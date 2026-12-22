@@ -1,4 +1,4 @@
--- Ruína: trabalhos no mapa (Config.Ruin.Work) — farms, venda de droga, lavagem, fabrico e venda de armas.
+-- Ruína: trabalhos no mapa (Config.Ruin.Work) — farms, venda de droga, lavagem e venda de armas. O fabrico é a bancada do ox_inventory (fim do ficheiro).
 -- O client só pede para começar ou parar e mostra a barra. O tempo, a distância, os itens e o dinheiro são contados aqui:
 -- cada volta só dá alguma coisa se o jogador esteve sempre vivo, a pé e ao pé do sítio.
 local R = Config.Ruin
@@ -27,9 +27,6 @@ local function missing(src, job)
         if w.give[1] ~= 'bank' and not w.take and not I.Fits(src, w.give[1], w.give[2]) then return 'Não tens espaço suficiente' end
     elseif w.kind == 'wash' then
         if I.Count(src, 'black_money') < R.Wash.Min then return ('Só podes lavar a partir de $%s sujos.'):format(fmt(R.Wash.Min)) end
-    elseif w.kind == 'craft' then
-        if I.Money(src) < Ruin.CraftPrice(w, job.item) then return 'Não tens dinheiro para isso' end
-        if not I.Fits(src, job.item, 1) then return 'Não tens espaço suficiente' end
     end
     return nil
 end
@@ -66,15 +63,6 @@ local function finish(src, st, job)
         reward(src, st, 'money', clean)
         print(('[pvp] ruína: %s lavou $%s (recebeu $%s)'):format(st.name, fmt(dirty), fmt(clean)))
         return ('Lavaste $%s e recebeste $%s.'):format(fmt(dirty), fmt(clean))
-    elseif w.kind == 'craft' then
-        local price = Ruin.CraftPrice(w, job.item)
-        if not I.TakeMoney(src, price) then return nil, 'Não tens dinheiro para isso' end
-        if not I.Add(src, job.item, 1) then
-            reward(src, st, 'money', price)
-            return nil, 'Não tens espaço suficiente'
-        end
-        print(('[pvp] ruína: %s fabricou %s por $%s'):format(st.name, job.item, fmt(price)))
-        return ('Fabricaste: %s.'):format(ITEMS[job.item].label)
     end
     local price = Ruin.SellPrice(job.item)
     if not I.TakeWeapon(src, job.item, job.slot) then return nil, 'Já não tens essa arma aí.' end
@@ -113,13 +101,13 @@ local function atPlace(src, data, key)
     if not st then return nil, fail('Não estás na Ruína.') end
     if not Utils.Throttle(src, 'ruin:' .. key, 700) then return nil, fail(Config.Text.TooFast) end
     local w = type(data) == 'table' and type(data.id) == 'string' and Ruin.WorkById[data.id]
-    if not w then return nil, fail('Algo de errado aconteceu') end
+    if not w or w.kind == 'craft' then return nil, fail('Algo de errado aconteceu') end
     if st.dead or st.staffHidden or st.testDrive or not near(src, w, R.WorkRange + 1.0) then return nil, fail('Estás demasiado longe.') end
     if GetVehiclePedIsIn(GetPlayerPed(src), false) ~= 0 then return nil, fail('Sai do veículo primeiro.') end
     return st, w
 end
 
---- Para o menu do sítio: o dinheiro na mão, as armas que se podem vender ou quanto rende a lavagem agora.
+--- Para o menu do sítio: as armas que se podem vender ou quanto rende a lavagem agora.
 lib.callback.register('pvp:ruin:work:info', function(src, data)
     local st, w = atPlace(src, data, 'work:info')
     if not st then return w end
@@ -136,7 +124,7 @@ lib.callback.register('pvp:ruin:work:info', function(src, data)
         end
         return { ok = true, weapons = list }
     end
-    return { ok = true, money = I.Money(src) }
+    return { ok = true }
 end)
 
 lib.callback.register('pvp:ruin:work:start', function(src, data)
@@ -144,11 +132,10 @@ lib.callback.register('pvp:ruin:work:start', function(src, data)
     if not st then return w end
     if st.work then return fail('Já estás a trabalhar.') end
     local job = { place = w }
-    if w.kind == 'craft' or w.kind == 'sell' then
+    if w.kind == 'sell' then
         job.item = type(data.item) == 'string' and ITEMS[data.item] and data.item or nil
         job.slot = math.tointeger(tonumber(data.slot))
-        local valid = job.item and (w.kind == 'craft' and Ruin.CraftPrice(w, job.item) or w.kind == 'sell' and job.slot and Ruin.SellPrice(job.item))
-        if not valid then return fail('Algo de errado aconteceu') end
+        if not job.item or not job.slot or not Ruin.SellPrice(job.item) then return fail('Algo de errado aconteceu') end
     end
     local err = missing(src, job)
     if err then return fail(err) end
@@ -160,4 +147,31 @@ end)
 RegisterNetEvent('pvp:ruin:work:stop', function()
     local st = S.players[source]
     if st then st.work = nil end
+end)
+
+-- ------------------------------------------------------------------ fabrico (bancada do ox_inventory)
+
+local benches = {} -- [id da bancada] = sítio
+
+--- Regista as bancadas no ox (server/ruin_inv.lua chama isto quando ele arranca).
+function Ruin.RegisterBenches()
+    for _, w in ipairs(R.Work) do
+        if w.kind == 'craft' then
+            local bench = Ruin.CraftBench(w)
+            benches[bench.id] = w
+            exports.ox_inventory:RegisterCraftingBench(bench.id, { label = bench.label, items = bench.items, points = { vector3(w.x, w.y, w.z) } })
+        end
+    end
+end
+
+--- Pode fabricar aqui? As regras dos outros trabalhos, mais as que o ox já vê (dinheiro, espaço e tempo).
+function Ruin.CanCraft(p)
+    local st, w = S.players[p.source], benches[p.benchId]
+    return st ~= nil and w ~= nil and not st.dead and not st.staffHidden and not st.testDrive and not st.work
+        and GetVehiclePedIsIn(GetPlayerPed(p.source), false) == 0 and near(p.source, w, R.WorkRange + 1.0)
+end
+
+AddEventHandler('ox_inventory:crafted', function(src, benchId, name)
+    local st = S.players[src]
+    if st and benches[benchId] then print(('[pvp] ruína: %s fabricou %s'):format(st.name, name:lower())) end
 end)

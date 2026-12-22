@@ -1,5 +1,5 @@
 import { canStack, getTargetInventory, isSlotWithItem } from '../helpers';
-import { evaluateDrop, findSpot } from '../helpers/grid';
+import { evaluateDrop, findSpot, getDragCount } from '../helpers/grid';
 import { validateMove } from '../thunks/validateItems';
 import { store } from '../store';
 import { DragSource, DropTarget, InventoryType, SlotWithItem } from '../typings';
@@ -28,12 +28,7 @@ export const onDrop = (source: DragSource, target?: DropTarget) => {
       return console.log(`Cannot move container ${sourceSlot.name} when opened`);
   }
 
-  const count =
-    state.shiftPressed && sourceSlot.count > 1 && sourceInventory.type !== 'shop'
-      ? Math.floor(sourceSlot.count / 2)
-      : state.itemAmount === 0 || state.itemAmount > sourceSlot.count
-        ? sourceSlot.count
-        : state.itemAmount;
+  const count = getDragCount(state, sourceSlot);
 
   let toSlotNumber: number;
   let rot = sourceSlot.rot ?? 0;
@@ -66,6 +61,7 @@ export const onDrop = (source: DragSource, target?: DropTarget) => {
           (slot) =>
             isSlotWithItem(slot) &&
             canStack(sourceSlot, slot) &&
+            (sourceData.limit === undefined || slot.count < sourceData.limit) &&
             !(sameInventory && slot.slot === sourceSlot.slot)
         )
       : undefined;

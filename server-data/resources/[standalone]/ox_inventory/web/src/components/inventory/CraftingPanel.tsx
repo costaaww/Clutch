@@ -3,7 +3,7 @@ import { useAppDispatch, useAppSelector } from '../../store';
 import { selectItemAmount, selectLeftInventory, selectRightInventory, setCraftXp } from '../../store/inventory';
 import { CraftXp, Inventory, SlotWithItem } from '../../typings';
 import { getItemUrl, isSlotWithItem } from '../../helpers';
-import { getGridHeight, getGridWidth } from '../../helpers/grid';
+import { getGridWidth, getVisibleRows } from '../../helpers/grid';
 import { Items } from '../../store/items';
 import { Locale } from '../../store/locale';
 import { craftItem } from '../../thunks/craftItem';
@@ -54,7 +54,7 @@ const CraftingPanel: React.FC = () => {
 
   // mesmo tamanho do inventário do jogador (colunas x linhas definidas na config)
   const cols = getGridWidth(left);
-  const rows = getGridHeight(left);
+  const rows = getVisibleRows(left);
 
   useNuiEvent<CraftXp>('craftXp', (data) => dispatch(setCraftXp(data)));
 

@@ -89,18 +89,6 @@ local function newPlate()
     return nil
 end
 
---- Cobra price à conta 'money' do ESX. Devolve uma função para devolver o dinheiro, ou nil.
-local function chargeMoney(src, price)
-    local xPlayer = ESX.GetPlayerFromId(src)
-    local acc = xPlayer and xPlayer.getAccount('money')
-    if not acc or (tonumber(acc.money) or 0) < price then return nil end
-    if xPlayer.removeAccountMoney('money', price, 'Ruína: stand') == false then return nil end -- o ox não o tirou
-    return function()
-        local x = ESX.GetPlayerFromId(src)
-        if x then x.addAccountMoney('money', price, 'Ruína: stand (devolvido)') end
-    end
-end
-
 --- Cobra price em Coins do Clutch (também usada pela LOJA VIP; pvp_players.coins, com registo no pvp_coin_log). O UPDATE só passa se houver saldo,
 --- por isso nunca fica negativo. Devolve uma função para devolver as Coins, ou nil.
 local function chargeCoins(src, price, reference)
@@ -125,10 +113,9 @@ end
 S.chargeCoins = chargeCoins
 
 local function balances(src)
-    local xPlayer = ESX.GetPlayerFromId(src)
-    local acc = xPlayer and xPlayer.getAccount('money')
-    local p = PVP.Players[src]
-    return { money = acc and math.tointeger(tonumber(acc.money)) or 0, coins = p and p.coins or 0 }
+    local p, st = PVP.Players[src], S.players[src]
+    return { money = Ruin.Inv.Money(src) + (st and Ruin.Bank.Get(st.identifier) or 0), -- mão e banco: o stand cobra dos dois
+        coins = p and p.coins or 0 }
 end
 
 -- ------------------------------------------------------------------ stand
@@ -150,12 +137,12 @@ lib.callback.register('pvp:ruin:stand:buy', function(src, data)
     local ok, res = pcall(function()
         local plate = newPlate()
         if not plate then return fail(Config.Text.ServerError) end
-        local refund
+        local refund, done
         if car.coin == 'coins' then
             refund = chargeCoins(src, car.price, 'ruin-car:' .. car.model)
             if not refund then return fail('Não tens Coins suficientes.') end
         else
-            refund = chargeMoney(src, car.price)
+            refund, done = Ruin.Bank.Pay(src, st.identifier, car.price, 'Compra no stand')
             if not refund then return fail('Não tens dinheiro suficiente.') end
         end
         local id = MySQL.insert.await('INSERT INTO pvp_ruin_vehicles (identifier, plate, model, props) VALUES (?, ?, ?, ?)',
@@ -164,6 +151,7 @@ lib.callback.register('pvp:ruin:stand:buy', function(src, data)
             refund()
             return fail(Config.Text.ServerError)
         end
+        if done then done() end
         print(('[pvp] ruína: %s comprou %s (%s %s, matrícula %s)'):format(st.name, car.model, car.price, car.coin, plate))
         return { ok = true, message = 'Carro comprado! Está na tua garagem (NPC GERAL).', plate = plate, balance = balances(src) }
     end)
@@ -225,9 +213,16 @@ local function atGarage(src, data, key)
     return st, g
 end
 
---- Paga o aluguer com o dinheiro da mão ou, se não chegar, com o do banco.
+--- Quanto custa um carro nesta garagem: nil = grátis (no NPC GERAL ou numa garagem de aluguer dentro de uma safe zone).
+local function rentPrice(g)
+    return g and not Ruin.SafeZoneAt(g.x, g.y, g.z) and G.RentPrice or nil
+end
+
+--- Paga o aluguer com o dinheiro da mão e, no que faltar, com o do banco.
 local function payRent(src, st, price)
-    return Ruin.Inv.TakeMoney(src, price) or Ruin.Bank.Take(st.identifier, price)
+    local refund, done = Ruin.Bank.Pay(src, st.identifier, price, 'Aluguer de carro')
+    if done then done() end
+    return refund ~= nil
 end
 
 lib.callback.register('pvp:ruin:garage:list', function(src, data)
@@ -240,7 +235,7 @@ lib.callback.register('pvp:ruin:garage:list', function(src, data)
     end
     local free = {}
     for _, v in ipairs(G.Free) do free[#free + 1] = { model = v[1], label = v[2] } end
-    return { ok = true, cars = list, free = free, price = rental and G.RentPrice or nil }
+    return { ok = true, cars = list, free = free, price = rentPrice(rental) }
 end)
 
 lib.callback.register('pvp:ruin:garage:take', function(src, data)
@@ -248,15 +243,19 @@ lib.callback.register('pvp:ruin:garage:take', function(src, data)
     if not st then return rental end
     if GetVehiclePedIsIn(GetPlayerPed(src), false) ~= 0 then return fail('Sai do veículo primeiro.') end
     if (st.garageCooldown or 0) > now() then return fail('Estás em cooldown') end
+    if type(data) == 'table' and data.last then -- X ao pé do NPC GERAL: o último que tirou
+        local raw = MySQL.scalar.await('SELECT last_car FROM pvp_ruin WHERE identifier = ?', { st.identifier })
+        local ok, last = pcall(json.decode, raw or '')
+        if not ok or type(last) ~= 'table' then return fail('Ainda não tiraste nenhum carro') end
+        data = { id = last.id, free = last.free }
+    end
     local model, plate, props, carId, price
     if type(data) == 'table' and data.free then
         local free = Ruin.FreeCar(tostring(data.free))
         if not free then return fail('Algo de errado aconteceu') end
         model, plate, props = free.model, 'free', {}
-        if rental then -- só se paga quando o carro chegar ao servidor
-            price = G.RentPrice
-            if Ruin.Inv.Money(src) < price and Ruin.Bank.Get(st.identifier) < price then return fail('Não tens dinheiro suficiente.') end
-        end
+        price = rentPrice(rental) -- só se paga quando o carro chegar ao servidor
+        if price and Ruin.Inv.Money(src) + Ruin.Bank.Get(st.identifier) < price then return fail('Não tens dinheiro suficiente.') end
     else
         local id = math.tointeger(tonumber(type(data) == 'table' and data.id))
         local row = id and MySQL.single.await('SELECT plate, model, props FROM pvp_ruin_vehicles WHERE id = ? AND identifier = ?',
@@ -299,6 +298,7 @@ RegisterNetEvent('pvp:ruin:garage:spawned', function(token, netId)
                 cars[src] = cars[src] or {}
                 cars[src][p.plate] = netId
                 Ruin.Vehicles.Add(netId, veh, src, p.id, p.model)
+                MySQL.update('UPDATE pvp_ruin SET last_car = ? WHERE identifier = ?', { json.encode(p.id and { id = p.id } or { free = p.model }), st.identifier })
                 return
             end
         end

@@ -40,6 +40,11 @@ end
 
 function Ruin.WorkStart()
     for _, w in ipairs(R.Work) do
+        if w.kind == 'craft' then
+            local bench = Ruin.CraftBench(w)
+            bench.label = T(bench.label)
+            exports.ox_inventory:RegisterCraftingBench(bench.id, bench)
+        end
         if w.radius then
             local area = AddBlipForRadius(w.x, w.y, w.z, w.radius)
             SetBlipAlpha(area, 99)
@@ -71,7 +76,7 @@ function Ruin.WorkStop()
     for _, w in ipairs(R.Work) do deletePed(w.id) end
 end
 
-function Ruin.IsWorking() return working ~= nil end
+function Ruin.IsWorking() return working ~= nil or lib.progressActive() == true end
 
 -- seconds = começou outra volta; false = acabou (o servidor já disse porquê no feed).
 RegisterNetEvent('pvp:ruin:work', function(seconds)
@@ -79,7 +84,7 @@ RegisterNetEvent('pvp:ruin:work', function(seconds)
     if seconds then working.seconds = seconds else stopWork() end
 end)
 
-local BAR = { farm = 'A trabalhar... (X para parar)', wash = 'A lavar dinheiro...', craft = 'A fabricar...', sell = 'A vender...' }
+local BAR = { farm = 'A trabalhar... (X para parar)', wash = 'A lavar dinheiro...', sell = 'A vender...' }
 
 local function call(name, data)
     local res = PVP.Localize(lib.callback.await(name, false, data))
@@ -117,6 +122,9 @@ function Ruin.WorkAction(w)
     if w.kind == 'farm' then
         CreateThread(function() work(w) end)
         return
+    elseif w.kind == 'craft' then
+        exports.ox_inventory:openInventory('crafting', { id = 'ruina_' .. w.id, index = 1 })
+        return
     end
     local info = call('pvp:ruin:work:info', { id = w.id })
     if not info or not Ruin.active then return end
@@ -125,11 +133,6 @@ function Ruin.WorkAction(w)
     if w.kind == 'wash' then
         options[1] = { title = T('Lavar tudo'), onSelect = run(),
             description = T('Tens $%s sujos. Recebes %d%%: $%s.'):format(Ruin.Fmt(info.dirty), info.rate, Ruin.Fmt(info.dirty * info.rate // 100)) }
-    elseif w.kind == 'craft' then
-        for _, e in ipairs(w.items) do
-            options[#options + 1] = { title = Ruin.Items[e[1]].label, description = ('$%s'):format(Ruin.Fmt(e[2])),
-                disabled = info.money < e[2], onSelect = run(e[1]) }
-        end
     else
         for _, it in ipairs(info.weapons) do
             options[#options + 1] = { title = it.label, onSelect = run(it.item, it.slot),

@@ -75,38 +75,40 @@ const InventoryControl: React.FC = () => {
   }, [value]);
 
   return (
-    <>
-      <div className="inventory-control">
-        <div className="inventory-control-wrapper">
-          <input
-            className="inventory-control-input"
-            type="text"
-            ref={inputRef}
-            value={value}
-            onChange={handleChange}
-            onKeyDown={handleKeyDown}
-            min={0}
-          />
-          <button
-            className="inventory-control-button"
-            ref={(el) => {
-              use(el);
-            }}
-          >
-            {Locale.ui_use || 'Usar'}
-          </button>
-          <button
-            className="inventory-control-button"
-            ref={(el) => {
-              give(el);
-            }}
-          >
-            {Locale.ui_give || 'Dar'}
-          </button>
-        </div>
-      </div>
-
-    </>
+    <div className="inventory-control">
+      <p className="inventory-control-title">{Locale.ui_amount || 'Quantidade'}</p>
+      <input
+        className="inventory-control-input"
+        type="text"
+        ref={inputRef}
+        value={value}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        min={0}
+      />
+      <button
+        className="inventory-control-button"
+        ref={(el) => {
+          use(el);
+        }}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 11V5a2 2 0 0 1 4 0v5l5.2 1.1a2 2 0 0 1 1.6 2.3l-.9 5A3 3 0 0 1 16 21h-4.500a3 3 0 0 1-2.300-1.100L5 14.800a1.600 1.600 0 0 1 2.300-2.200L9 14z" />
+        </svg>
+        {Locale.ui_use || 'Usar'}
+      </button>
+      <button
+        className="inventory-control-button"
+        ref={(el) => {
+          give(el);
+        }}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 12h13M12 6l6 6-6 6" />
+        </svg>
+        {Locale.ui_give || 'Dar'}
+      </button>
+    </div>
   );
 };
 

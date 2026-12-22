@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppSelector } from '../../store';
 import { selectLeftInventory, selectRightInventory } from '../../store/inventory';
-import { getGridHeight, getGridWidth } from '../../helpers/grid';
+import { getGridWidth, getVisibleRows } from '../../helpers/grid';
 import { fetchNui } from '../../utils/fetchNui';
 
 /** Menu de botões (inventário secundário "menu"): mesmo tamanho da grelha do jogador. */
@@ -9,7 +9,7 @@ const MenuPanel: React.FC = () => {
   const inventory = useAppSelector(selectRightInventory);
   const left = useAppSelector(selectLeftInventory);
   const cols = getGridWidth(left);
-  const rows = getGridHeight(left);
+  const rows = getVisibleRows(left);
   const body = useRef<HTMLDivElement>(null);
 
   // outro menu: volta ao topo (o mesmo menu atualizado fica onde estava)

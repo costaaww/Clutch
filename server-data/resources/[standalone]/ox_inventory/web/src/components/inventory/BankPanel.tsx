@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAppSelector } from '../../store';
 import { selectLeftInventory, selectRightInventory } from '../../store/inventory';
-import { getGridHeight, getGridWidth } from '../../helpers/grid';
+import { getGridWidth, getVisibleRows } from '../../helpers/grid';
 import { fetchNui } from '../../utils/fetchNui';
 import { Locale } from '../../store/locale';
 import { BankResult, BankState, BankTransaction } from '../../typings';
@@ -27,7 +27,7 @@ const BankPanel: React.FC = () => {
   const inventory = useAppSelector(selectRightInventory);
   const left = useAppSelector(selectLeftInventory);
   const cols = getGridWidth(left);
-  const rows = getGridHeight(left);
+  const rows = getVisibleRows(left);
 
   const [state, setState] = useState<BankState | undefined>(inventory.bank);
   const [accountId, setAccountId] = useState('personal');
@@ -124,6 +124,7 @@ const BankPanel: React.FC = () => {
     ({
       deposit: Locale.ui_bank_t_deposit || 'Depósito',
       withdraw: Locale.ui_bank_t_withdraw || 'Levantamento',
+      purchase: Locale.ui_bank_t_purchase || 'Compra',
       transfer_in: Locale.ui_bank_t_transfer_in || 'Recebido',
       transfer_out: Locale.ui_bank_t_transfer_out || 'Enviado',
     })[t.kind];
@@ -138,7 +139,7 @@ const BankPanel: React.FC = () => {
       <div className="inventory-grid-header-wrapper">
         <p>{inventory.label}</p>
         <p>
-          {Locale.ui_bank_your_id || 'O teu ID'}: {state.serverId}
+          {Locale.ui_bank_your_id || 'O teu ID'}: {state.pid ? `#${state.pid}` : '-'}
         </p>
       </div>
 
@@ -220,7 +221,7 @@ const BankPanel: React.FC = () => {
                     <input
                       type="number"
                       min={1}
-                      placeholder={Locale.ui_bank_target || 'ID do jogador'}
+                      placeholder={Locale.ui_bank_target || 'ID fixo do jogador'}
                       value={target}
                       onChange={(event) => setTarget(event.target.value)}
                       onKeyDown={stop}
@@ -298,7 +299,7 @@ const BankPanel: React.FC = () => {
                   <input
                     type="number"
                     min={1}
-                    placeholder={Locale.ui_bank_target || 'ID do jogador'}
+                    placeholder={Locale.ui_bank_target || 'ID fixo do jogador'}
                     value={grant}
                     onChange={(event) => setGrant(event.target.value)}
                     onKeyDown={(event) => {
@@ -316,7 +317,10 @@ const BankPanel: React.FC = () => {
                 {state.shared.map((s) => (
                   <div key={s.identifier} className="bank-row">
                     <div className="bank-row-info">
-                      <span className="bank-row-kind">{s.name}</span>
+                      <span className="bank-row-kind">
+                        {s.name}
+                        {s.pid ? ` (#${s.pid})` : ''}
+                      </span>
                       <span className="bank-row-sub">{Locale.ui_bank_shared_with || 'Com acesso'}</span>
                     </div>
                     <button className="bank-small" disabled={pending} onClick={() => revoke({ guest: s.identifier })}>

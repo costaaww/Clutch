@@ -101,7 +101,7 @@ export const useGridHotkeys = () => {
 
       const serial = item.metadata?.serial;
 
-      fetchNui('setHotbar', { index, name: item.name, serial: typeof serial === 'string' ? serial : undefined });
+      fetchNui('setHotbar', { index, name: item.name, slot: item.slot, serial: typeof serial === 'string' ? serial : undefined });
     };
 
     window.addEventListener('keydown', handler);

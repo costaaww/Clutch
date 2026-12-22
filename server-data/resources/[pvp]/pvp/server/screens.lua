@@ -400,7 +400,6 @@ local function command(src)
     local text = ('Painel dos ecrãs: abre %s (só abre a partir do IP com que jogas como staff).'):format(Screens.SiteUrl())
     if src == 0 then return print('[pvp] ' .. text) end
     PVP.Notify(src, 'info', text)
-    TriggerClientEvent('chat:addMessage', src, { args = { 'Painel', text } })
 end
 RegisterCommand('painel', command, false)
 print(('[pvp] painel da staff ativo: %s (entrada pelo IP da staff)'):format(Screens.SiteUrl()))

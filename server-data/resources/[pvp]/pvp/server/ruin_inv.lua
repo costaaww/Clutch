@@ -29,13 +29,13 @@ function I.Ready(src) return type(call('GetInventoryItems', src)) == 'table' end
 
 function I.Count(src, name) return math.tointeger(tonumber(call('GetItemCount', src, oxName(name)))) or 0 end
 
---- Há slots e peso livre para n?
+--- Há espaço para n?
 function I.Fits(src, name, n) return call('CanCarryItem', src, oxName(name), n) and true or false end
 
---- Dá n (ou nada, se não couber).
-function I.Add(src, name, n)
+--- Dá n (ou nada, se não couber). metadata: só para armas que já foram de alguém.
+function I.Add(src, name, n, metadata)
     if n < 1 or not I.Fits(src, name, n) then return false end
-    return call('AddItem', src, oxName(name), n) == true
+    return call('AddItem', src, oxName(name), n, metadata) == true
 end
 
 --- Tira n (ou nada, se não tiver tantos).
@@ -57,29 +57,31 @@ local function toList(items)
     end
     for name, n in pairs(counts) do
         local it = ITEMS[name]
-        out[#out + 1] = { name = name, label = it.label, count = n, type = it.type, weight = it.weight, order = it.order }
+        out[#out + 1] = { name = name, label = it.label, count = n, type = it.type, order = it.order }
     end
     table.sort(out, function(a, b) return a.order < b.order end)
     return out
 end
 
---- As armas de src, uma a uma: { slot, name (em minúsculas), durability }.
+--- As armas de src, uma a uma: { slot, name (em minúsculas), durability, metadata }.
 function I.Weapons(src)
     local out = {}
     for _, item in pairs(call('GetInventoryItems', src) or {}) do
         local name = type(item) == 'table' and type(item.name) == 'string' and item.name:lower()
         if name and ITEMS[name] and ITEMS[name].type == 'weapon' then
-            out[#out + 1] = { slot = item.slot, name = name, durability = item.metadata and tonumber(item.metadata.durability) }
+            out[#out + 1] = { slot = item.slot, name = name, durability = item.metadata and tonumber(item.metadata.durability), metadata = item.metadata }
         end
     end
     table.sort(out, function(a, b) return a.slot < b.slot end)
     return out
 end
 
---- Tira a arma name que está no slot (e só essa). Devolve se tirou.
+--- Tira a arma name que está no slot (e só essa). Devolve se tirou e o metadata dela (acessórios, balas, durabilidade).
 function I.TakeWeapon(src, name, slot)
     for _, w in ipairs(I.Weapons(src)) do
-        if w.slot == slot and w.name == name then return call('RemoveItem', src, oxName(name), 1, nil, slot) == true end
+        if w.slot == slot and w.name == name then
+            return call('RemoveItem', src, oxName(name), 1, nil, slot) == true, w.metadata
+        end
     end
     return false
 end
@@ -173,6 +175,19 @@ function I.Disarm(src) TriggerClientEvent('ox_inventory:disarm', src, true) end
 --- Abre a src o inventário de target. Falha se já estiver aberto por outro.
 function I.OpenPlayer(src, target) return call('forceOpenInventory', src, 'player', target) == target end
 
+--- Abre à staff src o inventário de target, para tirar e pôr itens (onOpen e onSwap). Se o jogador o tiver aberto, fecha-lho.
+function I.StaffOpen(src, st, target)
+    st.staffWants = target
+    local ok = I.OpenPlayer(src, target)
+    if not ok then
+        I.Close(target)
+        Wait(500)
+        ok = I.OpenPlayer(src, target)
+    end
+    st.staffWants = nil
+    return ok
+end
+
 -- ------------------------------------------------------------------ malas no chão
 
 --- A mala desaparece ao fim de seconds (mesmo com coisas dentro).
@@ -230,6 +245,15 @@ local function onSwap(p)
     local st = S.players[src]
     if not st or st.dead then return false end
     local from, to = p.fromInventory, p.toInventory
+    local open = st.staffOpen
+    if open and (from == open or to == open) and (from == src or from == to or to == src) and Admin.IsMod(src) then
+        local ts = S.players[open]
+        if ts and from ~= to and type(p.fromSlot) == 'table' then
+            print(('[pvp] ruína staff %s: %s %dx %s %s %s'):format(st.name, from == open and 'tirou' or 'pôs', p.count or 1, tostring(p.fromSlot.name),
+                from == open and 'do inventário de' or 'no inventário de', ts.name))
+        end
+        return ts ~= nil
+    end
     if from == to then return p.fromType ~= 'player' or from == src end -- arrumar: só no que é meu, nunca no de um corpo
     if p.toType == 'player' and to ~= src then
         -- Dar a outro jogador da Ruína que esteja vivo. Pôr coisas num corpo não dá.
@@ -266,13 +290,19 @@ local function onOpen(p)
         return true
     end
     if p.inventoryType == 'stash' then return canStash(p.source, st, p.inventoryId) end
-    if p.inventoryType == 'player' then return p.inventoryId == p.source or st.robOpen == p.inventoryId end
+    if p.inventoryType == 'player' then
+        if st.staffWants == p.inventoryId and Admin.IsMod(p.source) then
+            st.staffOpen = p.inventoryId
+            return true
+        end
+        return p.inventoryId == p.source or st.robOpen == p.inventoryId
+    end
     return OPEN[p.inventoryType] == true
 end
 
 AddEventHandler('ox_inventory:closedInventory', function(src)
     local st = Ruin.Server.players[src]
-    if st then st.trunkOpen = nil end
+    if st then st.trunkOpen, st.staffOpen = nil, nil end
 end)
 
 local function setup()
@@ -280,8 +310,11 @@ local function setup()
     Ruin.Crew.RegisterAll()
     call('registerHook', 'swapItems', onSwap, {})
     call('registerHook', 'openInventory', onOpen, {})
+    call('registerHook', 'craftItem', Ruin.CanCraft, {})
     local ok, err = pcall(Ruin.RegisterShops)
     if not ok then print(('[pvp] ruína: erro ao registar as lojas: %s'):format(tostring(err))) end
+    ok, err = pcall(Ruin.RegisterBenches)
+    if not ok then print(('[pvp] ruína: erro ao registar as bancadas: %s'):format(tostring(err))) end
 end
 
 CreateThread(function()

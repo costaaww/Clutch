@@ -47,7 +47,7 @@ export type GarageVehicle = {
 };
 
 export type BankTransaction = {
-  kind: 'deposit' | 'withdraw' | 'transfer_in' | 'transfer_out';
+  kind: 'deposit' | 'withdraw' | 'purchase' | 'transfer_in' | 'transfer_out';
   amount: number;
   note: string;
   other: string;
@@ -65,41 +65,39 @@ export type BankAccount = {
 
 export type BankState = {
   accounts: BankAccount[];
-  shared: { identifier: string; name: string }[];
+  shared: { identifier: string; name: string; pid?: number }[];
   cash: number;
   currency: string;
   maxShared: number;
   name: string;
-  serverId: number;
+  /** ID fixo da conta */
+  pid?: number;
 };
 
 export type BankResult = { ok: boolean; message?: string; state?: BankState };
 
+/** Uma arma à venda, com o que tem montado. */
 export type MarketListing = {
   id: number;
   name: string;
   label: string;
-  count: number;
   price: number;
   seller: string;
-  mine: boolean;
-  weapon: boolean;
-  /** junta-se num slot: preço por unidade e quantidade escolhida na compra */
-  stack: boolean;
-  expired: boolean;
-  info?: string;
+  sold: boolean;
+  durability?: number;
+  /** nomes dos acessórios */
+  components: string[];
 };
 
 export type MarketState = {
   listings: MarketListing[];
   mine: MarketListing[];
+  /** dinheiro das vendas por recolher */
   earnings: number;
   bank: number;
-  currency: string;
-  fee: number;
+  cash: number;
   maxListings: number;
   maxPrice: number;
-  serverId: number;
 };
 
 export type MarketResult = { ok: boolean; message?: string; state?: MarketState };

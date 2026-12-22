@@ -573,7 +573,6 @@ function Actions.dm(s, q)
     if not target then return fail('Esse jogador não está ligado.') end
     if text == '' then return fail('Escreve a mensagem.') end
     PVP.Notify(target, 'info', text)
-    TriggerClientEvent('chat:addMessage', target, { args = { 'Staff', text } })
     PVP.Audit(by(s), 'mensagem', ('a #%d: %s'):format(int(q.pid), text))
     return { ok = true, message = 'Mensagem enviada.' }
 end
@@ -968,7 +967,6 @@ RegisterCommand('paineldispositivo', function(src)
     if src == 0 or not p or not isOwnerPid(p.pid) then return end
     local code = startPairing()
     local text = ('Código para o painel: %s %s (10 min). Abre %sadmin no telemóvel e escreve-o.'):format(code:sub(1, 4), code:sub(5), Screens.SiteUrl())
-    TriggerClientEvent('chat:addMessage', src, { args = { 'Painel', text } })
     PVP.Notify(src, 'info', text)
 end, false)
 

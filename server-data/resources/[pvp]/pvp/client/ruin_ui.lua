@@ -19,6 +19,8 @@ local function settle()
     while isOpen() and GetGameTimer() < timeout do Wait(20) end
 end
 
+Ruin.PanelClosed = settle
+
 local function closePanel() CreateThread(function() exports.ox_inventory:closeMenu() end) end
 
 --- Fecha o menu aberto, como se fosse o jogador (ao morrer, ao sair da Ruína...).

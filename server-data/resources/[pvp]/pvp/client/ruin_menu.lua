@@ -1,4 +1,4 @@
--- Ruína (client): menu rápido (F1) e os comandos /daily, /stats, /top, /fps e /copiarpreset. O servidor está em
+-- Ruína (client): menu rápido (F1), menu radial (Z) e os comandos /daily, /stats, /top, /fps e /copiarpreset. O servidor está em
 -- server/ruin_rewards.lua e server/ruin_social.lua.
 local function T(text) return PVP.T(text) end
 
@@ -129,3 +129,49 @@ RegisterCommand('ruina_menu', function()
     Ruin.ShowMenu('ruin_menu')
 end, false)
 RegisterKeyMapping('ruina_menu', 'Ruína: menu rápido', 'keyboard', 'F1')
+
+-- ------------------------------------------------------------------ menu radial (Z)
+
+--- Coins ou dinheiro no banco, numa notificação.
+local function balance(key, text)
+    local res = ask('pvp:ruin:mystats')
+    if res then Ruin.Feed(T(text):format(Ruin.Fmt(res[key]))) end
+end
+
+--- Rádio: quem estiver na mesma frequência ouve-se (tecla da rádio do jogo). 0 desliga.
+local function openRadio()
+    local input = lib.inputDialog(T('Rádio'), { { type = 'number', label = T('Frequência (0 desliga)'), required = true, min = 0, max = Config.Ruin.Radio.Max } })
+    if not input or not Ruin.active then return end
+    local res = ask('pvp:ruin:radio', { channel = input[1] })
+    if res then Ruin.Feed(res.message, 'success') end
+end
+
+local RADIAL = {
+    { 'radio', 'Rádio', 'walkie-talkie', openRadio },
+    { 'squad', 'Squad', 'users', function() Ruin.OpenSquad() end },
+    { 'coins', 'Coins', 'coins', function() balance('coins', 'Tens %s Coins.') end },
+    { 'banco', 'Saldo bancário', 'money-bill-1-wave', function() balance('bank', 'Tens $%s no banco.') end },
+    { 'daily', 'Prémio diário', 'gift', openDaily },
+    { 'stats', 'Estatísticas', 'trophy', openStats },
+    { 'ping', 'Marcar', 'location-dot', function() Wait(150) Ruin.Ping() end }, -- depois de o menu fechar
+    { 'crew', 'Crew', 'people-group', function() Ruin.OpenCrew() end },
+    { 'market', 'Marketplace', 'shop', function() Ruin.OpenMarket() end },
+}
+
+--- Ao entrar na Ruína. O menu é o do ox_lib: sem opções (fora da Ruína) o Z não abre nada.
+function Ruin.RadialStart()
+    local items = {}
+    for i, r in ipairs(RADIAL) do
+        items[i] = { id = 'ruina_' .. r[1], label = T(r[2]), icon = r[3], onSelect = function()
+            if free() then CreateThread(r[4]) end
+        end }
+    end
+    lib.disableRadial(false)
+    lib.addRadialItem(items)
+end
+
+function Ruin.RadialStop()
+    lib.hideRadial()
+    lib.disableRadial(false)
+    for _, r in ipairs(RADIAL) do lib.removeRadialItem('ruina_' .. r[1]) end
+end

@@ -16,6 +16,17 @@ export const getGridWidth = (inv: Pick<Inventory, 'type' | 'gridW'>) =>
 export const getGridHeight = (inv: Pick<Inventory, 'type' | 'gridW' | 'slots'>) =>
   Math.ceil(inv.slots / getGridWidth(inv));
 
+/** Linhas à vista em todos os painéis: as do inventário do jogador, no máximo 4 (acima disso faz scroll). */
+export const getVisibleRows = (left: Pick<Inventory, 'type' | 'gridW' | 'slots'>) => Math.min(4, getGridHeight(left));
+
+/** Quantos se levam ao arrastar: metade com Shift, a quantidade escrita, ou tudo. */
+export const getDragCount = (state: Pick<State, 'shiftPressed' | 'itemAmount'>, item: SlotWithItem) =>
+  state.shiftPressed && item.count > 1
+    ? Math.floor(item.count / 2)
+    : state.itemAmount === 0 || state.itemAmount > item.count
+      ? item.count
+      : state.itemAmount;
+
 /** Tamanho [largura, altura] de um item para uma rotação (0 | 1). */
 export const getItemSize = (name: string | undefined, rot = 0): [number, number] => {
   const size = name ? Items[name]?.size : undefined;
@@ -231,21 +242,15 @@ export type { SlotWithItem };
 
 export const HOTBAR_SLOTS = 5;
 
-/** Procura no inventário o slot que corresponde a um atalho (nome + nº de série nas armas). 0 = não encontrado. */
+/** Procura no inventário o slot de um atalho: o stack que lá foi posto, senão outro igual. 0 = não encontrado. */
 export const findHotbarSlot = (inv: Pick<Inventory, 'items'>, ref: HotbarRef | false | undefined): number => {
   if (!ref) return 0;
 
-  let fallback = 0;
+  const matches = (item: Slot | undefined) =>
+    !!item && isSlotWithItem(item) && item.name === ref.name && (!ref.serial || item.metadata?.serial === ref.serial);
+  const own = ref.slot ? inv.items?.[ref.slot - 1] : undefined;
 
-  for (const item of inv.items ?? []) {
-    if (!item || !isSlotWithItem(item) || item.name !== ref.name) continue;
-
-    if (!ref.serial || item.metadata?.serial === ref.serial) return item.slot;
-
-    fallback = fallback || item.slot;
-  }
-
-  return ref.serial ? 0 : fallback;
+  return (matches(own) ? own : inv.items?.find(matches))?.slot ?? 0;
 };
 
 /** Slots do inventário ligados a cada atalho (índice 0 = tecla 1). 0 = atalho vazio ou item em falta. */

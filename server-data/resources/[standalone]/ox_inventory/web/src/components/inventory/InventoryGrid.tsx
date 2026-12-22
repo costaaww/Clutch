@@ -11,7 +11,9 @@ import {
   DropEvaluation,
   evaluateDrop,
   getGridHeight,
+  getDragCount,
   getGridWidth,
+  getVisibleRows,
   isListInventory,
   slotAt,
 } from '../../helpers/grid';
@@ -50,8 +52,9 @@ const InventoryGrid: React.FC<{ inventory: Inventory }> = ({ inventory }) => {
   const gridW = getGridWidth(inventory);
   const gridH = getGridHeight(inventory);
   const left = useAppSelector(selectLeftInventory);
-  // stashes/porta-malas maiores que o inventário do jogador: ficam com a mesma altura visível e fazem scroll
-  const maxRows = inventory.type === InventoryType.PLAYER ? undefined : getGridHeight(left);
+  // todas as grelhas com a mesma altura: as maiores fazem scroll, as lojas são preenchidas com células vazias
+  const maxRows = getVisibleRows(left);
+  const padding = list ? Math.max(0, maxRows * gridW - inventory.items.length) : 0;
   const isDropTarget = !list;
   const showToolbar = !list && inventory.type !== InventoryType.PLAYER && (inventory.type as string) !== 'drop' && (inventory.type as string) !== 'newdrop';
   const [query, setQuery] = useState('');
@@ -108,7 +111,7 @@ const InventoryGrid: React.FC<{ inventory: Inventory }> = ({ inventory }) => {
       const sourceItem = (source.inventory === InventoryType.PLAYER ? state.leftInventory : state.rightInventory).items[
         source.item.slot - 1
       ];
-      const count = isSlotWithItem(sourceItem) ? Math.max(1, sourceItem.count ?? 1) : 1;
+      const count = isSlotWithItem(sourceItem) && sourceItem.count ? getDragCount(state, sourceItem) : 1;
 
       return evaluateDrop({
         state,
@@ -252,7 +255,7 @@ const InventoryGrid: React.FC<{ inventory: Inventory }> = ({ inventory }) => {
       <div
         className="inventory-grid-container"
         ref={connectContainer}
-        style={{ ['--cols' as string]: gridW, ...(maxRows ? { ['--max-rows' as string]: maxRows } : {}) } as React.CSSProperties}
+        style={{ ['--cols' as string]: gridW, ['--max-rows' as string]: maxRows } as React.CSSProperties}
       >
         {visible.map((item, index) => {
           const { x, y } = cellOf(item.slot, gridW);
@@ -288,6 +291,11 @@ const InventoryGrid: React.FC<{ inventory: Inventory }> = ({ inventory }) => {
           }
 
           return <InventoryCell key={`${inventory.type}-${inventory.id}-${item.slot}`} x={x} y={y} />;
+        })}
+        {Array.from({ length: padding }, (_, i) => {
+          const { x, y } = cellOf(inventory.items.length + i + 1, gridW);
+
+          return <InventoryCell key={`pad-${i}`} x={x} y={y} />;
         })}
         {preview && previewStyle && (
           <div

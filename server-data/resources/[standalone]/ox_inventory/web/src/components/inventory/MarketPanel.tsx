@@ -1,169 +1,150 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAppSelector } from '../../store';
 import { selectLeftInventory, selectRightInventory } from '../../store/inventory';
-import { getGridHeight, getGridWidth } from '../../helpers/grid';
-import { getItemUrl } from '../../helpers';
+import { getGridWidth, getVisibleRows } from '../../helpers/grid';
+import { getItemUrl, isSlotWithItem } from '../../helpers';
 import { fetchNui } from '../../utils/fetchNui';
 import { Items } from '../../store/items';
 import { Locale } from '../../store/locale';
-import { MarketListing, MarketResult, MarketState } from '../../typings';
+import { MarketListing, MarketResult, MarketState, SlotWithItem } from '../../typings';
 
 type Tab = 'buy' | 'sell' | 'mine';
-type Filter = 'all' | 'weapons' | 'other';
 
-/** Marketplace: comprar anúncios, vender itens do inventário e gerir os meus anúncios e ganhos. */
+const money = (value: number) => `$${value.toLocaleString('en-us')}`;
+const stop = (event: React.KeyboardEvent) => event.stopPropagation();
+const componentsOf = (value: unknown): string[] => (Array.isArray(value) ? value : []);
+
+/** Durabilidade e acessórios de uma arma. */
+const WeaponDetails: React.FC<{ durability?: number; components: string[] }> = ({ durability, components }) => (
+  <div className="market-details">
+    {durability !== undefined && (
+      <div className="market-durability">
+        <span>
+          {Locale.ui_market_durability || 'Durabilidade'} {Math.floor(durability)}%
+        </span>
+        <i>
+          <b style={{ width: `${Math.max(0, Math.min(100, durability))}%` }} />
+        </i>
+      </div>
+    )}
+    <div className="market-components">
+      {components.length === 0 && <span className="market-none">{Locale.ui_market_no_components || 'Sem acessórios'}</span>}
+      {components.map((name) => (
+        <span key={name} className="market-component">
+          <i style={{ backgroundImage: `url(${getItemUrl(name)})` }} />
+          {Items[name]?.label || name}
+        </span>
+      ))}
+    </div>
+  </div>
+);
+
+/** Marketplace: comprar armas, vender as do inventário e gerir as minhas ofertas e o dinheiro por recolher. */
 const MarketPanel: React.FC = () => {
   const inventory = useAppSelector(selectRightInventory);
   const left = useAppSelector(selectLeftInventory);
-  const cols = getGridWidth(left);
-  const rows = getGridHeight(left);
 
   const [state, setState] = useState<MarketState | undefined>(inventory.market);
   const [tab, setTab] = useState<Tab>('buy');
-  const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<number | null>(null);
-  const [qty, setQty] = useState('1');
+  const [confirming, setConfirming] = useState<number | null>(null);
   const [slot, setSlot] = useState<number | null>(null);
-  const [count, setCount] = useState('1');
   const [price, setPrice] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, setPending] = useState(false);
 
-  useEffect(() => {
-    setState(inventory.market);
-  }, [inventory.market]);
+  useEffect(() => setState(inventory.market), [inventory.market]);
 
   const listings = useMemo(() => {
     const term = search.trim().toLowerCase();
 
     return (state?.listings ?? []).filter(
-      (l) =>
-        (filter === 'all' || (filter === 'weapons' ? l.weapon : !l.weapon)) &&
-        (!term || l.label.toLowerCase().includes(term) || l.seller.toLowerCase().includes(term)),
+      (l) => !term || l.label.toLowerCase().includes(term) || l.seller.toLowerCase().includes(term),
     );
-  }, [state, filter, search]);
+  }, [state, search]);
 
-  const sellable = useMemo(() => left.items.filter((item) => item.name && (item.count ?? 0) > 0), [left.items]);
+  const weapons = useMemo(
+    () => left.items.filter((item): item is SlotWithItem => isSlotWithItem(item) && item.name.startsWith('WEAPON_')),
+    [left.items],
+  );
 
   if (!state) return null;
 
-  const money = (value: number) => `${value.toLocaleString('en-us')}${state.currency}`;
-  const stop = (event: React.KeyboardEvent) => event.stopPropagation();
-
-  const run = async (action: string, a?: unknown, b?: unknown, c?: unknown) => {
+  const run = async (action: string, a?: unknown, b?: unknown) => {
     if (pending) return false;
 
     setPending(true);
 
-    const result = await fetchNui<MarketResult>('marketAction', { action, a, b, c });
+    const result = await fetchNui<MarketResult>('marketAction', { action, a, b });
 
     setPending(false);
 
     if (!result) return false;
-
     if (result.state) setState(result.state);
     if (result.message) setMessage({ ok: result.ok, text: result.message });
 
     return result.ok;
   };
 
-  const picked = sellable.find((item) => item.slot === slot);
-  const pickedStack =
-    !!picked && Items[picked.name as string]?.stack !== false && !String(picked.name).toUpperCase().startsWith('WEAPON_');
-  const sellCount = pickedStack ? Math.max(1, Math.min(Math.floor(Number(count) || 1), picked?.count ?? 1)) : 1;
-  const unit = Math.floor(Number(price) || 0);
-  const total = unit * sellCount;
-  const gain = total - Math.floor(total * state.fee);
+  const open = (next: Tab) => {
+    setTab(next);
+    setMessage(null);
+    setConfirming(null);
+  };
 
-  const card = (l: MarketListing, own: boolean) => {
-    const open = !own && selected === l.id;
-    const buyQty = l.stack ? Math.max(1, Math.min(Math.floor(Number(qty) || 1), l.count)) : 1;
+  const picked = weapons.find((item) => item.slot === slot);
 
-    return (
-      <div
-        key={l.id}
-        className={`market-card${open ? ' market-card-on' : ''}${l.expired ? ' market-card-expired' : ''}`}
-        onClick={() => {
-          if (own) return;
-
-          setSelected(open ? null : l.id);
-          setQty('1');
-        }}
-      >
-        <div className="market-card-image" style={{ backgroundImage: `url(${getItemUrl(l.name)})` }}>
-          {l.count > 1 && <span className="market-card-count">{l.count.toLocaleString('en-us')}x</span>}
-        </div>
-        <div className="market-card-info">
+  const card = (l: MarketListing, own: boolean) => (
+    <div key={l.id} className="market-card">
+      <div className="market-card-image" style={{ backgroundImage: `url(${getItemUrl(l.name)})` }} />
+      <div className="market-card-info">
+        <div className="market-card-head">
           <span className="market-card-label">{l.label}</span>
-          <span className="market-card-sub">
-            {own ? (l.expired ? Locale.ui_market_expired || 'Expirado' : l.info || '') : `${l.seller}${l.info ? ` · ${l.info}` : ''}`}
-          </span>
+          <b>{money(l.price)}</b>
         </div>
-        <div className="market-card-side" onClick={(event) => open && event.stopPropagation()}>
-          <b>
-            {money(l.price)}
-            {l.stack && <small>/{Locale.ui_market_unit || 'un'}</small>}
-          </b>
-          {l.stack && l.count > 1 && !open && (
-            <span className="market-card-sub">
-              {Locale.ui_market_total || 'Total'}: {money(l.price * l.count)}
-            </span>
-          )}
-          {own ? (
-            <button className="market-small" disabled={pending} onClick={() => run('cancel', l.id)}>
-              {Locale.ui_market_cancel || 'Cancelar'}
-            </button>
-          ) : (
-            open && (
-              <div className="market-buy-row">
-                {l.stack && l.count > 1 && (
-                  <>
-                    <input
-                      type="number"
-                      min={1}
-                      max={l.count}
-                      value={qty}
-                      onChange={(event) => setQty(event.target.value)}
-                      onKeyDown={stop}
-                    />
-                    <button className="market-small" onClick={() => setQty(String(l.count))}>
-                      {Locale.ui_market_max || 'Máx'}
-                    </button>
-                  </>
-                )}
+        <div className="market-card-head">
+          <span className="market-card-sub">{own ? (l.sold ? Locale.ui_market_sold || 'Vendida' : '') : l.seller}</span>
+          {own
+            ? !l.sold && (
+                <button className="market-small" disabled={pending} onClick={() => run('cancel', l.id)}>
+                  {Locale.ui_market_cancel || 'Retirar'}
+                </button>
+              )
+            : (
                 <button
                   className="market-small market-buy"
-                  disabled={pending}
+                  disabled={pending || state.bank + state.cash < l.price}
                   onClick={async () => {
-                    if (await run('buy', l.id, buyQty)) setSelected(null);
+                    if (confirming !== l.id) return setConfirming(l.id);
+
+                    setConfirming(null);
+                    await run('buy', l.id);
                   }}
                 >
-                  {Locale.ui_market_buy || 'Comprar'} {money(l.price * buyQty)}
+                  {confirming === l.id ? Locale.ui_bank_confirm || 'Confirmar' : Locale.ui_market_buy || 'Comprar'}
                 </button>
-              </div>
-            )
-          )}
+              )}
         </div>
+        <WeaponDetails durability={l.durability} components={componentsOf(l.components)} />
       </div>
-    );
-  };
+    </div>
+  );
 
   return (
     <div
       className="inventory-grid-wrapper market-wrapper"
-      style={{ ['--cols' as string]: cols, ['--rows' as string]: rows } as React.CSSProperties}
+      style={{ ['--cols' as string]: getGridWidth(left), ['--rows' as string]: getVisibleRows(left) } as React.CSSProperties}
     >
       <div className="inventory-grid-header-wrapper">
         <p>{inventory.label}</p>
         <p>
-          {Locale.ui_market_bank || 'Banco'}: {money(state.bank)}
+          {Locale.ui_bank_cash || 'Em mão'}: {money(state.cash)} · {Locale.ui_market_bank || 'Banco'}: {money(state.bank)}
         </p>
       </div>
 
       <div className="market-tabs">
         {(['buy', 'sell', 'mine'] as Tab[]).map((t) => (
-          <button key={t} className={tab === t ? 'market-tab-on' : ''} onClick={() => setTab(t)}>
+          <button key={t} className={tab === t ? 'market-tab-on' : ''} onClick={() => open(t)}>
             {t === 'buy' && (Locale.ui_market_buy_tab || 'Comprar')}
             {t === 'sell' && (Locale.ui_market_sell_tab || 'Vender')}
             {t === 'mine' && `${Locale.ui_market_mine_tab || 'Meus'} (${state.mine.length})`}
@@ -175,23 +156,15 @@ const MarketPanel: React.FC = () => {
 
       {tab === 'buy' && (
         <>
-          <div className="market-toolbar">
-            <input
-              placeholder={Locale.ui_market_search || 'Pesquisar'}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={stop}
-            />
-            {(['all', 'weapons', 'other'] as Filter[]).map((f) => (
-              <button key={f} className={filter === f ? 'market-chip-on' : ''} onClick={() => setFilter(f)}>
-                {f === 'all' && (Locale.ui_market_all || 'Tudo')}
-                {f === 'weapons' && (Locale.ui_market_weapons || 'Armas')}
-                {f === 'other' && (Locale.ui_market_other || 'Outros')}
-              </button>
-            ))}
-          </div>
+          <input
+            className="market-search"
+            placeholder={Locale.ui_market_search || 'Pesquisar'}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={stop}
+          />
           <div className="market-list">
-            {listings.length === 0 && <p className="market-empty">{Locale.ui_market_empty || 'Sem anúncios'}</p>}
+            {listings.length === 0 && <p className="market-empty">{Locale.ui_market_empty || 'Sem ofertas'}</p>}
             {listings.map((l) => card(l, false))}
           </div>
         </>
@@ -200,69 +173,46 @@ const MarketPanel: React.FC = () => {
       {tab === 'sell' && (
         <div className="market-list">
           <p className="market-hint">{Locale.ui_market_sell_hint}</p>
+          {weapons.length === 0 && <p className="market-empty">{Locale.ui_market_no_weapons || 'Não tens armas no inventário'}</p>}
           <div className="market-picker">
-            {sellable.map((item) => (
+            {weapons.map((item) => (
               <button
                 key={item.slot}
                 className={`market-pick${slot === item.slot ? ' market-pick-on' : ''}`}
-                title={item.metadata?.label || Items[item.name as string]?.label || item.name}
-                style={{ backgroundImage: `url(${getItemUrl(item.name as string)})` }}
-                onClick={() => {
-                  setSlot(item.slot);
-                  setCount('1');
-                }}
-              >
-                {(item.count ?? 0) > 1 && <span>{item.count}</span>}
-              </button>
+                title={Items[item.name]?.label || item.name}
+                style={{ backgroundImage: `url(${getItemUrl(item.name)})` }}
+                onClick={() => setSlot(item.slot)}
+              />
             ))}
           </div>
           {picked && (
             <div className="market-form">
-              <p className="market-form-title">{picked.metadata?.label || Items[picked.name as string]?.label || picked.name}</p>
+              <p className="market-form-title">{Items[picked.name]?.label || picked.name}</p>
+              <WeaponDetails durability={picked.metadata?.durability} components={componentsOf(picked.metadata?.components)} />
               <div className="market-form-row">
-                {pickedStack && (picked.count ?? 1) > 1 && (
-                  <>
-                    <input
-                      type="number"
-                      min={1}
-                      max={picked.count}
-                      placeholder={Locale.ui_market_count || 'Quantidade'}
-                      value={count}
-                      onChange={(event) => setCount(event.target.value)}
-                      onKeyDown={stop}
-                    />
-                    <button className="market-small" onClick={() => setCount(String(picked.count))}>
-                      {Locale.ui_market_all_units || 'Tudo'}
-                    </button>
-                  </>
-                )}
                 <input
                   type="number"
                   min={1}
                   max={state.maxPrice}
-                  placeholder={pickedStack ? Locale.ui_market_unit_price || 'Preço por unidade' : Locale.ui_market_price || 'Preço'}
+                  placeholder={Locale.ui_market_price || 'Preço'}
                   value={price}
                   onChange={(event) => setPrice(event.target.value)}
                   onKeyDown={stop}
                 />
+                <button
+                  className="market-small market-buy"
+                  disabled={pending || !(Number(price) >= 1)}
+                  onClick={async () => {
+                    if (await run('sell', picked.slot, Math.floor(Number(price)))) {
+                      setSlot(null);
+                      setPrice('');
+                      setTab('mine');
+                    }
+                  }}
+                >
+                  {Locale.ui_market_list || 'Pôr à venda'}
+                </button>
               </div>
-              <p className="market-hint">
-                {pickedStack && sellCount > 1 && `${sellCount.toLocaleString('en-us')} × ${money(unit)} = ${money(total)} · `}
-                {Locale.ui_market_you_get || 'Recebes'}: {money(Math.max(0, gain))} ({Math.round(state.fee * 100)}% {Locale.ui_market_fee || 'taxa'})
-              </p>
-              <button
-                className="market-wide market-buy"
-                disabled={pending || !price}
-                onClick={async () => {
-                  if (await run('sell', picked.slot, sellCount, unit)) {
-                    setSlot(null);
-                    setPrice('');
-                    setTab('mine');
-                  }
-                }}
-              >
-                {Locale.ui_market_list || 'Pôr à venda'}
-              </button>
             </div>
           )}
         </div>
@@ -272,14 +222,14 @@ const MarketPanel: React.FC = () => {
         <div className="market-list">
           <div className="market-earnings">
             <p>
-              <span>{Locale.ui_market_earnings || 'Ganhos por recolher'}</span>
+              <span>{Locale.ui_market_earnings || 'Dinheiro por recolher'}</span>
               <b>{money(state.earnings)}</b>
             </p>
             <button className="market-small market-buy" disabled={pending || state.earnings <= 0} onClick={() => run('collect')}>
               {Locale.ui_market_collect || 'Recolher'}
             </button>
           </div>
-          {state.mine.length === 0 && <p className="market-empty">{Locale.ui_market_no_mine || 'Não tens anúncios'}</p>}
+          {state.mine.length === 0 && <p className="market-empty">{Locale.ui_market_no_mine || 'Não tens nada à venda'}</p>}
           {state.mine.map((l) => card(l, true))}
         </div>
       )}

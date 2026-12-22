@@ -313,6 +313,43 @@ function Grid.normalize(inv)
         end
     end
 
+    -- Stacks acima do limite por slot (guardados antes de haver limite): o que passa vai para slots livres. Sem espaço,
+    -- fica onde está.
+    local over = {}
+
+    for slot, item in pairs(keep) do
+        local limit = ItemList[item.name]?.limit
+
+        if limit and (item.count or 1) > limit then over[#over + 1] = slot end
+    end
+
+    for i = 1, #over do
+        local item = keep[over[i]]
+        local limit = ItemList[item.name].limit
+
+        while item.count > limit do
+            local slot, rot = Grid.findSpot(inv, item.name, { occ = occ })
+
+            if not slot then break end
+
+            local part = table.clone(item)
+            part.metadata = item.metadata and table.clone(item.metadata)
+            part.count = math.min(limit, item.count - limit)
+            part.slot = slot
+            part.rot = rot == 1 and 1 or nil
+
+            if item.weight then
+                part.weight = item.weight * part.count / item.count
+                item.weight -= part.weight
+            end
+
+            item.count -= part.count
+            Grid.reserve(inv, occ, slot, item.name, rot)
+            keep[slot] = part
+            changed = true
+        end
+    end
+
     if changed then
         for slot in pairs(items) do items[slot] = nil end
         for slot, item in pairs(keep) do items[slot] = item end

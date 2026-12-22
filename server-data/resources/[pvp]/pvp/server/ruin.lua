@@ -59,6 +59,7 @@ CreateThread(function()
     ensureColumn('pvp_ruin', 'shortcuts', 'shortcuts LONGTEXT NULL')
     ensureColumn('pvp_ruin', 'name', '`name` VARCHAR(64) NULL')
     ensureColumn('pvp_ruin', 'version', 'version INT NOT NULL DEFAULT 2')
+    ensureColumn('pvp_ruin', 'last_car', 'last_car VARCHAR(80) NULL') -- último carro tirado: {"id"} da garagem ou {"free"} modelo (server/ruin_cars.lua)
     ensureColumn('pvp_ruin', 'v2_backup', 'v2_backup LONGTEXT NULL')
     ensureColumn('pvp_ruin', 'bank', ('bank BIGINT NOT NULL DEFAULT %d'):format(R.StartBank)) -- saldo do banco (server/ruin_bank.lua)
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS pvp_ruin_market (
@@ -82,11 +83,13 @@ CreateThread(function()
     ensureColumn('pvp_ruin_market', 'state', "state VARCHAR(10) NOT NULL DEFAULT 'open'")
     ensureColumn('pvp_ruin_market', 'buyer', 'buyer VARCHAR(64) NULL')
     ensureColumn('pvp_ruin_market', 'ox', 'ox TINYINT NOT NULL DEFAULT 0')
+    ensureColumn('pvp_ruin_market', 'metadata', 'metadata LONGTEXT NULL') -- acessórios, balas e durabilidade da arma
     for _, row in ipairs(MySQL.query.await("SELECT * FROM pvp_ruin_market WHERE ox = 1 AND state IN ('open', 'sold')") or {}) do
         local it = ITEMS[row.item]
         if it and it.maxPrice then -- as ofertas da v2 (outros itens) ficam de fora
             market[row.id] = { id = row.id, seller = row.seller, sellerName = row.seller_name or '?', item = row.item,
-                price = math.tointeger(tonumber(row.price)) or 1, sold = row.state == 'sold' }
+                price = math.tointeger(tonumber(row.price)) or 1, sold = row.state == 'sold',
+                metadata = type(row.metadata) == 'string' and json.decode(row.metadata) or nil }
         end
     end
     -- Crews: o nome não se repete (a comparação ignora maiúsculas) e cada jogador só está numa.
@@ -388,16 +391,22 @@ lib.callback.register('pvp:ruin:enter', function(src)
     print(('[pvp] ruína: %s entrou'):format(p.name))
 
     CreateThread(function()
-        Wait(1500) -- o client já está na safe zone
+        I.Prepare(src, st.identifier)
+        local deadline = GetGameTimer() + 10000
+        while players[src] == st and not st.arrived and GetGameTimer() < deadline do Wait(50) end -- o client está a chegar à safe zone
         if players[src] ~= st then return end
         pushSquads()
-        I.Prepare(src, st.identifier)
         I.StartKit(src, st)
         if st.first then notify(src, ('Bem-vindo à Ruína. Tens $%s no banco.'):format(fmt(R.StartBank)), 'success') end
     end)
     local z = R.SafeZones[1]
     return { ok = true, spawn = { x = z.x, y = z.y, z = z.z, h = z.h }, npcs = npcPos,
         staff = Admin.IsMod(src) }
+end)
+
+RegisterNetEvent('pvp:ruin:ready', function()
+    local st = players[source]
+    if st then st.arrived = true end
 end)
 
 --- Sai da Ruína (dropped = saiu do jogo). Grava tudo e devolve o jogador ao lobby.
@@ -419,6 +428,7 @@ local function leave(src, st, dropped)
     Player(src).state:set('instance', nil, true)
     if not dropped then
         local ped = GetPlayerPed(src)
+        if (st.radio or 0) ~= 0 and GetResourceState('pma-voice') == 'started' then exports['pma-voice']:setPlayerRadio(src, 0) end
         I.Close(src)
         I.Disarm(src)
         if ped ~= 0 then RemoveAllPedWeapons(ped, true); SetPedArmour(ped, 0) end
@@ -470,16 +480,6 @@ local function guard(src, key, ms)
     return st
 end
 
-local function count(data, max)
-    local n = math.tointeger(tonumber(type(data) == 'table' and data.count))
-    return (n and n > 0) and math.min(n, max or 1000) or 1
-end
-
-local function itemOf(data)
-    local name = type(data) == 'table' and type(data.item) == 'string' and data.item:lower() or ''
-    return ITEMS[name] and name or nil
-end
-
 
 -- ------------------------------------------------------------------ teleporte
 
@@ -494,147 +494,140 @@ end)
 
 -- ------------------------------------------------------------------ mercado entre jogadores
 
-local function marketRows()
-    local counts = {}
-    local lowest = {}
-    for _, o in pairs(market) do
-        if not o.sold then
-            counts[o.item] = (counts[o.item] or 0) + 1
-            lowest[o.item] = math.min(lowest[o.item] or o.price, o.price)
-        end
-    end
-    local rows = {}
-    for _, it in ipairs(Ruin.MarketList) do
-        rows[#rows + 1] = { item = it.name, label = it.label, type = it.type == 'weapon' and 'arma' or 'carro', offers = counts[it.name] or 0, price = lowest[it.name] }
-    end
-    return rows
+-- O ecrã é o painel do ox_inventory (client/ruin_market.lua). Só se vendem armas, uma a uma e com o que têm montado.
+
+--- Uma oferta como o ecrã a mostra.
+local function listing(o)
+    local m = o.metadata or {}
+    return { id = o.id, name = o.item:upper(), label = ITEMS[o.item].label, price = o.price, seller = o.sellerName, sold = o.sold,
+        durability = tonumber(m.durability), components = type(m.components) == 'table' and m.components or {} }
 end
 
-local function myOffers(st)
-    local out = {}
+local function marketState(src, st)
+    local listings, mine, earnings = {}, {}, 0
     for _, o in pairs(market) do
         if o.seller == st.identifier then
-            local it = ITEMS[o.item]
-            out[#out + 1] = { offerId = o.id, item = o.item, label = it.label, type = it.type == 'weapon' and 'arma' or 'carro', price = o.price, sold = o.sold }
+            mine[#mine + 1] = listing(o)
+            if o.sold then earnings = earnings + o.price end
+        elseif not o.sold then
+            listings[#listings + 1] = listing(o)
         end
     end
-    table.sort(out, function(a, b) return a.offerId < b.offerId end)
-    return out
-end
-
-local function offersOf(name)
-    local out = {}
-    for _, o in pairs(market) do
-        if o.item == name and not o.sold then out[#out + 1] = { offerId = o.id, item = o.item, sellerName = o.sellerName, price = o.price } end
-    end
-    table.sort(out, function(a, b) return a.price < b.price or (a.price == b.price and a.offerId < b.offerId) end)
-    return out
+    table.sort(listings, function(a, b) return a.price < b.price or (a.price == b.price and a.id < b.id) end)
+    table.sort(mine, function(a, b) return a.id < b.id end)
+    return { listings = listings, mine = mine, earnings = earnings, bank = Ruin.Bank.Get(st.identifier), cash = I.Money(src),
+        maxListings = R.MarketMaxOffers, maxPrice = R.MarketMaxPrice }
 end
 
 --- Quem tem o mercado aberto vê logo a mudança.
-local function marketChanged()
-    for src in pairs(players) do TriggerClientEvent('pvp:ruin:market:changed', src) end
+local function marketChanged(except)
+    for src in pairs(players) do if src ~= except then TriggerClientEvent('pvp:ruin:market:changed', src) end end
 end
 
 lib.callback.register('pvp:ruin:market', function(src)
     local st, err = guard(src, 'market', 150)
     if not st then return err end
-    local sellable = {} -- o que tenho e se pode anunciar
-    for _, e in ipairs(I.List(src)) do
-        if ITEMS[e.name].maxPrice then sellable[#sellable + 1] = e end
-    end
-    return { ok = true, items = marketRows(), mine = myOffers(st), sellable = sellable, bank = Ruin.Bank.Get(st.identifier),
-        safe = st.safe ~= nil and st.safe ~= false }
+    return { ok = true, state = marketState(src, st) }
 end)
 
-lib.callback.register('pvp:ruin:market:offers', function(src, data)
-    local st, err = guard(src, 'market:offers', 100)
-    if not st then return err end
-    local name = itemOf(data)
-    return { ok = true, item = name or '', items = name and offersOf(name) or {} }
-end)
+local MARKET = {}
 
-lib.callback.register('pvp:ruin:market:publish', function(src, data)
-    local st, err = guard(src, 'market:publish', 800)
-    if not st then return err end
-    if not st.safe then return fail('Não estás em uma safe zone') end
-    local name = itemOf(data)
-    local it = name and ITEMS[name]
-    if not it or not it.maxPrice then return fail('Algo de errado aconteceu') end
+--- Põe à venda a arma que está no slot, tal como está.
+function MARKET.sell(src, st, slot, price)
     local open = 0
     for _, o in pairs(market) do if o.seller == st.identifier and not o.sold then open = open + 1 end end
     if open >= R.MarketMaxOffers then return fail(('Já tens %d ofertas por vender, o máximo.'):format(R.MarketMaxOffers)) end
-    local n = math.min(count(data, 25), R.MarketMaxOffers - open)
-    local price = math.tointeger(tonumber(data.price))
+    slot, price = math.tointeger(tonumber(slot)), math.tointeger(tonumber(price))
     if not price or price < 1 then return fail('Preço inválido') end
+    local name
+    for _, w in ipairs(I.Weapons(src)) do if w.slot == slot then name = w.name end end
+    local it = name and ITEMS[name]
+    if not it or not it.maxPrice then return fail('Já não tens essa arma aí.') end
     if price > it.maxPrice then return fail(('O preço máximo de %s é $%s'):format(it.label, fmt(it.maxPrice))) end
-    if not I.Take(src, name, n) then return fail('Algo de errado aconteceu') end
-    for _ = 1, n do -- uma oferta por unidade
-        local id = MySQL.insert.await("INSERT INTO pvp_ruin_market (seller, seller_name, item, qty, price, state, ox) VALUES (?, ?, ?, 1, ?, 'open', 1)",
-            { st.identifier, st.name, name, price })
-        if id then
-            market[id] = { id = id, seller = st.identifier, sellerName = st.name, item = name, price = price, sold = false }
-        elseif players[src] == st then
-            I.Add(src, name, 1) -- a base de dados falhou: o item volta
-        end
+    local taken, metadata = I.TakeWeapon(src, name, slot)
+    if not taken then return fail('Já não tens essa arma aí.') end
+    local id = MySQL.insert.await("INSERT INTO pvp_ruin_market (seller, seller_name, item, qty, price, state, ox, metadata) VALUES (?, ?, ?, 1, ?, 'open', 1, ?)",
+        { st.identifier, st.name, name, price, json.encode(metadata or {}) })
+    if not id then -- a base de dados falhou: a arma volta
+        if players[src] == st then I.Add(src, name, 1, metadata) end
+        return fail(T.ServerError)
     end
-    marketChanged()
+    market[id] = { id = id, seller = st.identifier, sellerName = st.name, item = name, price = price, sold = false, metadata = metadata }
     return { ok = true, message = 'Item anunciado' }
-end)
+end
 
-lib.callback.register('pvp:ruin:market:buy', function(src, data)
-    local st, err = guard(src, 'market:buy', 400)
-    if not st then return err end
-    if not st.safe then return fail('Não estás em uma safe zone') end
-    local o = market[math.tointeger(tonumber(type(data) == 'table' and data.offerId)) or -1]
+--- Compra com o dinheiro da mão e, no que faltar, com o do banco. O vendedor recolhe-o depois.
+function MARKET.buy(src, st, id)
+    local o = market[math.tointeger(tonumber(id)) or -1]
     if not o or o.sold then return fail('Essa oferta já não existe') end
     if o.seller == st.identifier then return fail('Não podes comprar o que é teu') end
     if not I.Fits(src, o.item, 1) then return fail('Não tens espaço suficiente') end
-    o.sold = true -- já ninguém a compra; o vendedor resgata o dinheiro nas "Minhas ofertas"
-    if not Ruin.Bank.Take(st.identifier, o.price) then -- paga-se com o dinheiro do banco
+    o.sold = true -- já ninguém a compra
+    local refund, done = Ruin.Bank.Pay(src, st.identifier, o.price, 'Compra no marketplace')
+    if not refund then
         o.sold = false
-        return fail('Não tens esse dinheiro no banco.')
+        return fail('Não tens dinheiro suficiente.')
     end
-    if players[src] ~= st or not I.Add(src, o.item, 1) then
+    if players[src] ~= st or not I.Add(src, o.item, 1, o.metadata) then
         o.sold = false
-        Ruin.Bank.Add(st.identifier, o.price)
+        refund()
         return fail('Não tens espaço suficiente')
     end
+    done()
     MySQL.update("UPDATE pvp_ruin_market SET state = 'sold', buyer = ? WHERE id = ?", { st.identifier, o.id })
-    marketChanged()
     return { ok = true, message = 'Compra realizada' }
-end)
+end
 
-lib.callback.register('pvp:ruin:market:claim', function(src, data)
-    local st, err = guard(src, 'market:claim', 300)
-    if not st then return err end
-    if not st.safe then return fail('Não estás em uma safe zone') end
-    local o = market[math.tointeger(tonumber(type(data) == 'table' and data.offerId)) or -1]
-    if not o or o.seller ~= st.identifier or not o.sold then return fail('Algo de errado aconteceu') end
-    market[o.id] = nil
-    if not Ruin.Bank.Add(st.identifier, o.price) then
-        market[o.id] = o
-        return fail(T.ServerError)
-    end
-    MySQL.update("UPDATE pvp_ruin_market SET state = 'claimed' WHERE id = ?", { o.id })
-    marketChanged()
-    return { ok = true, message = 'Dinheiro resgatado para o banco' }
-end)
-
-lib.callback.register('pvp:ruin:market:delete', function(src, data)
-    local st, err = guard(src, 'market:delete', 300)
-    if not st then return err end
-    if not st.safe then return fail('Não estás em uma safe zone') end
-    local o = market[math.tointeger(tonumber(type(data) == 'table' and data.offerId)) or -1]
+--- Tira a oferta e devolve a arma.
+function MARKET.cancel(src, st, id)
+    local o = market[math.tointeger(tonumber(id)) or -1]
     if not o or o.seller ~= st.identifier or o.sold then return fail('Algo de errado aconteceu') end
     market[o.id] = nil
-    if not I.Add(src, o.item, 1) then
+    if not I.Add(src, o.item, 1, o.metadata) then
         market[o.id] = o
         return fail('Não tens espaço suficiente')
     end
     MySQL.update("UPDATE pvp_ruin_market SET state = 'cancelled' WHERE id = ?", { o.id })
-    marketChanged()
-    return { ok = true, message = 'Oferta apagada', kind = 'error' }
+    return { ok = true, message = 'Oferta apagada' }
+end
+
+--- Passa para o banco o dinheiro de tudo o que se vendeu.
+function MARKET.collect(_, st)
+    local total, failed = 0, false
+    local sold = {}
+    for _, o in pairs(market) do if o.seller == st.identifier and o.sold then sold[#sold + 1] = o end end
+    for _, o in ipairs(sold) do
+        if market[o.id] == o then
+            market[o.id] = nil
+            if Ruin.Bank.Add(st.identifier, o.price) then
+                total = total + o.price
+                MySQL.update("UPDATE pvp_ruin_market SET state = 'claimed' WHERE id = ?", { o.id })
+            else
+                market[o.id], failed = o, true
+            end
+        end
+    end
+    if total == 0 then return fail(failed and T.ServerError or 'Não tens dinheiro para recolher.') end
+    return { ok = true, message = 'Dinheiro resgatado para o banco' }
+end
+
+lib.callback.register('pvp:ruin:market:do', function(src, action, a, b)
+    local st, err = guard(src, 'market:do', 400)
+    if not st then return err end
+    local fn = type(action) == 'string' and MARKET[action]
+    if not fn or st.dead or st.testDrive then return fail('Algo de errado aconteceu') end
+    if not st.safe then return fail('Não estás em uma safe zone') end
+    if st.marketBusy then return fail(T.TooFast) end
+    st.marketBusy = true
+    local called, res = pcall(fn, src, st, a, b)
+    st.marketBusy = nil
+    if not called then
+        print(('[pvp] ruína: erro no mercado (%s): %s'):format(action, tostring(res)))
+        return fail(T.ServerError)
+    end
+    if res.ok then marketChanged(src) end
+    res.state = marketState(src, st)
+    return res
 end)
 
 -- ------------------------------------------------------------------ squad (menu J)
@@ -892,16 +885,56 @@ function Ruin.CleanChat(text)
 end
 assert(Ruin.CleanChat(' ^1olá\n^7mundo ') == 'olá mundo' and Ruin.CleanChat(' ^2 ') == nil and Ruin.CleanChat(3) == nil)
 
--- Vai para todos os jogadores da Ruína. No lobby, no veto e nas partidas não há chat.
-RegisterNetEvent('pvp:ruin:chat', function(text)
-    local src = source
+-- O chat é o recurso chat do FiveM: cada mensagem passa por aqui antes de seguir. Só fala quem está na Ruína (e a consola,
+-- com say) e só a recebe quem lá está. No lobby, no veto e nas partidas não há chat.
+local function onChat(src, message, ref)
+    src = tonumber(src) or 0
     local st = players[src]
-    text = st and Ruin.CleanChat(text)
-    if not text then return end
-    if not Utils.Throttle(src, 'ruin:chat', R.Chat.Cooldown) then return notify(src, T.TooFast, 'error') end
-    local msg = { id = src, pid = st.pid, name = st.name, text = text, staff = Admin.IsMod(src) == true }
-    for other in pairs(players) do TriggerClientEvent('pvp:ruin:chat', other, msg) end
-    print(('[pvp] ruína chat %s (#%s): %s'):format(st.name, tostring(st.pid), text))
+    local text = Ruin.CleanChat(message.args[#message.args])
+    if not text or (src ~= 0 and (not st or text:sub(1, 1) == '/')) then return ref.cancel() end -- "/" = comando que não existe
+    if st and not Utils.Throttle(src, 'ruin:chat', R.Chat.Cooldown) then
+        notify(src, T.TooFast, 'error')
+        return ref.cancel()
+    end
+    local name = st and ('%s%s (#%s)'):format(Admin.IsMod(src) and '[STAFF] ' or '', st.name:gsub('%^%d', ''), tostring(st.pid)) or 'Clutch'
+    ref.updateMessage({ args = { name, text } })
+    local ids = {}
+    for id in pairs(players) do ids[#ids + 1] = id end
+    ref.setRouting(ids)
+end
+
+local function hookChat()
+    -- Quem entra e sai do servidor não aparece no chat.
+    SetConvar('chat_showJoins', '0')
+    SetConvar('chat_showQuits', '0')
+    exports.chat:registerMessageHook(onChat)
+end
+if GetResourceState('chat') == 'started' then hookChat() end
+AddEventHandler('onServerResourceStart', function(name) if name == 'chat' then hookChat() end end)
+
+-- ------------------------------------------------------------------ rádio (menu radial)
+
+local radioChecks = {} -- [canal] = true: só entra quem está na Ruína e o pediu aqui
+
+local function setRadio(src, st, channel)
+    if (st.radio or 0) == channel or GetResourceState('pma-voice') ~= 'started' then return end
+    if channel ~= 0 and not radioChecks[channel] then
+        radioChecks[channel] = true
+        exports['pma-voice']:addChannelCheck(channel, function(id) return players[id] ~= nil and players[id].radio == channel end)
+    end
+    st.radio = channel
+    exports['pma-voice']:setPlayerRadio(src, channel)
+end
+
+lib.callback.register('pvp:ruin:radio', function(src, data)
+    local st = players[src]
+    if not st then return fail('Não estás na Ruína.') end
+    if not Utils.Throttle(src, 'ruin:radio', 500) then return fail(T.TooFast) end
+    if GetResourceState('pma-voice') ~= 'started' then return fail(T.VoiceUnavailable) end
+    local n = type(data) == 'table' and math.tointeger(tonumber(data.channel))
+    if not n or n < 0 or n > R.Radio.Max then return fail('Frequência inválida.') end
+    setRadio(src, st, n == 0 and 0 or R.Radio.Base + n)
+    return { ok = true, message = n == 0 and 'Rádio desligada.' or ('Rádio na frequência %d.'):format(n) }
 end)
 
 -- ------------------------------------------------------------------ dano entre jogadores e mortes

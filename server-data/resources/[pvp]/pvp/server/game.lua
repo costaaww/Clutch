@@ -1341,9 +1341,9 @@ end)
 RegisterCommand('pvpresync', function(src)
     if src == 0 or not IsPlayerAceAllowed(tostring(src), 'command.pvp_moderate') then return end
     local game = playerGame[src]
-    if not game then return TriggerClientEvent('chat:addMessage', src, { args = { 'PVP', 'Não estás numa partida.' } }) end
+    if not game then return PVP.Notify(src, 'error', 'Não estás numa partida.') end
     resyncAll(game)
-    TriggerClientEvent('chat:addMessage', src, { args = { 'PVP', 'Cópias dos jogadores refeitas.' } })
+    PVP.Notify(src, 'success', 'Cópias dos jogadores refeitas.')
 end, false)
 
 function resyncAll(game) -- a local declarada no topo

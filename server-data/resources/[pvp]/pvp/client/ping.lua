@@ -1,4 +1,4 @@
--- Ping (marcar um sítio): o mesmo marcador na Ruína (tecla Z fixa, para a squad) e nas partidas (tecla das Definições,
+-- Ping (marcar um sítio): o mesmo marcador na Ruína (menu radial ou tecla ruina_ping, para a squad) e nas partidas (tecla das Definições,
 -- Z por defeito, para a equipa). Ponto pequeno no mapa, coluna vermelha até 100 m, o nome de quem marcou e a distância
 -- mais longe, um som e 5 s de duração. Um ping novo da mesma pessoa troca o anterior.
 Ping = {}

@@ -16,11 +16,6 @@ const HotbarSlot: React.FC<{ index: number; reference: HotbarRef | false }> = ({
   const item = slot ? left.items[slot - 1] : undefined;
   const present = !!item && isSlotWithItem(item);
 
-  // total do item no inventário (somando stacks), como nos atalhos clássicos
-  const total = reference
-    ? left.items.reduce((sum, it) => (isSlotWithItem(it) && it.name === reference.name ? sum + it.count : sum), 0)
-    : 0;
-
   const [{ isOver }, drop] = useDrop<DragSource, void, { isOver: boolean }>(
     () => ({
       accept: 'SLOT',
@@ -35,7 +30,7 @@ const HotbarSlot: React.FC<{ index: number; reference: HotbarRef | false }> = ({
 
         const serial = dragged.metadata?.serial;
 
-        fetchNui('setHotbar', { index: index + 1, name: dragged.name, serial: typeof serial === 'string' ? serial : undefined });
+        fetchNui('setHotbar', { index: index + 1, name: dragged.name, slot: dragged.slot, serial: typeof serial === 'string' ? serial : undefined });
       },
     }),
     [index]
@@ -66,7 +61,7 @@ const HotbarSlot: React.FC<{ index: number; reference: HotbarRef | false }> = ({
         <>
           <div className="hotbar-panel-image" style={{ backgroundImage: url ? `url(${url})` : 'none' }} />
           <span className="hotbar-panel-count">
-            {isWeaponWithAmmo ? `${item.metadata?.ammoInClip}/${Math.max(0, (item.metadata?.ammo ?? 0) - (item.metadata?.ammoInClip ?? 0))}` : total.toLocaleString('en-us')}
+            {isWeaponWithAmmo ? `${item.metadata?.ammoInClip}/${Math.max(0, (item.metadata?.ammo ?? 0) - (item.metadata?.ammoInClip ?? 0))}` : (present ? item.count : 0).toLocaleString('en-us')}
           </span>
           <div className="hotbar-panel-label">{label}</div>
         </>

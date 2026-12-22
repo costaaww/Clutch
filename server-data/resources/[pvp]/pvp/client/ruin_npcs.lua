@@ -14,12 +14,7 @@ Ruin.Fmt = fmt
 
 --- O ecrã do banco é o do ox_inventory; o saldo é o da Ruína (server/ruin_bank.lua).
 function Ruin.OpenBank()
-    local done = lib.progressCircle({
-        label = T('A abrir o banco...'), duration = R.BankSeconds * 1000, position = 'bottom',
-        useWhileDead = false, canCancel = true, disable = { car = true, move = true, combat = true },
-        anim = { dict = 'amb@prop_human_atm@male@enter', clip = 'enter', flag = 16 },
-    })
-    if not done or not Ruin.active then return end
+    if not Ruin.active or Ruin.IsDead() then return end
     exports.ox_inventory:openNpcBank() -- o servidor confirma que estou ao pé do NPC
 end
 
@@ -50,14 +45,22 @@ end
 
 -- ------------------------------------------------------------------ interior da MAIN e ilha
 
---- Carrega o interior da MAIN e espera por ele (no máximo 5 s).
+local ipls = {} -- os que fui eu a pedir
+
+--- Pede os interiores da Ruína, carrega o da MAIN e espera por ele (no máximo 5 s).
 function Ruin.LoadInterior()
+    for _, name in ipairs(R.Ipls) do
+        if not IsIplActive(name) then
+            RequestIpl(name)
+            ipls[#ipls + 1] = name
+        end
+    end
     local It = R.Interior
     RequestIpl(It.ipl)
     local id, timeout = 0, GetGameTimer() + 5000
     while id == 0 and GetGameTimer() < timeout do
         id = GetInteriorAtCoords(It.x, It.y, It.z)
-        Wait(50)
+        Wait(0)
     end
     if id == 0 then return print('[pvp] ruína: o interior da MAIN não carregou') end
     PinInteriorInMemory(id)
@@ -66,7 +69,7 @@ function Ruin.LoadInterior()
         if s[2] then SetInteriorEntitySetColor(id, s[1], s[2]) end
     end
     RefreshInterior(id)
-    while not IsInteriorReady(id) and GetGameTimer() < timeout do Wait(50) end
+    while not IsInteriorReady(id) and GetGameTimer() < timeout do Wait(0) end
 end
 
 local onIsland = false
@@ -89,4 +92,6 @@ function Ruin.UnloadMap()
     local id = GetInteriorAtCoords(R.Interior.x, R.Interior.y, R.Interior.z)
     if id ~= 0 then UnpinInterior(id) end
     RemoveIpl(R.Interior.ipl)
+    for _, name in ipairs(ipls) do RemoveIpl(name) end
+    ipls = {}
 end

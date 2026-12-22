@@ -2,15 +2,15 @@
 -- Safe zones com NPCs (os menus deles estão em client/ruin_npcs.lua), stashes e energético. O inventário (TAB), os
 -- atalhos 1–5 e as malas no chão são do ox_inventory, ligado aqui ao entrar e desligado ao sair (exports setActive).
 -- Os menus são os do inventário (client/ruin_ui.lua): squad (J, client/ruin_squad.lua), crew (client/ruin_crew.lua) e teleporte; as lojas e o banco são
--- ecrãs do ox_inventory e o marketplace é nosso (client/ruin_market.lua). Aqui estão o ping (Z), os nomes e as barras de vida
--- por cima, os blips, o HUD e o chat (T), que só existe aqui. Dentro de veículos não se dispara. O menu da staff está em client/ruin_staff.lua, o stand e a garagem
+-- ecrãs do ox_inventory, tal como o marketplace (client/ruin_market.lua). O menu radial (Z) está em client/ruin_menu.lua. Aqui estão o ping, os nomes e as barras de vida
+-- por cima, os blips, o HUD e o chat (T): é o recurso chat do FiveM, que só abre aqui. Dentro de veículos não se dispara. O menu da staff está em client/ruin_staff.lua, o stand e a garagem
 -- em client/ruin_cars.lua, as farms e o fabrico em client/ruin_work.lua e morrer no chão, revistar, reviver e carregar em client/ruin_body.lua.
 -- Os avisos são as notificações do Clutch, como no lobby; do GTA só a ajuda no canto ("Pressione E...") e os textos 3D. A NUI
 -- (web/src/components/Ruin.tsx) só desenha os ecrãs. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
 local R = Config.Ruin
 Ruin.active = false
 
-local screen           -- ecrã aberto na NUI: 'market' | 'chat' | 'staff' | nil
+local screen           -- ecrã aberto na NUI: 'staff' | nil
 local inSafe, leaving, leaveToken = false, false, 0
 local dead = false
 local falseDeadAt = nil -- desde quando está marcado como morto com o ped vivo (ver slowLoop)
@@ -32,8 +32,8 @@ local SCROLL_CONTROLS = { 14, 15, 16, 17 }
 -- Dentro de um veículo: apontar e disparar (drive-by), as armas do veículo (mísseis, metralhadoras), trocar de arma
 -- do veículo e os socos de mota. Na Ruína não se dispara de dentro de veículos.
 local VEHICLE_FIRE_CONTROLS = { 68, 69, 70, 91, 92, 99, 100, 114, 115, 116, 331, 345, 346, 347 }
-local PING_CONTROL = 20   -- Z (INPUT_MULTIPLAYER_INFO): ping da squad, fixo na Ruína
-local CHAT_CONTROL = 245  -- T do chat do FiveM (o chat da Ruína é o nosso, na tecla ruina_chat)
+local INFO_CONTROL = 20   -- Z do GTA (INPUT_MULTIPLAYER_INFO): na Ruína o Z é o menu radial
+local CHAT_CONTROL = 245  -- T do chat do FiveM
 
 -- ------------------------------------------------------------------ avisos
 
@@ -134,10 +134,16 @@ local function resurrect(pos)
 end
 
 --- Leva o jogador a pos (com ecrã preto enquanto o mapa carrega). revive: renasce lá.
-local function moveTo(pos, revive)
-    DoScreenFadeOut(250)
+local function fadeOut()
+    if IsScreenFadedOut() then return end
+    if not IsScreenFadingOut() then DoScreenFadeOut(250) end
     local t = GetGameTimer() + 1500
     while not IsScreenFadedOut() and GetGameTimer() < t do Wait(0) end
+end
+
+--- onArrive: o que ainda falta carregar no destino, antes de o ecrã voltar.
+local function moveTo(pos, revive, onArrive)
+    fadeOut()
     Ruin.IslandTick(pos) -- se for para Cayo Perico, a ilha tem de já existir
     local ped = PlayerPedId()
     if revive or isDead(ped) then ped = resurrect(pos) end
@@ -145,6 +151,7 @@ local function moveTo(pos, revive)
     FreezeEntityPosition(ped, true)
     SetEntityCoordsNoOffset(ped, pos.x, pos.y, pos.z, false, false, false)
     RequestCollisionAtCoord(pos.x, pos.y, pos.z)
+    if onArrive then onArrive() end
     local timeout = GetGameTimer() + 4000
     while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < timeout do Wait(0) end
     SetEntityHeading(ped, (pos.h or 0.0) + 0.0)
@@ -168,10 +175,10 @@ end
 
 -- ------------------------------------------------------------------ ecrãs da NUI
 
---- Abre um ecrã da NUI. cursor = false: sem rato (o chat só precisa do teclado).
-local function openScreen(name, _, cursor)
+--- Abre um ecrã da NUI, com o rato.
+local function openScreen(name)
     screen = name
-    SetNuiFocus(true, cursor ~= false)
+    SetNuiFocus(true, true)
     SetNuiFocusKeepInput(false)
 end
 
@@ -189,7 +196,7 @@ local function closeMenus()
     lib.closeAlertDialog()
 end
 
--- Para o menu da staff (client/ruin_staff.lua) e o marketplace (client/ruin_market.lua).
+-- Para o menu da staff (client/ruin_staff.lua) e os teleportes.
 Ruin.OpenScreen, Ruin.CloseScreen, Ruin.MoveTo = openScreen, closeScreen, moveTo
 --- Ecrã aberto: um dos nossos ou o inventário do ox ('inventory').
 function Ruin.Screen() return screen or (LocalPlayer.state.invOpen and 'inventory') or nil end
@@ -447,7 +454,7 @@ end
 
 -- ------------------------------------------------------------------ squads (ping Z, nomes, blips e HUD)
 
---- Z: marca para onde se aponta. Com squad vai para todos (pelo servidor); sozinho só se vê aqui.
+--- Marca para onde se aponta (menu radial ou a tecla ruina_ping). Com squad vai para todos (pelo servidor); sozinho só se vê aqui.
 local function ping()
     local coords, entity = Ping.AimPoint()
     if not coords then return end
@@ -457,6 +464,12 @@ local function ping()
         CreateThread(function() Ping.Show(coords, entity, GetPlayerServerId(PlayerId()), '') end)
     end
 end
+
+function Ruin.Ping()
+    if Ruin.active and not dead and not Ruin.Screen() and not IsPauseMenuActive() then ping() end
+end
+RegisterCommand('ruina_ping', Ruin.Ping, false)
+RegisterKeyMapping('ruina_ping', 'Ruína: marcar para a squad', 'keyboard', 'B')
 
 RegisterNetEvent('pvp:ruin:marker', function(x, y, z, netId, from, name)
     if not Ruin.active or not tonumber(x) or not tonumber(y) or not tonumber(z) then return end
@@ -550,6 +563,7 @@ local function onDeath(attacker, weaponHash)
     PVP.SendUI('ruin:progress', false)
     closeScreen()
     closeMenus()
+    lib.disableRadial(true)
 end
 
 AddEventHandler('gameEventTriggered', function(name, args)
@@ -575,6 +589,7 @@ RegisterNetEvent('pvp:ruin:respawn', function(spawn)
     RemoveAllPedWeapons(ped, true)
     setInventory(true)
     dead = false
+    lib.disableRadial(false)
 end)
 
 -- Matou um jogador: vida cheia e o som de kill das definições.
@@ -588,39 +603,51 @@ end)
 
 -- ------------------------------------------------------------------ chat (só na Ruína)
 
--- T abre o chat da Ruína: as mensagens vão para todos os jogadores da Ruína (o servidor reenvia). Começar por / corre
--- um comando, como no chat do FiveM. No lobby, no veto e nas partidas não há chat.
-RegisterCommand('ruina_chat', function()
-    if not Ruin.active or Ruin.Screen() or IsPauseMenuActive() then return end
-    PVP.SendUI('ruin:chatOpen')
-    openScreen('chat', false, false)
-end, false)
-RegisterKeyMapping('ruina_chat', 'Ruína: chat', 'keyboard', 'T')
+-- É o recurso chat do FiveM, sem alterações. O servidor (server/ruin.lua) só manda as mensagens aos jogadores da Ruína;
+-- aqui, fora da Ruína, o T não o abre, a janela não fica à vista e o que lá chegar apaga-se logo.
+local chatPinned = false -- o jogador tem a janela sempre à vista (/toggleChat): volta a ficar ao entrar
 
-RegisterNUICallback('ruin:chat:send', function(data, cb)
-    cb({})
-    if screen == 'chat' then closeScreen() end
-    local text = type(data) == 'table' and type(data.text) == 'string' and data.text or ''
-    text = text:gsub('^%s+', ''):gsub('%s+$', '')
-    if text == '' or not Ruin.active then return end
-    if text:sub(1, 1) == '/' then
-        ExecuteCommand(text:sub(2))
-    else
-        TriggerServerEvent('pvp:ruin:chat', text)
+local COMMANDS = {
+    { 'id', 'O teu ID fixo' },
+    { 'daily', 'Prémio diário' }, { 'stats', 'As tuas estatísticas' }, { 'top', 'Os melhores jogadores e crews' },
+    { 'fps', 'Boost FPS', 'on/off' }, { 'copiarpreset', 'Copiar a roupa de um colega', 'id' }, { 'mortes', 'Os últimos que te mataram' },
+    { 'revistar', 'Revistar quem está no chão' }, { 'reviver', 'Reviver quem está no chão' }, { 'carregar', 'Carregar quem está no chão' },
+    { 'tunning', 'Tuning do veículo' }, { 'resgatar', 'Resgatar um código', 'código' }, { 'report', 'Pedir ajuda à staff', 'motivo' },
+    { 'cancelar', 'Cancelar o pedido de ajuda' }, { 'lobby', 'Voltar ao lobby' },
+}
+
+local function chatStarted() return GetResourceState('chat') == 'started' end
+
+local function chatStart()
+    if not chatStarted() then return end
+    TriggerEvent('chat:clear')
+    if chatPinned then ExecuteCommand('toggleChat visible') end
+    chatPinned = false
+    for _, c in ipairs(COMMANDS) do
+        TriggerEvent('chat:addSuggestion', '/' .. c[1], tr(c[2]), c[3] and { { name = tr(c[3]), help = '' } } or nil)
     end
-end)
+end
 
-RegisterNetEvent('pvp:ruin:chat', function(msg)
-    if Ruin.active and type(msg) == 'table' then PVP.SendUI('ruin:chat', msg) end
-end)
+for _, name in ipairs({ 'chat:addMessage', 'chatMessage', '__cfx_internal:serverPrint' }) do
+    RegisterNetEvent(name, function()
+        if not Ruin.active then SetTimeout(0, function() if not Ruin.active then TriggerEvent('chat:clear') end end) end
+    end)
+end
 
--- Fora da Ruína o T não abre o chat do FiveM, se o recurso chat estiver ligado no servidor.
 CreateThread(function()
+    local nextCheck = 0
     while true do
-        if Ruin.active or GetResourceState('chat') ~= 'started' then
-            Wait(1000)
+        if Ruin.active or not chatStarted() then
+            Wait(500)
         else
             DisableControlAction(0, CHAT_CONTROL, true)
+            if GetGameTimer() >= nextCheck then
+                nextCheck = GetGameTimer() + 1000
+                if GetExternalKvpString('chat', 'hideState') == '1' then
+                    chatPinned = true
+                    ExecuteCommand('toggleChat hidden')
+                end
+            end
             Wait(0)
         end
     end
@@ -668,14 +695,20 @@ local function frameLoop()
         end
         HideHudComponentThisFrame(19)
         HideHudComponentThisFrame(20)
-        DisableControlAction(0, CHAT_CONTROL, true) -- o chat do FiveM não abre: o da Ruína é o nosso (T)
-        DisableControlAction(0, PING_CONTROL, true)
+        if Ruin.Screen() or IsNuiFocused() then DisableControlAction(0, CHAT_CONTROL, true) end -- a escrever noutro ecrã, o T não abre o chat
+        DisableControlAction(0, INFO_CONTROL, true)
         if not dead and not Ruin.Screen() then
-            if IsDisabledControlJustPressed(0, PING_CONTROL) and not IsPauseMenuActive() then ping() end
             for _, l in ipairs(near.labels) do text3d(l.x, l.y, l.z, l.text, 2.25) end
             if near.npc and not Ruin.carsBusy then
-                help('Pressione ~INPUT_PICKUP~ para interagir')
-                if IsControlJustReleased(0, 38) then npcAction(near.npc, near.npcObj) end
+                local general = near.npc == 'geral' and veh == 0
+                help(general and 'Pressione ~INPUT_PICKUP~ para interagir~n~Pressione ~INPUT_VEH_DUCK~ para spawnar o último carro'
+                    or 'Pressione ~INPUT_PICKUP~ para interagir')
+                if IsControlJustReleased(0, 38) then npcAction(near.npc, near.npcObj)
+                elseif general and IsControlJustReleased(0, 73) and not busy then
+                    busy = true
+                    local npc = near.npcObj
+                    CreateThread(function() Ruin.TakeLast(npc); busy = false end)
+                end
             elseif near.stash then
                 help('Pressione ~INPUT_PICKUP~ para interagir')
                 if IsControlJustPressed(0, 38) and not busy then
@@ -726,6 +759,7 @@ local function slowLoop()
             falseDeadAt = falseDeadAt or GetGameTimer()
             if GetGameTimer() - falseDeadAt > 3000 then
                 dead, falseDeadAt = false, nil
+                lib.disableRadial(false)
             end
         else
             falseDeadAt = nil
@@ -756,6 +790,7 @@ end
 -- ------------------------------------------------------------------ entrar / sair
 
 local function start(res)
+    fadeOut() -- fechar o lobby põe o jogador onde estava antes: só com o ecrã já preto
     PVP.CloseLobby()
     Ruin.active = true
     screen = nil
@@ -767,8 +802,8 @@ local function start(res)
     -- devolve (natives BOOL dão 1 ou false), caso um servidor antigo o mande assim.
     Ruin.staff = res.staff == true or res.staff == 1
     PVP.SendUI('ruin:start', { staff = Ruin.staff })
-    Ruin.LoadInterior()
-    local ped = moveTo(res.spawn, isDead(PlayerPedId()))
+    -- O interior da MAIN só acaba de carregar com o jogador lá: primeiro vai-se para o sítio, ainda às escuras.
+    local ped = moveTo(res.spawn, isDead(PlayerPedId()), Ruin.LoadInterior)
     setupPed(ped)
     RemoveAllPedWeapons(ped, true)
     setInventory(true)
@@ -780,10 +815,13 @@ local function start(res)
     Ruin.VehiclesStart()
     Ruin.ZonesStart()
     Ruin.DomsStart()
+    Ruin.RadialStart()
+    chatStart()
     streak, statSig = 0, nil
     setDamage(true)
     CreateThread(frameLoop)
     CreateThread(slowLoop)
+    TriggerServerEvent('pvp:ruin:ready')
 end
 
 function Ruin.Stop()
@@ -792,6 +830,8 @@ function Ruin.Stop()
     setDamage(false)
     Ruin.GetUp()
     Ruin.active = false
+    Ruin.RadialStop()
+    TriggerEvent('chat:clear')
     if Ruin.StaffStop then Ruin.StaffStop() end -- noclip e espectar da staff (client/ruin_staff.lua)
     if Ruin.CloseCars then Ruin.CloseCars() end -- stand e test drive (client/ruin_cars.lua)
     closeScreen()
@@ -843,9 +883,16 @@ function Ruin.Leave()
 end
 
 RegisterNUICallback('ruin:enter', function(_, cb)
+    local began = GetGameTimer()
+    if not Ruin.active then DoScreenFadeOut(200) end -- escurece por trás do lobby enquanto o servidor responde
     local res = PVP.Localize(lib.callback.await('pvp:ruin:enter', false))
     cb(res)
-    if res.ok and not Ruin.active then start(res) end
+    if res.ok and not Ruin.active then
+        start(res)
+        print(('[pvp] ruína: entrada em %d ms'):format(GetGameTimer() - began))
+    elseif not Ruin.active then
+        DoScreenFadeIn(200)
+    end
 end)
 
 AddEventHandler('onResourceStop', function(resource)

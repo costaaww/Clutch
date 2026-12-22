@@ -190,7 +190,7 @@ function Moderation({ run }: { run: (event: string, data?: object) => Promise<Re
           <h3>{t('Jogadores online')} <span className="adm-count">{list(data?.players).length}</span></h3>
           <button className="btn ghost small" onClick={() => run('admin:leaveLobby')}>{t('Sair do lobby')}</button>
         </div>
-        <p className="adm-hint">{t('Fora do lobby, escreve /lobby no chat (T) para voltar.')}</p>
+        <p className="adm-hint">{t('Fora do lobby, escreve lobby na consola (F8) para voltar.')}</p>
         <Search value={qPlayers} onChange={setQPlayers} placeholder="Pesquisar por nome ou ID" />
         <div className="adm-list">
           {!players.length && <p className="adm-empty">{t('Sem resultados.')}</p>}

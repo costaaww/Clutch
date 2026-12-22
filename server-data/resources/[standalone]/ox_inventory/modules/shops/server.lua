@@ -62,6 +62,7 @@ local function registerShopType(shopType, properties)
 			items = properties.inventory,
 			slots = #properties.inventory,
 			type = 'shop',
+			hookPays = properties.hookPays,
 		}
 
 		setupShopItems(nil, shopType, properties.name, properties.groups or properties.jobs)
@@ -173,7 +174,8 @@ lib.callback.register('ox_inventory:openShop', function(source, data)
 end)
 
 ---Moedas que não são itens do inventário: quem cobra é o hook 'buyItem' de quem registou a loja (devolve false se não
----houver saldo). Se a compra falhar depois disso, o evento 'ox_inventory:buyFailed' pede-lhe para devolver.
+---houver saldo). Se a compra falhar depois disso, o evento 'ox_inventory:buyFailed' pede-lhe para devolver; se correr bem,
+---segue 'ox_inventory:bought'. Uma loja registada com hookPays = true cobra assim também o dinheiro.
 local external = { coins = 'Coins' }
 
 local function currencyLabel(currency)
@@ -181,8 +183,6 @@ local function currencyLabel(currency)
 end
 
 local function canAffordItem(inv, currency, price)
-	if external[currency] then return price >= 0 end
-
 	local canAfford = price >= 0 and Inventory.GetItemCount(inv, currency) >= price
 
 	return canAfford or {
@@ -192,8 +192,6 @@ local function canAffordItem(inv, currency, price)
 end
 
 local function removeCurrency(inv, currency, price)
-	if external[currency] then return end
-
 	Inventory.RemoveItem(inv, currency, price)
 end
 
@@ -289,7 +287,8 @@ lib.callback.register('ox_inventory:buyItem', function(source, data)
 					return false, false, { type = 'error', description = locale('cannot_carry') }
 				end
 
-				local canAfford = canAffordItem(playerInv, currency, price)
+				local hookPays = external[currency] ~= nil or shop.hookPays == true
+				local canAfford = hookPays and price >= 0 or canAffordItem(playerInv, currency, price)
 
 				if canAfford ~= true then
 					return false, false, canAfford
@@ -322,7 +321,7 @@ lib.callback.register('ox_inventory:buyItem', function(source, data)
 					and (toData ~= nil or Grid.canPlace(playerInv, data.toSlot, fromItem.name, buyRot))
 
 				if not same or not Inventory.SetSlot(playerInv, fromItem, count, metadata, data.toSlot, toData == nil and buyRot or nil) then
-					if hooks.success and external[currency] then TriggerEvent('ox_inventory:buyFailed', source) end
+					if hooks.success and hookPays then TriggerEvent('ox_inventory:buyFailed', source) end
 
 					if fromData.count then
 						fromData.count += count
@@ -332,7 +331,7 @@ lib.callback.register('ox_inventory:buyItem', function(source, data)
 				end
 
 				playerInv.weight = newWeight
-				removeCurrency(playerInv, currency, price)
+				if hookPays then TriggerEvent('ox_inventory:bought', source) else removeCurrency(playerInv, currency, price) end
 
 				if server.syncInventory then server.syncInventory(playerInv) end
 

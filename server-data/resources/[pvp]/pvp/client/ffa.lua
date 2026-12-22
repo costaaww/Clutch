@@ -515,7 +515,7 @@ end
 RegisterNetEvent('pvp:ffa:staffShow', function(list)
     staffPoints = type(list) == 'table' and list or {}
     setShow(not staffShow)
-    TriggerEvent('chat:addMessage', { args = { 'FFA', staffShow and ('%d spawns à vista. /pvpffa ver para esconder.'):format(#staffPoints) or 'Spawns escondidos.' } })
+    PVP.SendUI('notify', { type = 'info', text = staffShow and ('%d spawns à vista. /pvpffa ver para esconder.'):format(#staffPoints) or 'Spawns escondidos.' })
 end)
 
 -- Gestor de spawns do FFA (/pvpffa, só admins), como o gestor de mapas: a NUI só pede, o servidor confirma o

@@ -1,5 +1,5 @@
 -- Itens do modo Ruína (o ox_inventory só funciona lá, ver exports setActive no client.lua). As armas estão em
--- data/weapons.lua. Pesos em gramas.
+-- data/weapons.lua. O peso não conta (data/grid.lua): o que manda é o máximo por slot.
 return {
 	['money'] = {
 		label = 'Dinheiro',
@@ -24,6 +24,7 @@ return {
 		containerHeight = 6,
 		containerWeight = 25000,
 		containerBlacklist = { 'contentor' },
+		client = { image = 'paperbag.webp' },
 		description = 'O que está aqui dentro nunca se perde.',
 	},
 
@@ -69,7 +70,7 @@ return {
 	['clip'] = {
 		label = 'Carregador',
 		weight = 100,
-		client = { image = 'clip9.webp' },
+		client = { image = 'clip.webp' },
 	},
 
 	-- Drogas: apanham-se e vendem-se nos sítios de Config.Ruin.Work (recurso pvp)

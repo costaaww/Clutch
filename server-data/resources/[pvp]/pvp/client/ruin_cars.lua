@@ -103,6 +103,9 @@ local function take(data, npc)
     spawnOwned(res, npc)
 end
 
+--- O último carro que tirei, ao pé do NPC GERAL (tecla X).
+function Ruin.TakeLast(npc) take({ last = true }, npc) end
+
 --- npc = o NPC GERAL ou uma garagem de aluguer (npc.rental = o número dela em Ruin.Rentals).
 --- menu: o menu a que se volta (nil numa garagem de aluguer).
 function Ruin.OpenGarage(npc, menu)
@@ -121,10 +124,10 @@ function Ruin.OpenGarage(npc, menu)
     if #options == 0 then
         options[1] = { title = T('Ainda não tens carros. Compra um no STAND do MOTEL.'), disabled = true }
     end
-    local free, freeTitle = {}, T(res.price and 'Alugar um carro' or 'Carros grátis')
+    local free, freeTitle = {}, T('Alugar um carro')
     for _, f in ipairs(res.free or {}) do
         free[#free + 1] = {
-            title = f.label, description = res.price and ('$%d'):format(res.price) or T('Carro grátis'),
+            title = f.label, description = res.price and ('$%d'):format(res.price) or T('Grátis'),
             onSelect = function() CreateThread(function() take({ free = f.model, rental = npc.rental }, npc) end) end,
         }
     end

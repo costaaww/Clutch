@@ -162,9 +162,18 @@ function Actions.takeItem(_, _, data)
     return { ok = true, message = ('Tiraste %s a %s.'):format(ITEMS[name].label, ts.name) }
 end
 
-function Actions.inventory(_, _, data)
+--- Na Ruína abre o inventário do jogador ao lado do da staff; de fora (ou do Discord) só devolve a lista.
+function Actions.inventory(src, st, data, by)
     local target, ts = targetOf(data.pid)
+    if not target and players[tonumber(data.pid)] then target, ts = tonumber(data.pid), players[tonumber(data.pid)] end -- também serve o ID do servidor
     if not target then return fail('Esse jogador não está na Ruína.') end
+    if st then
+        if target == src then return fail('Esse és tu.') end
+        if st.dead then return fail('Não podes fazer isso agora.') end
+        if not I.StaffOpen(src, st, target) then return fail('Não foi possível abrir: alguém está a mexer nesse inventário.') end
+        PVP.Audit(by, 'ruina_inventario', ('%s (#%s)'):format(ts.name, tostring(ts.pid)))
+        return { ok = true, message = ('Inventário de %s (#%s).'):format(ts.name, tostring(ts.pid)), log = ('%s (#%s)'):format(ts.name, tostring(ts.pid)) }
+    end
     return { ok = true, view = { pid = ts.pid, name = ts.name, money = I.Money(target), inventory = I.List(target), bank = Ruin.Bank.Get(ts.identifier),
         stash = I.StashList(ts.identifier), kills = ts.kills, deaths = ts.deaths } }
 end
@@ -182,7 +191,7 @@ end
 -- Ações que precisam que quem as faz esteja na Ruína (mexem na posição ou no bucket dele).
 local NEEDS_SELF = { goTo = true, bring = true, spectate = true, stopSpectate = true, noclip = true }
 -- Ações que ficam no registo da consola.
-local LOGGED = { bring = true, spectate = true, heal = true, revive = true, points = true, giveItem = true, takeItem = true, lobby = true }
+local LOGGED = { bring = true, spectate = true, heal = true, revive = true, points = true, giveItem = true, takeItem = true, lobby = true, inventory = true }
 
 --- Corre uma ação da staff. src = a staff (no jogo) ou nil (Discord, com by = nome).
 local function run(src, action, data, by)
@@ -270,6 +279,7 @@ RegisterCommand('ruina', function(src, args)
     local make = COMMAND[sub]
     if not make then return S.notify(src, ('Uso: %s'):format(USAGE)) end
     local action, data = make(args)
+    if action == 'inventory' and not st then return S.notify(src, 'Entra na Ruína para veres o inventário de um jogador.', 'error') end
     local res = run(src, action, data, staffName(src))
     TriggerClientEvent('pvp:ruin:staff:result', src, action, res)
 end, false)

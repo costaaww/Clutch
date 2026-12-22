@@ -39,6 +39,12 @@ function PVP.Notify(src, kind, text)
     TriggerClientEvent('pvp:notify', src, kind, text)
 end
 
+--- /id: o ID fixo do jogador, em qualquer sítio (lobby, partidas e Ruína).
+RegisterCommand('id', function(src)
+    local p = PVP.Players[src]
+    if p and p.pid and Utils.Throttle(src, 'cmd:id', 1000) then PVP.Notify(src, 'info', ('O teu ID: #%d'):format(p.pid)) end
+end, false)
+
 --- Perfil enviado para a NUI (nunca inclui o identifier).
 function PVP.Profile(p)
     local played = p.wins + p.losses

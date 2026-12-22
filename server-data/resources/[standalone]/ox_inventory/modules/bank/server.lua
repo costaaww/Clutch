@@ -19,8 +19,10 @@ local ESX = setmetatable({}, {
 ---  bankGet(identifier): integer                 saldo
 ---  bankAdd(identifier, n): boolean              põe (false = não ficou gravado)
 ---  bankTake(identifier, n): boolean             tira, só se houver tanto
----  bankPlayer(id): integer?                     ID mostrado no jogo -> source (nil = não está cá)
----  bankName(source): string?, integer?          nome e ID mostrados
+---  bankReceive(identifier, name, n): boolean     põe na conta de outra pessoa, mesmo que ainda não a tenha aberto
+---  bankAccount(id): table?                      ID fixo -> { identifier, name, pid, source? }, também com a pessoa offline
+---  bankNames(identifiers): table                { [identifier] = { name, pid } }
+---  bankName(source): string?, integer?          nome e ID fixo mostrados
 local bank = exports[cfg.provider]
 
 local MAX_INT = 2000000000
@@ -70,6 +72,16 @@ local function log(account, kind, amount, note, other)
         { account, kind, amount, note or '', other or '' })
 end
 
+---Pagamento feito com o saldo por quem o guarda (cfg.provider): fica nos movimentos da conta.
+---@param identifier string
+---@param amount integer
+---@param note string
+exports('bankPurchase', function(identifier, amount, note)
+    if GetInvokingResource() ~= cfg.provider then return end
+
+    log('p:' .. identifier, 'purchase', amount, note)
+end)
+
 ---------------------------------------------------------------------------------------------------------------
 -- Contas
 
@@ -84,11 +96,17 @@ end
 ---@field owner? string       identifier do dono (partilhadas)
 
 ---@param player table
----@return string name, integer id
+---@return string name, integer? id
 local function nameOf(player)
     local name, id = bank:bankName(player.source)
 
-    return name or player.getName(), id or player.source
+    return name or player.getName(), id
+end
+
+---@param name string
+---@param id? integer
+local function withId(name, id)
+    return id and ('%s (#%s)'):format(name, id) or name
 end
 
 ---@param player table
@@ -98,7 +116,7 @@ local function personalAccount(player)
         id = 'personal',
         key = 'p:' .. player.identifier,
         type = 'personal',
-        label = nameOf(player),
+        label = withId(nameOf(player)),
         balance = function() return bank:bankGet(player.identifier) end,
         add = function(n) return bank:bankAdd(player.identifier, n) end,
         remove = function(n) return bank:bankTake(player.identifier, n) end,
@@ -112,7 +130,7 @@ end
 local function friendAccount(player, owner)
     if type(owner) ~= 'string' or owner == player.identifier then return end
 
-    local row = MySQL.single.await('SELECT `owner_name` FROM `ox_bank_access` WHERE `owner` = ? AND `guest` = ?', { owner, player.identifier })
+    local row = MySQL.single.await('SELECT `owner` FROM `ox_bank_access` WHERE `owner` = ? AND `guest` = ?', { owner, player.identifier })
 
     if not row then return nil, 'bank_no_access' end
 
@@ -124,7 +142,6 @@ local function friendAccount(player, owner)
 
     account.id = 'friend:' .. owner
     account.type = 'friend'
-    account.label = row.owner_name ~= '' and row.owner_name or account.label
     account.owner = owner
 
     return account
@@ -167,7 +184,7 @@ local function buildState(player)
     local list = { personal = personalAccount(player) }
     local order = { 'personal' }
 
-    local guestRows = MySQL.query.await('SELECT `owner`, `owner_name` FROM `ox_bank_access` WHERE `guest` = ?', { player.identifier }) or {}
+    local guestRows = MySQL.query.await('SELECT `owner` FROM `ox_bank_access` WHERE `guest` = ?', { player.identifier }) or {}
 
     for i = 1, #guestRows do
         local account = friendAccount(player, guestRows[i].owner)
@@ -191,10 +208,16 @@ local function buildState(player)
     end
 
     local shared = MySQL.query.await('SELECT `guest`, `guest_name` FROM `ox_bank_access` WHERE `owner` = ?', { player.identifier }) or {}
-    local sharedOut = {}
+    local sharedOut, guests = {}, {}
+
+    for i = 1, #shared do guests[i] = shared[i].guest end
+
+    local names = bank:bankNames(guests) or {}
 
     for i = 1, #shared do
-        sharedOut[i] = { identifier = shared[i].guest, name = shared[i].guest_name }
+        local guest = names[shared[i].guest]
+
+        sharedOut[i] = { identifier = shared[i].guest, name = guest and guest.name or shared[i].guest_name, pid = guest and guest.pid }
     end
 
     local name, shownId = nameOf(player)
@@ -206,7 +229,7 @@ local function buildState(player)
         currency = cfg.currency or '€',
         maxShared = cfg.maxShared or 5,
         name = name,
-        serverId = shownId,
+        pid = shownId,
     }
 end
 
@@ -290,7 +313,7 @@ end
 ---@param action 'deposit' | 'withdraw' | 'transfer'
 ---@param accountId string
 ---@param amountRaw any
----@param extra any   ID do jogador (transferência)
+---@param extra any   ID fixo do jogador (transferência)
 ---@param noteRaw any
 ---@return boolean ok, string key, table? state
 local function perform(source, action, accountId, amountRaw, extra, noteRaw)
@@ -306,7 +329,7 @@ local function perform(source, action, accountId, amountRaw, extra, noteRaw)
 
     if not account then return false, err or 'bank_invalid' end
 
-    local actor = nameOf(player)
+    local actor = withId(nameOf(player))
     local other = account.type == 'friend' and actor or ''
 
     if action == 'deposit' then
@@ -340,35 +363,29 @@ local function perform(source, action, accountId, amountRaw, extra, noteRaw)
 
         return true, 'bank_withdrew'
     elseif action == 'transfer' then
-        local targetId = bank:bankPlayer(tonumber(extra))
-
-        if not targetId or targetId == source then return false, 'bank_invalid_target' end
-
         if amount < (tonumber(cfg.minTransfer) or 1) then return false, 'bank_invalid_amount' end
 
-        local target = server.GetPlayerFromId(targetId)
+        local target = bank:bankAccount(tonumber(extra))
 
-        if not target then return false, 'bank_invalid_target' end
-
+        if not target then return false, 'bank_no_account' end
+        if target.identifier == player.identifier or account.key == 'p:' .. target.identifier then return false, 'bank_self' end
         if account.balance() < amount then return false, 'bank_no_funds' end
 
         local note = cleanNote(noteRaw)
-        local to = personalAccount(target)
-
-        if account.key == to.key then return false, 'bank_invalid_target' end
+        local from = account.type == 'personal' and actor or account.label
 
         if not account.remove(amount) then return false, 'bank_no_funds' end
 
-        if not to.add(amount) then
+        if not bank:bankReceive(target.identifier, target.name, amount) then
             account.add(amount)
 
-            return false, 'bank_invalid_target'
+            return false, 'bank_invalid'
         end
 
-        log(account.key, 'transfer_out', amount, note, to.label)
-        log(to.key, 'transfer_in', amount, note, account.type == 'personal' and actor or account.label)
+        log(account.key, 'transfer_out', amount, note, withId(target.name, target.pid))
+        log('p:' .. target.identifier, 'transfer_in', amount, note, from)
 
-        TriggerClientEvent('ox_inventory:bankNotice', targetId, 'bank_received', amount, account.type == 'personal' and actor or account.label)
+        if target.source then TriggerClientEvent('ox_inventory:bankNotice', target.source, 'bank_received', amount, from) end
 
         return true, 'bank_transferred'
     end
@@ -404,16 +421,15 @@ end)
 ---------------------------------------------------------------------------------------------------------------
 -- Acesso partilhado
 
-lib.callback.register('ox_inventory:bank:grant', function(source, targetId)
+lib.callback.register('ox_inventory:bank:grant', function(source, pid)
     local player = activePlayer(source)
 
     if not player then return false, 'bank_too_far' end
 
-    targetId = bank:bankPlayer(tonumber(targetId))
+    local target = bank:bankAccount(tonumber(pid))
 
-    local target = targetId and targetId ~= source and server.GetPlayerFromId(targetId)
-
-    if not target then return false, 'bank_invalid_target' end
+    if not target then return false, 'bank_no_account' end
+    if target.identifier == player.identifier then return false, 'bank_self' end
 
     local count = MySQL.scalar.await('SELECT COUNT(*) FROM `ox_bank_access` WHERE `owner` = ?', { player.identifier }) or 0
 
@@ -421,7 +437,7 @@ lib.callback.register('ox_inventory:bank:grant', function(source, targetId)
 
     MySQL.update.await([[INSERT INTO `ox_bank_access` (`owner`, `owner_name`, `guest`, `guest_name`) VALUES (?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE `owner_name` = VALUES(`owner_name`), `guest_name` = VALUES(`guest_name`)]],
-        { player.identifier, (nameOf(player)), target.identifier, (nameOf(target)) })
+        { player.identifier, (nameOf(player)), target.identifier, target.name })
 
     return true, 'bank_shared', buildState(player)
 end)

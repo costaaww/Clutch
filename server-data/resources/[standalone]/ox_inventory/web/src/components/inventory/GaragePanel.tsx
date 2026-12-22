@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAppSelector } from '../../store';
 import { selectLeftInventory, selectRightInventory } from '../../store/inventory';
-import { getGridHeight, getGridWidth } from '../../helpers/grid';
+import { getGridWidth, getVisibleRows } from '../../helpers/grid';
 import { getItemUrl } from '../../helpers';
 import { fetchNui } from '../../utils/fetchNui';
 import useNuiEvent from '../../hooks/useNuiEvent';
@@ -25,7 +25,7 @@ const GaragePanel: React.FC = () => {
   const inventory = useAppSelector(selectRightInventory);
   const left = useAppSelector(selectLeftInventory);
   const cols = getGridWidth(left);
-  const rows = getGridHeight(left);
+  const rows = getVisibleRows(left);
 
   const vehicles = inventory.garage?.vehicles ?? [];
   const isPound = !!inventory.garage?.isPound;

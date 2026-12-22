@@ -1,5 +1,6 @@
 import { CaseReducer, PayloadAction } from '@reduxjs/toolkit';
 import { getTargetInventory } from '../helpers';
+import { Items } from '../store/items';
 import { Inventory, InventoryType, SlotWithItem, State } from '../typings';
 
 export const stackSlotsReducer: CaseReducer<
@@ -12,7 +13,9 @@ export const stackSlotsReducer: CaseReducer<
     count: number;
   }>
 > = (state, action) => {
-  const { fromSlot, fromType, toSlot, toType, count } = action.payload;
+  const { fromSlot, fromType, toSlot, toType } = action.payload;
+  // só se junta o que couber no stack
+  const count = Math.min(action.payload.count, Math.max(0, (Items[toSlot.name]?.limit ?? Infinity) - toSlot.count));
 
   const { sourceInventory, targetInventory } = getTargetInventory(state, fromType, toType);
 

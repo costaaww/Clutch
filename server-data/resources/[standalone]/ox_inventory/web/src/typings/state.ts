@@ -18,7 +18,7 @@ export type GridSettings = {
 
 export type ClothingPiece = { id: string; label: string; state: 0 | 1 | 2 };
 
-export type HotbarRef = { name: string; serial?: string };
+export type HotbarRef = { name: string; serial?: string; slot?: number };
 
 export type State = {
   leftInventory: Inventory;

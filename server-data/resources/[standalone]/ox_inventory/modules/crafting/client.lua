@@ -95,4 +95,6 @@ end
 
 for id, data in pairs(lib.load('data.crafting') or {}) do createCraftingBench(data.name or id, data) end
 
+exports('RegisterCraftingBench', function(id, data) createCraftingBench(id, data) end)
+
 return CraftingBenches

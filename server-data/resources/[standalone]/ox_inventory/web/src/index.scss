@@ -15,7 +15,7 @@ $containerSize: calc(#{$gridRows} * #{$gridSize + 0.22vh} + #{$gridRows} * #{$gr
 
 // Tamanho de uma célula da grelha (1x1). Usa o menor entre vh e vw para funcionar em ecrãs largos e estreitos.
 :root {
-  --cell: min(8.4vh, 3.75vw);
+  --cell: min(11.6vh, 6.6vw);
   --cell-gap: 2px;
 }
 
@@ -137,51 +137,6 @@ body.inv-dragging {
   height: 100%;
 
   gap: 20px;
-}
-
-.inventory-control {
-  display: flex;
-
-  .inventory-control-wrapper {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    justify-content: center;
-    align-items: center;
-  }
-
-  .inventory-control-input {
-    transition: 200ms;
-    padding: 16px 8px;
-    border-radius: 2.5%;
-    font-family: $mainFont;
-    font-size: 16px;
-    text-align: center;
-    outline: none;
-    border: none;
-    color: #fff;
-    background-color: $secondaryColor;
-    &:focus-within {
-      background-color: $secondaryColorDark;
-    }
-  }
-
-  .inventory-control-button {
-    font-size: 14px;
-    color: #fff;
-    background-color: $secondaryColor;
-    transition: 200ms;
-    padding: 12px 8px;
-    border-radius: 2.5%;
-    border: none;
-    text-transform: uppercase;
-    font-family: $mainFont;
-    width: 100%;
-    font-weight: 500;
-    &:hover {
-      background-color: $secondaryColorDark;
-    }
-  }
 }
 
 .useful-controls-dialog {
@@ -344,10 +299,11 @@ body.inv-dragging {
 // imagem do item dentro do seu retângulo (rodada quando necessário)
 .item-image {
   position: absolute;
-  top: 50%;
+  // acima do centro, para o nome (até 2 linhas) ficar livre em baixo
+  top: 44%;
   left: 50%;
   box-sizing: border-box;
-  padding: calc(var(--cell) * 0.12);
+  padding: calc(var(--cell) * 0.19);
   background-repeat: no-repeat;
   background-position: center;
   background-origin: content-box;
@@ -454,26 +410,17 @@ body.inv-dragging {
   }
 }
 
-.item-slot-currency-wrapper {
+// preço das lojas: no topo, longe do nome
+.item-slot-info-wrapper .item-slot-price {
   display: flex;
-  flex-direction: row;
-  justify-content: flex-end;
   align-items: center;
-  padding-right: 3px;
-  p {
-    font-size: 14px;
-    text-shadow: 0.1vh 0.1vh 0 rgba(0, 0, 0, 0.7);
-  }
-}
+  gap: 0.2vh;
+  font-size: 1.35vh;
+  color: #2ecc71;
 
-.item-slot-price-wrapper {
-  display: flex;
-  flex-direction: row;
-  justify-content: flex-end;
-  padding-right: 3px;
-  p {
-    font-size: 14px;
-    text-shadow: 0.1vh 0.1vh 0 rgba(0, 0, 0, 0.7);
+  img {
+    width: 1.8vh;
+    height: 1.8vh;
   }
 }
 
@@ -779,6 +726,18 @@ p {
   box-sizing: border-box;
 }
 
+// painéis da direita (menu, banco, mercado, garagem, bancada): do tamanho certo da grelha do jogador
+%side-panel {
+  box-sizing: border-box;
+  width: calc(var(--cols, 5) * var(--cell) + (var(--cols, 5) - 1) * 0.45vh);
+  // grelha + barra de título (3.4vh) + espaço (0.6vh)
+  height: calc(var(--rows, 4) * var(--cell) + (var(--rows, 4) - 1) * 0.45vh + 4vh);
+
+  > * {
+    flex-shrink: 0;
+  }
+}
+
 // cada inventário: barra de título + grelha
 .inventory-grid-wrapper {
   gap: 0.6vh;
@@ -891,43 +850,71 @@ p {
   }
 }
 
-// coluna central de controlos
+// coluna central: da mesma altura dos painéis
 .inventory-control {
-  background: $slotBg;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6vh;
+  width: 11vh;
+  flex: none;
+}
+
+.inventory-control-title,
+.inventory-control-input,
+.inventory-control-button {
+  box-sizing: border-box;
+  width: 100%;
+  border: none;
   border-radius: 0.5vh;
-  min-width: 15vh;
-  padding: 0 1.2vh;
+  background: $slotBg;
+  color: #fff;
+  font-size: 1.2vh;
+  font-weight: 600;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.inventory-control-title {
+  flex: none;
+  display: flex;
   align-items: center;
+  justify-content: center;
+  height: 3.4vh;
+}
 
-  .inventory-control-wrapper {
-    gap: 1vh;
-    width: 100%;
+.inventory-control-input {
+  flex: none;
+  height: 5.6vh;
+  font-size: 2vh;
+  outline: none;
+
+  &:focus-within {
+    background: rgba(0, 0, 0, 0.4);
+  }
+}
+
+.inventory-control-button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1vh;
+  transition: background-color 0.2s;
+
+  svg {
+    width: 3.6vh;
+    height: 3.6vh;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.75;
   }
 
-  .inventory-control-input,
-  .inventory-control-button {
-    font-family: $uiFont;
-    font-size: 1.4vh;
-    border-radius: 0.5vh;
-    background-color: $slotBg;
-    padding: 1.2vh 0.8vh;
-    box-sizing: border-box;
-    width: 100%;
-    text-transform: uppercase;
-  }
-
-  .inventory-control-input {
-    font-size: 1.6vh;
-    border-bottom: 2px solid rgba(255, 255, 255, 0.35);
-    &:focus-within {
-      background-color: rgba(0, 0, 0, 0.4);
-      border-bottom-color: #fff;
-    }
-  }
-
-  .inventory-control-button:hover {
-    background-color: rgba(255, 255, 255, 0.16);
-    box-shadow: $slotHoverRing;
+  &:hover {
+    background: rgba(255, 255, 255, 0.16);
   }
 }
 
@@ -1099,29 +1086,6 @@ p {
   text-transform: uppercase;
 }
 
-// =====================================================================================================
-// Controlos centrais mais pequenos
-// =====================================================================================================
-.inventory-control {
-  min-width: 9vh;
-  padding: 0 0.6vh;
-
-  .inventory-control-wrapper {
-    gap: 0.6vh;
-  }
-
-  .inventory-control-input,
-  .inventory-control-button {
-    font-size: 1.1vh;
-    padding: 0.8vh 0.4vh;
-  }
-
-  .inventory-control-input {
-    font-size: 1.25vh;
-    text-align: center;
-  }
-}
-
 .useful-controls-button {
   transform: scale(0.8);
 }
@@ -1130,9 +1094,7 @@ p {
 // Painel de craft (estilo ghud): mesmo tamanho da grelha do jogador (colunas/linhas vêm do inventário do jogador)
 // =====================================================================================================
 .craft-wrapper {
-  --craft-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap));
-  --craft-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap));
-  width: var(--craft-w);
+  @extend %side-panel;
 }
 
 .craft-xp-bar {
@@ -1168,8 +1130,8 @@ p {
 .craft-body {
   --cell-gap: 0.45vh;
   box-sizing: border-box;
-  width: var(--craft-w);
-  height: var(--craft-h);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1343,22 +1305,6 @@ p {
   overflow-y: auto;
 }
 
-// controlos: sem borda branca na input e botões/input mais estreitos
-.inventory-control {
-  min-width: 11vh;
-
-  .inventory-control-input {
-    border: none;
-    border-bottom: none;
-    width: 10vh;
-    box-sizing: border-box;
-  }
-
-  .inventory-control-button {
-    width: 10vh;
-  }
-}
-
 // =====================================================================================================
 // Barra de atalhos (teclas 1-5), coluna vertical no estilo do seletor de roupa do ghud
 // =====================================================================================================
@@ -1376,8 +1322,8 @@ p {
   position: absolute;
   right: 100%;
   margin-right: 1vh;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
   gap: 0.45vh;
@@ -1400,8 +1346,9 @@ p {
 .hotbar-panel-slot {
   position: relative;
   box-sizing: border-box;
-  width: var(--cell);
-  height: var(--cell);
+  flex: 1;
+  min-height: 0;
+  width: calc(var(--cell) * 0.84);
   background: $slotBg;
   color: $textColor;
   border-radius: 0.5vh;
@@ -1477,15 +1424,13 @@ p {
 // Menu de botões (inventário secundário "menu"), mesmo tamanho da grelha do jogador
 // =====================================================================================================
 .menu-wrapper {
-  --menu-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap, 0.45vh));
-  --menu-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap, 0.45vh));
-  width: var(--menu-w);
+  @extend %side-panel;
 }
 
 .menu-body {
   box-sizing: border-box;
-  width: var(--menu-w);
-  height: var(--menu-h);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0.6vh;
@@ -1543,8 +1488,8 @@ p {
     display: none;
   }
 
-  .menu-body {
-    height: 62vh;
+  .menu-wrapper {
+    height: 66vh;
   }
 
   .menu-option {
@@ -1663,15 +1608,12 @@ p {
 // ---------------------------------------------------------------------------------------------------------------
 // Garagem: lista de veículos no inventário secundário
 .garage-wrapper {
-  --garage-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap, 0.45vh));
-  --garage-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap, 0.45vh));
-  width: var(--garage-w);
+  @extend %side-panel;
 }
 
 .garage-toolbar {
   display: flex;
   gap: 0.6vh;
-  margin-bottom: 0.6vh;
 }
 
 .garage-search,
@@ -1710,8 +1652,8 @@ p {
 
 .garage-body {
   box-sizing: border-box;
-  width: var(--garage-w);
-  height: calc(var(--garage-h) - 4vh);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0.5vh;
@@ -1982,9 +1924,7 @@ p {
 
 /* ---------- Banco ---------- */
 .bank-wrapper {
-  --bank-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap, 0.45vh));
-  --bank-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap, 0.45vh));
-  width: var(--bank-w);
+  @extend %side-panel;
 
   button,
   input {
@@ -1995,7 +1935,6 @@ p {
 .bank-accounts {
   display: flex;
   gap: 0.6vh;
-  margin-bottom: 0.6vh;
   overflow-x: auto;
   scrollbar-width: none;
 
@@ -2050,7 +1989,6 @@ p {
 .bank-tabs {
   display: flex;
   gap: 0.5vh;
-  margin-bottom: 0.6vh;
 
   button {
     flex: 1;
@@ -2078,8 +2016,8 @@ p {
 
 .bank-body {
   box-sizing: border-box;
-  width: var(--bank-w);
-  height: calc(var(--bank-h) - 11.5vh);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0.6vh;
@@ -2315,9 +2253,7 @@ p {
 
 /* ---------- Marketplace ---------- */
 .market-wrapper {
-  --market-w: calc(var(--cols, 7) * var(--cell) + (var(--cols, 7) - 1) * var(--cell-gap, 0.45vh));
-  --market-h: calc(var(--rows, 6) * var(--cell) + (var(--rows, 6) - 1) * var(--cell-gap, 0.45vh));
-  width: var(--market-w);
+  @extend %side-panel;
 
   button,
   input {
@@ -2325,11 +2261,9 @@ p {
   }
 }
 
-.market-tabs,
-.market-toolbar {
+.market-tabs {
   display: flex;
   gap: 0.5vh;
-  margin-bottom: 0.6vh;
 
   button {
     flex: 1;
@@ -2350,39 +2284,31 @@ p {
     }
   }
 
-  .market-tab-on,
-  .market-chip-on {
+  .market-tab-on {
     background: rgba(255, 255, 255, 0.18);
     color: #fff;
   }
 }
 
-.market-toolbar {
-  input {
-    flex: 2;
-    min-width: 0;
-    box-sizing: border-box;
-    height: 3.2vh;
-    padding: 0 1.2vh;
-    border: none;
-    border-radius: 0.5vh;
-    background: $slotBg;
-    color: #fff;
-    font-size: 1.2vh;
-    outline: none;
+.market-search {
+  box-sizing: border-box;
+  width: 100%;
+  height: 3.2vh;
+  padding: 0 1.2vh;
+  border: none;
+  border-radius: 0.5vh;
+  background: $slotBg;
+  color: #fff;
+  font-size: 1.2vh;
+  outline: none;
 
-    &::placeholder {
-      color: rgba(255, 255, 255, 0.4);
-    }
-  }
-
-  button {
-    flex: 0 0 auto;
+  &::placeholder {
+    color: rgba(255, 255, 255, 0.4);
   }
 }
 
 .market-message {
-  margin: 0 0 0.6vh;
+  margin: 0;
   padding: 0.8vh 1.2vh;
   border-radius: 0.5vh;
   background: rgba(214, 69, 69, 0.28);
@@ -2395,8 +2321,8 @@ p {
 
 .market-list {
   box-sizing: border-box;
-  width: var(--market-w);
-  height: calc(var(--market-h) - 13vh);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0.5vh;
@@ -2424,41 +2350,17 @@ p {
 .market-card {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
-  gap: 1vh;
-  padding: 0.7vh 1vh;
+  gap: 1.2vh;
+  padding: 0.9vh 1.1vh;
   border-radius: 0.5vh;
   background: $slotBg;
-  cursor: pointer;
-  transition: background-color 0.15s;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.1);
-  }
-}
-
-.market-card-on {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.market-card-expired {
-  opacity: 0.55;
 }
 
 .market-card-image {
-  position: relative;
-  flex: 0 0 5.2vh;
-  height: 5.2vh;
+  flex: 0 0 9vh;
+  min-height: 9vh;
   border-radius: 0.4vh;
-  background: rgba(0, 0, 0, 0.25) center / 80% no-repeat;
-}
-
-.market-card-count {
-  position: absolute;
-  top: 0.2vh;
-  right: 0.4vh;
-  font-size: 1vh;
-  font-weight: 700;
+  background: rgba(0, 0, 0, 0.25) center / 82% no-repeat;
 }
 
 .market-card-info {
@@ -2466,68 +2368,91 @@ p {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.2vh;
+  gap: 0.5vh;
+}
+
+.market-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1vh;
+
+  b {
+    font-size: 1.6vh;
+    color: #2ecc71;
+  }
 }
 
 .market-card-label {
-  font-size: 1.3vh;
+  font-size: 1.5vh;
   font-weight: 600;
 }
 
 .market-card-sub {
-  font-size: 1vh;
-  color: rgba(255, 255, 255, 0.5);
+  font-size: 1.15vh;
+  color: rgba(255, 255, 255, 0.55);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.market-card-side {
+.market-details {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 0.4vh;
+  gap: 0.6vh;
+}
+
+.market-durability {
+  display: flex;
+  align-items: center;
+  gap: 1vh;
+  font-size: 1.1vh;
+  color: rgba(255, 255, 255, 0.55);
+
+  i {
+    flex: 1;
+    height: 0.4vh;
+    border-radius: 0.2vh;
+    background: rgba(0, 0, 0, 0.4);
+    overflow: hidden;
+  }
 
   b {
-    font-size: 1.4vh;
-
-    small {
-      margin-left: 0.2vh;
-      font-size: 1vh;
-      font-weight: 500;
-      color: rgba(255, 255, 255, 0.55);
-    }
+    display: block;
+    height: 100%;
+    background: #2ecc71;
   }
 }
 
-.market-buy-row {
+.market-components {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5vh;
+}
+
+.market-component {
   display: flex;
   align-items: center;
   gap: 0.5vh;
+  padding: 0.2vh 0.9vh 0.2vh 0.4vh;
+  border-radius: 0.4vh;
+  background: rgba(0, 0, 0, 0.3);
+  font-size: 1.1vh;
+  font-weight: 600;
 
-  input {
-    width: 7vh;
-    box-sizing: border-box;
-    height: 2.8vh;
-    padding: 0 0.8vh;
-    border: none;
-    border-radius: 0.5vh;
-    background: rgba(0, 0, 0, 0.3);
-    color: #fff;
-    font-family: $uiFont;
-    font-size: 1.15vh;
-    outline: none;
-
-    &::-webkit-outer-spin-button,
-    &::-webkit-inner-spin-button {
-      -webkit-appearance: none;
-      margin: 0;
-    }
+  i {
+    width: 2.6vh;
+    height: 2.6vh;
+    background: center / contain no-repeat;
   }
 }
 
-.market-small,
-.market-wide {
+.market-none {
+  font-size: 1.1vh;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.market-small {
   height: 2.8vh;
   padding: 0 1.2vh;
   border: none;
@@ -2550,10 +2475,6 @@ p {
   }
 }
 
-.market-wide {
-  height: 3.4vh;
-}
-
 .market-buy {
   background: rgba(63, 185, 80, 0.35);
 }
@@ -2566,8 +2487,8 @@ p {
 
 .market-pick {
   position: relative;
-  width: 5.6vh;
-  height: 5.6vh;
+  width: 7.4vh;
+  height: 7.4vh;
   border: none;
   border-radius: 0.5vh;
   background: $slotBg center / 80% no-repeat;

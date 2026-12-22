@@ -34,13 +34,14 @@ end
 ---Limite máximo por stack (nil = sem limite). Só para itens empilháveis.
 ---@param name string
 ---@param data table
+---@param default? number
 ---@return number?
-local function resolveLimit(name, data)
+local function resolveLimit(name, data, default)
 	local cfg = GridConfig.Limits
 
 	if not cfg.enabled or not data.stack then return end
 
-	local limit = tonumber(data.limit) or tonumber(cfg.itemLimits[name]) or tonumber(cfg.defaultLimit)
+	local limit = tonumber(data.limit) or tonumber(cfg.itemLimits[name]) or tonumber(default) or tonumber(cfg.defaultLimit)
 
 	return limit and limit >= 1 and math.floor(limit) or nil
 end
@@ -133,7 +134,7 @@ for type, data in pairs(lib.load('data.weapons') or {}) do
 			v.stack = true
 		end
 
-		v.limit = resolveLimit(k, v)
+		v.limit = resolveLimit(k, v, type == 'Components' and GridConfig.Limits.componentLimit)
 
 		v[type == 'Ammo' and 'ammo' or type == 'Components' and 'component' or type == 'Tints' and 'tint' or 'weapon'] = true
 

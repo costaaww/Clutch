@@ -8,8 +8,8 @@ return {
     Grid = {
         enabled = false,
         allowRotation = true,
-        defaultWidth = 7,
-        defaultHeight = 6,
+        defaultWidth = 5,
+        defaultHeight = 4,
 
         -- true = todos os inventários têm EXATAMENTE width*height slots (ignora o nº de slots pedido por scripts/stash).
         -- A altura só cresce se, ao carregar, houver itens que não caibam (expandOnOverflow).
@@ -21,17 +21,17 @@ return {
         -- Tamanho de grelha por tipo de inventário. Se um inventário registar mais slots do que
         -- width*height (ex.: stash com slots = 100), a altura é aumentada para não perder slots.
         inventories = {
-            player      = { width = 7, height = 6 },
-            stash       = { width = 7, height = 100 },
-            glovebox    = { width = 7, height = 6 },
-            trunk       = { width = 7, height = 6 },
-            drop        = { width = 7, height = 6 },
-            dumpster    = { width = 7, height = 6 },
-            container   = { width = 7, height = 6 },
-            shop        = { width = 7, height = 6 },
-            crafting    = { width = 7, height = 6 }, -- o painel de craft usa sempre o tamanho do inventário do jogador
-            policeevidence = { width = 7, height = 6 },
-            temp        = { width = 7, height = 6 },
+            player      = { width = 5, height = 4 }, -- 20 slots
+            stash       = { width = 5, height = 140 },
+            glovebox    = { width = 5, height = 9 },
+            trunk       = { width = 5, height = 9 },
+            drop        = { width = 5, height = 9 },
+            dumpster    = { width = 5, height = 9 },
+            container   = { width = 5, height = 9 },
+            shop        = { width = 5, height = 4 },
+            crafting    = { width = 5, height = 4 }, -- o painel de craft usa sempre o tamanho do inventário do jogador
+            policeevidence = { width = 5, height = 9 },
+            temp        = { width = 5, height = 9 },
         },
 
         -- Tamanho por omissão (largura, altura) quando o item não define `size`.
@@ -117,13 +117,21 @@ return {
     Limits = {
         enabled = true,
         -- true = o peso deixa de limitar (só a grelha e o limite de stack contam). A interface esconde o peso.
-        ignoreWeight = false,
+        ignoreWeight = true,
         -- Limite para itens sem `limit` próprio (nil = sem limite de stack).
         defaultLimit = nil,
+        -- Limite de cada acessório de arma. As armas não empilham: uma por slot.
+        componentLimit = 10,
         -- Limite por nome de item (têm prioridade sobre defaultLimit; `limit = N` em data/items.lua tem prioridade sobre tudo).
         itemLimits = {
-            -- water = 100,
-            -- burger = 50,
+            energetico = 5,
+            medkit = 5,
+            armour = 10,
+            bandage = 20,
+            clip = 25,
+            coke = 100,
+            weed = 100,
+            meth = 100,
         },
     },
 

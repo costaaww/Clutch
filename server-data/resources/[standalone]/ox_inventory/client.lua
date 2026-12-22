@@ -5,7 +5,6 @@ require 'modules.interface.client'
 require 'modules.territories.client'
 require 'modules.garage.client'
 require 'modules.bank.client'
-require 'modules.market.client'
 require 'modules.orgs.client'
 
 local Utils = require 'modules.utils.client'
@@ -266,7 +265,7 @@ local function buildBankInventory(data)
 	}
 end
 
----Marketplace (anúncios, os meus anúncios e ganhos vindos do servidor).
+---Marketplace: o estado (anúncios, os meus e o dinheiro por recolher) vem de quem o abre, que também trata das ações.
 local marketPromise
 local marketData
 
@@ -298,8 +297,8 @@ RegisterNUICallback('toggleClothing', function(data, cb)
 end)
 
 ---Atalhos 1-5: referências a itens (nome + nº de série nas armas) guardadas no servidor. O item continua no inventário;
----a tecla usa o primeiro slot do inventário que corresponda à referência.
----@type table<number, { name: string, serial?: string } | false>
+---a tecla usa o slot da referência ou, se já lá não estiver esse item, o primeiro que corresponda.
+---@type table<number, { name: string, serial?: string, slot?: number } | false>
 local hotbarRefs = {}
 
 local function sendHotbar()
@@ -318,13 +317,17 @@ local function hotbarSlot(index)
 
 	if not ref then return end
 
+	local inSlot = ref.slot and PlayerData.inventory[ref.slot]
+
+	if inSlot and inSlot.name == ref.name and (not ref.serial or inSlot.metadata?.serial == ref.serial) then return ref.slot end
+
 	local fallback
 
 	for slot, item in pairs(PlayerData.inventory) do
 		if item and item.name == ref.name then
-			if not ref.serial or item.metadata?.serial == ref.serial then return slot end
+			if ref.serial and item.metadata?.serial == ref.serial then return slot end
 
-			fallback = fallback or slot
+			fallback = fallback and math.min(fallback, slot) or slot
 		end
 	end
 
@@ -335,7 +338,7 @@ end
 RegisterNUICallback('setHotbar', function(data, cb)
 	cb(true)
 
-	local list = lib.callback.await('ox_inventory:setHotbar', false, data.index, data.name, data.serial)
+	local list = lib.callback.await('ox_inventory:setHotbar', false, data.index, data.name, data.serial, data.slot)
 
 	if list then
 		hotbarRefs = list
@@ -1317,7 +1320,6 @@ function client.closeInventory()
 	if marketPromise then
 		local p = marketPromise
 		marketPromise, marketData = nil, nil
-		TriggerServerEvent('ox_inventory:marketClosed')
 		p:resolve(nil)
 	end
 
@@ -1540,10 +1542,10 @@ end
 
 exports('openBank', openBank)
 
----Abre o marketplace no inventário. `data.state` é o estado devolvido por `ox_inventory:market:open`.
----@param data { state: table, label?: string }
+---Abre o marketplace no inventário. O estado e as ações são de quem o abre.
+---@param data { state: table, label?: string, onAction: fun(action: string, a: any, b: any): boolean, string?, table? }
 local function openMarket(data)
-	if type(data) ~= 'table' or type(data.state) ~= 'table' then return end
+	if type(data) ~= 'table' or type(data.state) ~= 'table' or not data.onAction then return end
 
 	if invOpen and currentInventory.type ~= 'market' then client.closeInventory() end
 
@@ -1565,7 +1567,6 @@ local function openMarket(data)
 
 		if currentInventory.type ~= 'market' and marketPromise == p then
 			marketPromise, marketData = nil, nil
-			TriggerServerEvent('ox_inventory:marketClosed')
 			p:resolve(nil)
 		end
 	end
@@ -1575,6 +1576,16 @@ end
 
 exports('openMarket', openMarket)
 
+---Atualiza o marketplace, se estiver aberto.
+---@param state table
+exports('updateMarket', function(state)
+	if not marketData or currentInventory.type ~= 'market' then return end
+
+	marketData.state = state
+	currentInventory = buildMarketInventory(marketData)
+	SendNUIMessage({ action = 'setupInventory', data = { rightInventory = currentInventory } })
+end)
+
 local marketBusy = false
 
 ---Executa uma operação do marketplace e devolve ao painel { ok, message, state }.
@@ -1583,23 +1594,11 @@ RegisterNUICallback('marketAction', function(data, cb)
 
 	marketBusy = true
 
-	local ok, key, state = lib.callback.await('ox_inventory:market:do', false, data.action, data.a, data.b, data.c)
+	local called, ok, message, state = pcall(marketData.onAction, data.action, data.a, data.b)
 
 	marketBusy = false
 
-	if state then
-		local label = buildPlayerHeader({ bank = state.bank })
-
-		if label then SendNUIMessage({ action = 'setLeftLabel', data = label }) end
-	end
-
-	cb({ ok = ok and true or false, message = key and locale(key) or nil, state = state })
-end)
-
-RegisterNetEvent('ox_inventory:marketNotice', function(key, amount, item)
-	local def = Items and Items[item]
-
-	lib.notify({ type = 'success', description = locale(key, amount, def and def.label or item) })
+	cb({ ok = called and ok or false, message = called and message or nil, state = called and state or nil })
 end)
 
 local bankBusy = false
@@ -2040,7 +2039,7 @@ RegisterNetEvent('ox_inventory:setPlayerInventory', function(currentDrops, inven
     ---@field weight number
     ---@field groups table<string, number>
 	PlayerData = player
-	PlayerData.gridW, PlayerData.gridH = grid and grid[1] or 10, grid and grid[2] or 6
+	PlayerData.gridW, PlayerData.gridH = grid and grid[1] or 5, grid and grid[2] or 4
 	PlayerData.id = cache.playerId
 	PlayerData.source = cache.serverId
     PlayerData.maxWeight = shared.playerweight
