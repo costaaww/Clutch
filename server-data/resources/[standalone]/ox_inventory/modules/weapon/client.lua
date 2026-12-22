@@ -79,6 +79,8 @@ function Weapon.Equip(item, data, noWeaponAnim)
 
 	-- munições sem fim: nada fica guardado na arma, dá-se sempre o máximo
 	local infinite = GridConfig.Ammo.infinite and data.ammoname and true
+	if data.ammoname and not infinite and not item.metadata.ammo then item.metadata.ammo = 0 end
+
 	local ammo = infinite and (data.maxAmmo or GridConfig.Ammo.maxAmmo) or item.metadata.ammo or item.throwable and 1 or 0
 
 	if GridConfig.Ammo.enabled and data.ammoname then

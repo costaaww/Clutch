@@ -89,6 +89,7 @@ return {
             WEAPON_MARKSMANRIFLE = { 4, 2 },
             WEAPON_MARKSMANRIFLE_MK2 = { 4, 2 },
             WEAPON_HEAVYRIFLE = { 3, 2 },
+            WEAPON_MILITARYRIFLE = { 3, 2 },
             WEAPON_TACTICALRIFLE = { 3, 2 },
             WEAPON_MUSKET = { 4, 2 },
             WEAPON_RPG = { 4, 2 },
@@ -130,8 +131,8 @@ return {
     -- O R do GTA recarrega a partir das balas guardadas na própria arma.
     Ammo = {
         enabled = true,
-        -- true = munições sem fim: as armas não guardam balas nem se gastam (Ruína).
-        infinite = true,
+        -- true = munições sem fim: as armas não guardam balas nem se gastam.
+        infinite = false,
         maxAmmo = 250,
         -- Recarrega sozinho quando o carregador chega a 0 e a arma ainda tem balas guardadas.
         autoReload = true,
@@ -141,7 +142,8 @@ return {
         loadTime = 1500,
         -- Carregadores: nome do item -> { ammo = tipo de munição das armas compatíveis, rounds = balas que traz }.
         -- Os itens estão definidos em data/items.lua; podes acrescentar mais aqui e lá.
-        clips = {},
+        -- ammo = 'any' serve em todas as armas de fogo.
+        clips = { clip = { ammo = 'any', rounds = 25 } },
     },
 
     -- Interface. contextMenu/tooltip desligados: sem menu do botão direito nem tooltip ao parar o rato num item.

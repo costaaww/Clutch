@@ -89,13 +89,21 @@ local ox_inventory = exports[shared.resource]
 -----------------------------------------------------------------------------------------------
 
 Item('bandage', function(data, slot)
-	local maxHealth = GetEntityMaxHealth(cache.ped)
-	local health = GetEntityHealth(cache.ped)
+	if GetEntityHealth(cache.ped) >= GetEntityMaxHealth(cache.ped) then return end
+
 	ox_inventory:useItem(data, function(data)
 		if data then
-			SetEntityHealth(cache.ped, math.min(maxHealth, math.floor(health + maxHealth / 16)))
-			lib.notify({ description = 'Já te sentes melhor' })
+			local maxHealth = GetEntityMaxHealth(cache.ped)
+			SetEntityHealth(cache.ped, math.min(maxHealth, math.floor(GetEntityHealth(cache.ped) + maxHealth / 8)))
 		end
+	end)
+end)
+
+Item('medkit', function(data, slot)
+	if GetEntityHealth(cache.ped) >= GetEntityMaxHealth(cache.ped) then return end
+
+	ox_inventory:useItem(data, function(data)
+		if data then SetEntityHealth(cache.ped, GetEntityMaxHealth(cache.ped)) end
 	end)
 end)
 

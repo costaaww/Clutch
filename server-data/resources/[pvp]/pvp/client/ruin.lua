@@ -1,5 +1,5 @@
 -- Modo Ruína (client), com a identidade do Clutch.
--- Safe zones com NPCs (os menus deles estão em client/ruin_npcs.lua), stashes, F1/F2 vida e colete. O inventário (TAB), os
+-- Safe zones com NPCs (os menus deles estão em client/ruin_npcs.lua), stashes e energético. O inventário (TAB), os
 -- atalhos 1–5 e as malas no chão são do ox_inventory, ligado aqui ao entrar e desligado ao sair (exports setActive).
 -- Squads, mercado, crew e perfil no painel J (ping no Z, nomes e barras de vida por cima, blips e HUD) e o chat (T), que
 -- só existe aqui. Dentro de veículos não se dispara. O menu da staff está em client/ruin_staff.lua, o stand e a garagem
@@ -16,7 +16,7 @@ local inSafe, leaving, leaveToken = false, false, 0
 local dead = false
 local falseDeadAt = nil -- desde quando está marcado como morto com o ped vivo (ver slowLoop)
 local diedAt, diedSent = 0, 0 -- quando morri e quando avisei o servidor (o aviso repete-se até renascer)
-local healing, busy = false, false
+local busy = false
 local npcOverrides = {}  -- [zona] = { [papel] = { x, y, z, h } } posições mudadas pela staff (/ruina npc)
 local zoneNpcs = {}      -- [zona] = { { role, label, ped, x, y, z } }
 local stashProps, zoneBlips = {}, {}
@@ -163,7 +163,7 @@ end
 local function setupPed(ped)
     SetEntityVisible(ped, true, false)
     SetEntityHealth(ped, 200)
-    SetPedArmour(ped, 100)
+    SetPedArmour(ped, 0) -- o colete compra-se
     SetPedRagdollOnCollision(ped, true)
     SetPedCanRagdoll(ped, false)
     SetEntityProofs(ped, false, false, false, true, false, false, false, false)
@@ -307,21 +307,10 @@ RegisterNUICallback('ruin:page', function(data, cb)
 end)
 
 -- Lojas dos NPCs ARMAS e CARROS.
-RegisterNUICallback('ruin:shop:sellList', function(data, cb)
-    cb({})
-    local res = call('pvp:ruin:shop:sellList', data)
-    if res and screen == 'shop' then PVP.SendUI('ruin:shopSell', { items = res.items }) end
-end)
 RegisterNUICallback('ruin:shop:buy', function(data, cb)
     cb({})
     call('pvp:ruin:shop:buy', data)
 end)
-RegisterNUICallback('ruin:shop:sell', function(data, cb)
-    cb({})
-    local res = call('pvp:ruin:shop:sell', data)
-    if res and screen == 'shop' then PVP.SendUI('ruin:shopSell', { items = res.items }) end
-end)
-
 -- Teleporte (NPC TELEPORTAR): só entre safe zones.
 RegisterNUICallback('ruin:teleport:go', function(data, cb)
     cb({})
@@ -541,11 +530,11 @@ local function npcAction(role, npc)
     if busy or Ruin.carsBusy then return end
     busy = true
     CreateThread(function()
-        if role == 'loja' then openShop('weapons')
+        if role == 'loja' or role == 'vip' then openShop(role)
         elseif role == 'banco' then Ruin.OpenBank()
         elseif role == 'mercado' then Ruin.OpenPanel('mercado')
         elseif role == 'crew' then Ruin.OpenPanel('crew')
-        elseif role == 'geral' then Ruin.OpenGeneral(npc, function() openShop('weapons') end)
+        elseif role == 'geral' then Ruin.OpenGeneral(npc, function() openShop('loja') end)
         elseif role == 'stand' then Ruin.OpenStand(npc)
         elseif role == 'teleportar' then openTeleport()
         elseif role == 'lobby' then Ruin.Leave() end
@@ -585,30 +574,28 @@ local function nearTick(pos)
     near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash }
 end
 
--- ------------------------------------------------------------------ F1 e F2
+-- ------------------------------------------------------------------ energético
 
---- F1 (vida) e F2 (colete): de joelhos 1,2 s e fica cheio. Grátis.
-local function heal(armour)
-    if not Ruin.active or dead or healing then return end
-    local ped = PlayerPedId()
-    if isDead(ped) then return end
-    healing = true
-    if not IsPedInAnyVehicle(ped, false) and loadDict('amb@medic@standing@kneel@base') then
-        TaskPlayAnim(ped, 'amb@medic@standing@kneel@base', 'base', 2.5, -2.0, -1, 1, 0.5, false, false, false)
-    end
-    PVP.SendUI('ruin:progress', { text = tr(armour and 'Colete...' or 'Vida...'), time = 1200 })
-    Wait(1200)
-    PVP.SendUI('ruin:progress', false) -- a barra sai (a NUI também a tira sozinha pouco depois do tempo acabar)
-    healing = false
-    ped = PlayerPedId()
-    if not Ruin.active or dead or isDead(ped) then return end
-    if GetVehiclePedIsIn(ped, false) == 0 then ClearPedTasksImmediately(ped) end
-    if armour then AddArmourToPed(ped, 100) else SetEntityHealth(ped, 200) end
+local energy = 0 -- muda a cada energético e ao sair: só o último repõe a velocidade
+
+-- O ox avisa quando um item acabou de ser usado (a ligadura, o kit e o colete já fizeram efeito lá).
+AddEventHandler('ox_inventory:usedItem', function(name)
+    if name ~= 'energetico' or not Ruin.active then return end
+    energy = energy + 1
+    local mine = energy
+    SetRunSprintMultiplierForPlayer(PlayerId(), R.EnergySpeed)
+    feed('Bebeste um energético', 'success')
+    SetTimeout(R.EnergySeconds * 1000, function()
+        if energy ~= mine then return end
+        SetRunSprintMultiplierForPlayer(PlayerId(), 1.0)
+        feed('O efeito do energético terminou')
+    end)
+end)
+
+local function stopEnergy()
+    energy = energy + 1
+    SetRunSprintMultiplierForPlayer(PlayerId(), 1.0)
 end
-RegisterCommand('ruina_vida', function() CreateThread(function() heal(false) end) end, false)
-RegisterKeyMapping('ruina_vida', 'Ruína: curar (vida)', 'keyboard', 'F1')
-RegisterCommand('ruina_colete', function() CreateThread(function() heal(true) end) end, false)
-RegisterKeyMapping('ruina_colete', 'Ruína: curar (colete)', 'keyboard', 'F2')
 
 -- ------------------------------------------------------------------ squads (painel J, ping Z, nomes, blips e HUD)
 
@@ -733,7 +720,7 @@ end
 local function onDeath(attacker, weaponHash)
     if dead then return end
     if Ruin.CloseCars then Ruin.CloseCars() end
-    dead, healing = true, false
+    dead = true
     diedAt, diedSent = GetGameTimer(), GetGameTimer()
     TriggerServerEvent('pvp:ruin:died') -- o servidor confirma pela vida do ped e manda renascer
     PVP.SendUI('ruin:progress', false)
@@ -754,7 +741,7 @@ RegisterNetEvent('pvp:ruin:respawn', function(spawn)
     setupPed(ped)
     RemoveAllPedWeapons(ped, true)
     setInventory(true)
-    dead, healing = false, false
+    dead = false
 end)
 
 -- Matou um jogador: vida e colete cheios e o som de kill das definições.
@@ -762,7 +749,6 @@ RegisterNetEvent('pvp:ruin:killReward', function()
     if not Ruin.active or dead then return end
     local ped = PlayerPedId()
     SetEntityHealth(ped, 200)
-    SetPedArmour(ped, 100)
     if PVP.Setting and PVP.PlayKillSound and PVP.Setting('killSound') then PVP.PlayKillSound(PVP.Setting('killSoundId')) end
 end)
 
@@ -878,11 +864,7 @@ local function slowLoop()
         local hidden = Ruin.StaffHidden and Ruin.StaffHidden() -- a staff em noclip ou spectate não passa pelas zonas
         if not dead and not hidden then
             zoneTick(ped, pos)
-            -- Munições sem fim nas armas de fogo e stamina cheia.
-            if IsPedArmed(ped, 4) then
-                local weapon = GetSelectedPedWeapon(ped)
-                if GetAmmoInPedWeapon(ped, weapon) < 250 then SetPedAmmo(ped, weapon, 250) end
-            end
+            -- Stamina cheia.
             RestorePlayerStamina(PlayerId(), 1.0)
         end
         if not dead then Ruin.IslandTick(pos) end
@@ -899,7 +881,7 @@ local function start(res)
     PVP.CloseLobby()
     Ruin.active = true
     screen, page, keepInput = nil, 'squad', false
-    inSafe, leaving, dead, healing, busy = false, false, false, false, false
+    inSafe, leaving, dead, busy = false, false, false, false
     leaveToken = leaveToken + 1
     squad, near, hudSig = {}, { labels = {} }, nil
     npcOverrides = type(res.npcs) == 'table' and res.npcs or {}
@@ -926,6 +908,7 @@ local function start(res)
 end
 
 function Ruin.Stop()
+    if Ruin.active then stopEnergy() end
     if not Ruin.active then return end
     Ruin.active = false
     if Ruin.StaffStop then Ruin.StaffStop() end -- noclip e espectar da staff (client/ruin_staff.lua)
@@ -937,7 +920,7 @@ function Ruin.Stop()
     removeZoneBlips()
     clearSquad()
     Ping.Clear()
-    inSafe, leaving, dead, healing = false, false, false, false
+    inSafe, leaving, dead = false, false, false
     leaveToken = leaveToken + 1
     squad = {}
     local ped = PlayerPedId()

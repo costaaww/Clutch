@@ -766,7 +766,7 @@ local function loadClip(item, data)
 		return lib.notify({ id = 'weapon_hand_required', type = 'error', description = locale('weapon_hand_required') })
 	end
 
-	if currentWeapon.ammo ~= data.clip.ammo then
+	if data.clip.ammo ~= 'any' and currentWeapon.ammo ~= data.clip.ammo then
 		return lib.notify({ id = 'clip_incompatible', type = 'error', description = locale('clip_incompatible') })
 	end
 
@@ -1245,6 +1245,21 @@ local function registerCommands()
 
 			if currentWeapon.ammo then
 				if currentWeapon.metadata.durability > 0 then
+					-- munições na arma: o R do GTA recarrega com as que lá estão; sem reserva, mete um carregador
+					if GridConfig.Ammo.enabled then
+						local _, inClip = GetAmmoInClip(cache.ped, currentWeapon.hash)
+
+						if GetAmmoInPedWeapon(cache.ped, currentWeapon.hash) > inClip then return end
+
+						for name, clip in pairs(GridConfig.Ammo.clips) do
+							local clipSlot = (clip.ammo == 'any' or clip.ammo == currentWeapon.ammo) and Inventory.GetSlotIdWithItem(name)
+
+							if clipSlot then return useSlot(clipSlot) end
+						end
+
+						return
+					end
+
 					local slotId = Inventory.GetSlotIdWithItem(currentWeapon.ammo, { type = currentWeapon.metadata.specialAmmo }, false)
 
 					if slotId then

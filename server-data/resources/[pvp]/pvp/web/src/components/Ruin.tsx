@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { fetchNui, isBrowser, useNuiEvent } from '../hooks/useNui'
 import { t } from '../i18n'
 
-export type RuinItem = { name: string; label: string; count: number; type: 'weapon' | 'vehicle'; weight: number; order?: number }
+export type RuinItem = { name: string; label: string; count: number; type: 'weapon' | 'consumivel' | 'acessorio'; weight: number; order?: number }
 export type RuinPage = 'mercado' | 'crew' | 'perfil'
 export type RuinScreen = 'shop' | 'teleport' | 'squad' | 'chat' | 'staff'
 export type MarketRow = { item: string; label: string; type: string; offers: number }
@@ -37,8 +37,8 @@ export type Crew = {
   invites: { crewId: number; name: string; from: string }[]
 }
 export type Profile = { money: number; kills: number; deaths: number; kd: string }
-export type ShopItem = { name: string; label: string; price: number; count?: number }
-export type Shop = { type: string; items: ShopItem[]; sell: ShopItem[] | null }
+export type ShopItem = { name: string; label: string; price: number; coin?: 'money' | 'coins'; max?: number }
+export type Shop = { type: string; items: ShopItem[] }
 export type Place = { id: string; label: string; x: number; y: number }
 export type Progress = { text: string; time: number; key: number }
 /** Um colega da squad no HUD: id = o ID do jogador; sem vida/colete quando está longe (o jogo não o tem por perto). */
@@ -66,7 +66,10 @@ function call(event: string, data: Record<string, unknown> = {}) {
 }
 
 /** Imagem de um item (em web/public/ruin/items). */
-const IMAGE_ALIAS: Record<string, string> = { oppressor2: 'oppressor' }
+const IMAGE_ALIAS: Record<string, string> = {
+  at_suppressor_light: 'at_suppressor', at_suppressor_heavy: 'at_suppressor', at_clip_extended_pistol: 'at_clip_extended',
+  at_clip_extended_smg: 'at_clip_extended', at_clip_extended_rifle: 'at_clip_extended', at_clip_extended_mg: 'at_clip_extended', at_compensator: 'at_muzzle_flat', at_scope_macro: 'at_scope_small', clip: 'clip9', medkit: 'medikit',
+}
 export const itemImage = (name: string) => {
   const key = name.toLowerCase()
   return `./ruin/items/${IMAGE_ALIAS[key] ?? key}.webp`
@@ -141,10 +144,9 @@ export function useRuin() {
   useNuiEvent<SquadInfo>('ruin:squadInfo', data => setSquadInfo(data ?? null))
   useNuiEvent<Profile>('ruin:profile', data => setProfile(data ?? null))
   useNuiEvent<{ type: string; items: ShopItem[] }>('ruin:shop', data => {
-    setShop({ type: data.type, items: Array.isArray(data.items) ? data.items : [], sell: null })
+    setShop({ type: data.type, items: Array.isArray(data.items) ? data.items : [] })
     setScreen('shop')
   })
-  useNuiEvent<{ items: ShopItem[] }>('ruin:shopSell', data => setShop(s => (s ? { ...s, sell: Array.isArray(data?.items) ? data.items : [] } : s)))
   useNuiEvent<{ locations: Place[] }>('ruin:teleport', data => { setPlaces(Array.isArray(data?.locations) ? data.locations : []); setScreen('teleport') })
   useNuiEvent<RuinMap>('ruin:map', data => setMap(validMap(data)))
   useNuiEvent<{ players?: SquadMate[] } | false>('ruin:squad', data =>
@@ -185,7 +187,7 @@ export type RuinView = ReturnType<typeof useRuin>
 
 // ------------------------------------------------------------------ HUD (por cima do jogo)
 
-/** Squad, chat e barra de progresso (F1/F2). Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
+/** Squad, chat e barra de progresso (revistar). Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
 export function RuinHud({ view }: { view: RuinView }) {
   return (
     <div className="rx-overlay">
@@ -570,44 +572,43 @@ function ProfilePage({ profile }: { profile: Profile | null }) {
 
 // ------------------------------------------------------------------ loja (NPC das armas)
 
-function ShopCard({ item, sell }: { item: ShopItem; sell: boolean }) {
-  const max = sell ? Math.max(1, item.count ?? 1) : 10
-  const [qty, setQty] = useState(sell ? max : 1)
+function ShopCard({ item, shop }: { item: ShopItem; shop: string }) {
+  const max = item.max ?? 10
+  const [qty, setQty] = useState(1)
   const set = (n: number) => setQty(Math.max(1, Math.min(max, Math.floor(n) || 1)))
   return (
     <div className="rx-card">
       <img className="rx-card-img" src={itemImage(item.name)} onError={onImageError} alt="" draggable={false} />
       <div className="rx-card-name">{item.label}</div>
-      <div className="rx-card-price">{money(item.price)}</div>
+      <div className="rx-card-price">{item.coin === 'coins' ? `${points(item.price * qty)} Coins` : money(item.price * qty)}</div>
       <div className="rx-card-controls">
         <button className="rx-card-ctl" onClick={() => set(qty - 1)}>-</button>
         <input type="number" min={1} max={max} value={qty} onChange={e => set(Number(e.target.value))} />
         <button className="rx-card-ctl" onClick={() => set(qty + 1)}>+</button>
       </div>
-      <button className="rx-card-buy" onClick={() => call(sell ? 'ruin:shop:sell' : 'ruin:shop:buy', { item: item.name, count: qty })}>
-        {sell ? t('Vender') : t('Comprar')}
+      <button className="rx-card-buy" onClick={() => call('ruin:shop:buy', { type: shop, item: item.name, count: qty })}>
+        {t('Comprar')}
       </button>
     </div>
   )
 }
 
 function ShopScreen({ view, shop }: { view: RuinView; shop: Shop }) {
-  const [tab, setTab] = useState<'comprar' | 'vender'>('comprar')
-  const open = (p: 'comprar' | 'vender') => {
-    setTab(p)
-    if (p === 'vender') call('ruin:shop:sellList', { type: shop.type })
-  }
-  const list = tab === 'comprar' ? shop.items : shop.sell ?? []
+  const groups = [
+    { id: 'item', title: 'Itens', items: shop.items.filter(i => !/^(weapon|at)_/.test(i.name)) },
+    { id: 'weapon', title: 'Armas', items: shop.items.filter(i => i.name.startsWith('weapon_')) },
+    { id: 'at', title: 'Acessórios', items: shop.items.filter(i => i.name.startsWith('at_')) },
+  ].filter(g => g.items.length)
+  const [tab, setTab] = useState(groups[0]?.id)
+  const list = groups.find(g => g.id === tab)?.items ?? []
   return (
     <div className="rx" onContextMenu={e => e.preventDefault()}>
       <SideBar links={view.state?.links ?? {}}>
-        <SideButton active={tab === 'comprar'} onClick={() => open('comprar')}>{t('Comprar')}</SideButton>
-        <SideButton active={tab === 'vender'} onClick={() => open('vender')}>{t('Vender')}</SideButton>
+        {groups.map(g => <SideButton key={g.id} active={tab === g.id} onClick={() => setTab(g.id)}>{t(g.title)}</SideButton>)}
       </SideBar>
       <div className="rx-shop">
         <div className="rx-shop-scroll">
-          {list.map(it => <ShopCard key={`${tab}-${it.name}-${it.count ?? 0}`} item={it} sell={tab === 'vender'} />)}
-          {tab === 'vender' && shop.sell && !shop.sell.length && <div className="rx-empty">{t('Não tens nada desta loja para vender.')}</div>}
+          {list.map(it => <ShopCard key={it.name} item={it} shop={shop.type} />)}
         </div>
       </div>
     </div>
@@ -1009,7 +1010,7 @@ function StaffPanel({ view }: { view: RuinView }) {
                 <div className="rx-staff-field">
                   <span>{t('Item')}</span>
                   <select value={item} onChange={e => setItem(e.target.value)}>
-                    {items.map(i => <option key={i.name} value={i.name}>{i.label} ({t(i.type === 'weapon' ? 'arma' : 'carro')})</option>)}
+                    {items.map(i => <option key={i.name} value={i.name}>{i.label} ({t(i.type === 'weapon' ? 'arma' : i.type)})</option>)}
                   </select>
                   <input type="number" min={1} max={1000} value={count} onChange={e => setCount(Math.max(1, Math.min(1000, Math.floor(Number(e.target.value)) || 1)))} />
                   <button className="ok" onClick={() => act('giveItem', { item, count })}>{t('Dar')}</button>

@@ -3101,6 +3101,9 @@ local function updateWeapon(source, action, value, slot, specialAmmo, clip)
 				-- munições sem fim: a arma não guarda balas nem se gasta
 				if GridConfig.Ammo.infinite and item.ammoname then return true end
 
+				-- arma criada no tempo das munições sem fim: ainda não tem balas no metadata
+				if item.ammoname and not weapon.metadata.ammo then weapon.metadata.ammo = 0 end
+
 				if item.hash == `WEAPON_FIREEXTINGUISHER` or item.hash == `WEAPON_PETROLCAN` or item.hash == `WEAPON_HAZARDCAN` or item.hash == `WEAPON_FERTILIZERCAN` then
                     local safeValue = math.max(0, math.min(100, math.floor(value)))
                     weapon.metadata.durability = safeValue
@@ -3181,7 +3184,7 @@ lib.callback.register('ox_inventory:loadClip', function(source, slot)
 
 	if not clip or clipSlot.count < 1 then return false end
 
-	if clip.ammo ~= weaponItem.ammoname then return false, nil, nil, 'clip_incompatible' end
+	if clip.ammo ~= 'any' and clip.ammo ~= weaponItem.ammoname then return false, nil, nil, 'clip_incompatible' end
 
 	if (weapon.metadata.durability or 0) <= 0 then
 		return false, nil, nil, 'no_durability'

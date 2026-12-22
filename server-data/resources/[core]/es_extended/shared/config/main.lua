@@ -65,7 +65,7 @@ Config.ValidCharacterSets = { -- Only enable additional charsets if your server 
     ['zh-cn'] = false -- Chinese, Japanese, Korean
 }
 
-Config.MaxWeight = 40 -- the max inventory weight without a backpack
+Config.MaxWeight = 50 -- the max inventory weight without a backpack
 Config.SaveDeathStatus = true -- Save the death status of a player
 Config.EnableDebug = false -- Use Debug options?
 

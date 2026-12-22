@@ -48,6 +48,7 @@ Config.Ruin = {
     SafeZones = {
         { id = 'main', label = 'MAIN', x = -1267.0273, y = -3013.1592, z = -48.4902, h = 184.83, interior = true, npcs = {
             loja = { -1273.2686, -3017.6392, -48.4902, 309.83 },
+            vip = { -1259.5315, -3012.9688, -48.4902, 95.0 },
             banco = { -1274.6104, -3013.3145, -48.4902, 270.0 },
             mercado = { -1260.4955, -3017.2732, -48.4902, 65.0 },
             crew = { -1263.178, -3020.0344, -48.4903, 26.0 },
@@ -149,6 +150,7 @@ Config.Ruin = {
     -- Papéis dos NPCs (onde ficam: SafeZones[].npcs).
     Npcs = {
         { role = 'loja', label = 'LOJA', model = 'mp_m_shopkeep_01' },
+        { role = 'vip', label = 'LOJA VIP', model = 'csb_reporter' },
         { role = 'banco', label = 'BANCO', model = 'cs_bankman' },
         { role = 'mercado', label = 'MARKETPLACE', model = 'cs_milton' },
         { role = 'crew', label = 'CREW', model = 'cs_prolsec_02' },
@@ -205,70 +207,84 @@ Config.Ruin = {
         },
     },
 
-    -- Armas da loja (nome do item = nome da arma em minúsculas): label, preço em dinheiro, peso em kg.
-    -- Vende-se à loja por metade do preço.
+    -- Armas que podem existir na Ruína: { nome, etiqueta }. Todas se podem anunciar no mercado; as que se compram estão em
+    -- Shops. Novas armas: também em ox_inventory/data/weapons.lua e a imagem em web/public/ruin/items.
     Weapons = {
-        { 'weapon_pistol', 'Pistol', 100, 1 }, { 'weapon_pistol_mk2', 'Pistol MK II', 200, 1 },
-        { 'weapon_pistol50', 'Pistol .50', 600, 1 }, { 'weapon_revolver', 'Revolver', 1250, 1 },
-        { 'weapon_revolver_mk2', 'Revolver MK II', 1500, 1 }, { 'weapon_minismg', 'Mini SMG', 2000, 2 },
-        { 'weapon_microsmg', 'Micro SMG', 2100, 2 }, { 'weapon_tecpistol', 'Tec Pistol', 2100, 2 },
-        { 'weapon_combatpdw', 'Combat PDW', 2500, 2 }, { 'weapon_smg', 'SMG', 2550, 2 },
-        { 'weapon_smg_mk2', 'SMG MK II', 2625, 2 }, { 'weapon_assaultsmg', 'Assault SMG', 2625, 2 },
-        { 'weapon_compactrifle', 'Compact Rifle', 3500, 3 }, { 'weapon_assaultrifle', 'Assault Rifle', 3500, 3 },
-        { 'weapon_advancedrifle', 'Advanced Rifle', 4500, 3 }, { 'weapon_gusenberg', 'Gusenberg Sweeper', 4500, 3 },
-        { 'weapon_carbinerifle', 'Carbine Rifle', 4500, 3 }, { 'weapon_bullpuprifle', 'Bullpup Rifle', 4900, 3 },
-        { 'weapon_specialcarbine', 'Special Carbine', 4900, 3 }, { 'weapon_carbinerifle_mk2', 'Carbine MK II', 5250, 3 },
-        { 'weapon_specialcarbine_mk2', 'Special Carbine MK II', 5250, 3 }, { 'weapon_bullpuprifle_mk2', 'Bullpup Rifle MK II', 5500, 3 },
-        { 'weapon_heavyrifle', 'Heavy Rifle', 6250, 3 }, { 'weapon_tacticalrifle', 'Tactical Rifle', 7500, 3 },
-        { 'weapon_mg', 'MG', 8000, 4 }, { 'weapon_combatmg', 'M60', 10000, 4 },
-        { 'weapon_combatmg_mk2', 'M60 MK II', 11500, 4 }, { 'weapon_musket', 'Musket', 50000, 4 },
-        { 'weapon_rpg', 'RPG', 60000, 5 }, { 'weapon_marksmanrifle', 'Marksman Rifle', 80000, 4 },
-        { 'weapon_hominglauncher', 'Homing Launcher', 85000, 5 }, { 'weapon_marksmanrifle_mk2', 'Marksman Rifle MK II', 100000, 4 },
-        { 'weapon_heavysniper', 'AWP', 250000, 4 }, { 'weapon_heavysniper_mk2', 'AWP MK II', 300000, 4 },
-        { 'weapon_sniperrifle', 'Sniper Rifle', nil, 4 }, -- não está na loja: só no mercado
+        { 'weapon_snspistol', 'SNS Pistol' }, { 'weapon_pistol', 'Pistol' }, { 'weapon_pistol_mk2', 'Pistol MK II' },
+        { 'weapon_pistol50', 'Pistol .50' }, { 'weapon_revolver', 'Revolver' }, { 'weapon_revolver_mk2', 'Revolver MK II' },
+        { 'weapon_machinepistol', 'Machine Pistol' }, { 'weapon_minismg', 'Mini SMG' }, { 'weapon_microsmg', 'Micro SMG' },
+        { 'weapon_tecpistol', 'Tec Pistol' }, { 'weapon_combatpdw', 'Combat PDW' }, { 'weapon_smg', 'SMG' },
+        { 'weapon_smg_mk2', 'SMG MK II' }, { 'weapon_assaultsmg', 'Assault SMG' }, { 'weapon_sawnoffshotgun', 'Sawnoff Shotgun' },
+        { 'weapon_compactrifle', 'Compact Rifle' }, { 'weapon_assaultrifle', 'Assault Rifle' }, { 'weapon_advancedrifle', 'Advanced Rifle' },
+        { 'weapon_gusenberg', 'Gusenberg Sweeper' }, { 'weapon_carbinerifle', 'Carbine Rifle' }, { 'weapon_bullpuprifle', 'Bullpup Rifle' },
+        { 'weapon_militaryrifle', 'Military Rifle' }, { 'weapon_specialcarbine', 'Special Carbine' }, { 'weapon_carbinerifle_mk2', 'Carbine MK II' },
+        { 'weapon_specialcarbine_mk2', 'Special Carbine MK II' }, { 'weapon_bullpuprifle_mk2', 'Bullpup Rifle MK II' },
+        { 'weapon_heavyrifle', 'Heavy Rifle' }, { 'weapon_tacticalrifle', 'Tactical Rifle' }, { 'weapon_mg', 'MG' },
+        { 'weapon_combatmg', 'M60' }, { 'weapon_combatmg_mk2', 'M60 MK II' }, { 'weapon_musket', 'Musket' }, { 'weapon_rpg', 'RPG' },
+        { 'weapon_marksmanrifle', 'Marksman Rifle' }, { 'weapon_hominglauncher', 'Homing Launcher' },
+        { 'weapon_marksmanrifle_mk2', 'Marksman Rifle MK II' }, { 'weapon_heavysniper', 'AWP' }, { 'weapon_heavysniper_mk2', 'AWP MK II' },
+        { 'weapon_sniperrifle', 'Sniper Rifle' },
     },
-    -- Mercado: o que se pode anunciar e o preço máximo de cada oferta (uma oferta = 1 unidade).
-    Market = {
-        { 'weapon_pistol', 200 }, { 'weapon_pistol_mk2', 400 }, { 'weapon_pistol50', 750 }, { 'weapon_minismg', 900 },
-        { 'weapon_microsmg', 1200 }, { 'weapon_tecpistol', 1200 }, { 'weapon_combatpdw', 1200 }, { 'weapon_smg', 1500 },
-        { 'weapon_assaultsmg', 1750 }, { 'weapon_compactrifle', 1900 }, { 'weapon_assaultrifle', 2000 },
-        { 'weapon_advancedrifle', 2500 }, { 'weapon_carbinerifle', 2500 }, { 'weapon_bullpuprifle', 3000 },
-        { 'weapon_specialcarbine', 4000 }, { 'weapon_carbinerifle_mk2', 5000 }, { 'weapon_specialcarbine_mk2', 5500 },
-        { 'weapon_bullpuprifle_mk2', 5500 }, { 'weapon_mg', 7000 }, { 'weapon_combatmg', 7500 }, { 'weapon_combatmg_mk2', 10000 },
-        { 'weapon_musket', 100000 }, { 'weapon_sniperrifle', 300000 }, { 'weapon_rpg', 1250000 },
-        { 'weapon_hominglauncher', 1750000 }, { 'weapon_heavysniper', 3000000 }, { 'weapon_heavysniper_mk2', 3500000 },
-        { 'weapon_gusenberg', 3000000 }, { 'weapon_revolver', 3500000 }, { 'weapon_revolver_mk2', 3500000 },
+    -- Os outros itens: { nome, etiqueta, tipo }. O que fazem está em ox_inventory/data/items.lua e data/weapons.lua.
+    OtherItems = {
+        { 'armour', 'Colete', 'consumivel' }, { 'bandage', 'Ligadura', 'consumivel' }, { 'medkit', 'Kit médico', 'consumivel' },
+        { 'clip', 'Carregador', 'consumivel' }, { 'energetico', 'Energético', 'consumivel' },
+        { 'at_flashlight', 'Lanterna', 'acessorio' }, { 'at_suppressor_light', 'Silenciador de pistola', 'acessorio' },
+        { 'at_suppressor_heavy', 'Silenciador', 'acessorio' }, { 'at_grip', 'Punho', 'acessorio' }, { 'at_compensator', 'Compensador', 'acessorio' },
+        { 'at_scope_macro', 'Mira macro', 'acessorio' }, { 'at_scope_small', 'Mira pequena', 'acessorio' }, { 'at_scope_medium', 'Mira média', 'acessorio' },
+        { 'at_clip_extended_pistol', 'Carregador alargado (pistola)', 'acessorio' }, { 'at_clip_extended_smg', 'Carregador alargado (SMG)', 'acessorio' },
+        { 'at_clip_extended_rifle', 'Carregador alargado (espingarda)', 'acessorio' }, { 'at_clip_extended_mg', 'Carregador alargado (metralhadora)', 'acessorio' },
     },
+    -- Lojas: { item, preço }. coin = 'money' (da mão) ou 'coins' (Coins do Clutch); roles = NPCs que a abrem.
+    Shops = {
+        loja = { coin = 'money', roles = { 'loja', 'geral' }, items = {
+            { 'armour', 1000 }, { 'bandage', 100 }, { 'medkit', 500 }, { 'clip', 250 }, { 'energetico', 200 },
+            { 'weapon_snspistol', 10000 }, { 'weapon_pistol', 25000 }, { 'weapon_pistol_mk2', 30000 },
+            { 'at_flashlight', 1000 }, { 'at_suppressor_light', 1000 }, { 'at_suppressor_heavy', 1000 },
+            { 'at_grip', 1000 }, { 'at_compensator', 1000 }, { 'at_scope_macro', 1000 }, { 'at_scope_small', 1000 },
+            { 'at_scope_medium', 1000 }, { 'at_clip_extended_pistol', 1000 }, { 'at_clip_extended_smg', 1000 },
+            { 'at_clip_extended_rifle', 1000 }, { 'at_clip_extended_mg', 1000 },
+        } },
+        vip = { coin = 'coins', roles = { 'vip' }, items = {
+            { 'weapon_pistol50', 25 }, { 'weapon_machinepistol', 62 }, { 'weapon_smg', 62 }, { 'weapon_microsmg', 62 },
+            { 'weapon_smg_mk2', 75 }, { 'weapon_sawnoffshotgun', 75 }, { 'weapon_assaultsmg', 75 },
+            { 'weapon_combatpdw', 75 }, { 'weapon_compactrifle', 80 }, { 'weapon_bullpuprifle', 100 },
+            { 'weapon_militaryrifle', 100 }, { 'weapon_specialcarbine', 100 }, { 'weapon_bullpuprifle_mk2', 125 },
+            { 'weapon_mg', 125 }, { 'weapon_specialcarbine_mk2', 125 }, { 'weapon_carbinerifle_mk2', 125 },
+            { 'weapon_advancedrifle', 140 },
+        } },
+    },
+    EnergySeconds = 30, EnergySpeed = 1.3, -- energético: corre-se mais depressa durante uns segundos
+    -- Mercado: paga-se e recebe-se pelo banco. Uma oferta = 1 unidade.
+    MarketMaxPrice = 100000000,
+    MarketMaxOffers = 15, -- ofertas por vender ao mesmo tempo, por jogador
 
 }
 
 Ruin = Ruin or {}
 local R = Config.Ruin
 
--- Catálogo: Ruin.Items[nome] = { name, label, type = 'weapon', weight, price (loja, ou nil), maxPrice (mercado,
--- ou nil), order }. Ruin.ItemList segue a ordem da loja (é a ordem dos itens no inventário).
-Ruin.Items, Ruin.ItemList = {}, {}
-local function addItem(name, label, kind, price, weight)
+-- Catálogo: Ruin.Items[nome] = { name, label, type = 'weapon' | 'consumivel' | 'acessorio', weight (kg), maxPrice (mercado,
+-- ou nil), order }. Ruin.ItemList segue a ordem da configuração (é a ordem das listas).
+Ruin.Items, Ruin.ItemList, Ruin.MarketList = {}, {}, {}
+local function addItem(name, label, kind)
     assert(not Ruin.Items[name], 'item repetido na Ruína: ' .. name)
-    local it = { name = name, label = label, type = kind, price = price, weight = weight, order = #Ruin.ItemList + 1 }
+    local it = { name = name, label = label, type = kind, weight = kind == 'weapon' and 1 or 0.1, order = #Ruin.ItemList + 1 }
     Ruin.Items[name] = it
     Ruin.ItemList[#Ruin.ItemList + 1] = it
-end
-for _, w in ipairs(R.Weapons) do addItem(w[1], w[2], 'weapon', w[3], w[4]) end
-Ruin.MarketList = {}
-for _, m in ipairs(R.Market) do
-    local it = assert(Ruin.Items[m[1]], 'mercado: item desconhecido ' .. m[1])
-    it.maxPrice = m[2]
-    Ruin.MarketList[#Ruin.MarketList + 1] = it
-end
---- Loja de armas: os itens com preço, pela ordem da lista.
-function Ruin.ShopItems(shopType)
-    local kind = shopType == 'vehicles' and 'vehicle' or 'weapon'
-    local out = {}
-    for _, it in ipairs(Ruin.ItemList) do
-        if it.type == kind and it.price then out[#out + 1] = it end
+    if kind == 'weapon' then
+        it.maxPrice = R.MarketMaxPrice
+        Ruin.MarketList[#Ruin.MarketList + 1] = it
     end
-    return out
+end
+for _, w in ipairs(R.Weapons) do addItem(w[1], w[2], 'weapon') end
+for _, i in ipairs(R.OtherItems) do addItem(i[1], i[2], i[3]) end
+
+--- Preço de um item numa loja, ou nil se não está lá à venda.
+function Ruin.ShopPrice(shopId, name)
+    local shop = type(shopId) == 'string' and R.Shops[shopId]
+    for _, e in ipairs(shop and shop.items or {}) do if e[1] == name then return e[2] end end
+    return nil
 end
 
 --- Safe zone em (x, y, z), ou nil. Conta a altura: por cima da MAIN (um interior debaixo do aeroporto) já não é.
@@ -345,8 +361,11 @@ function Ruin.FreeCar(model)
 end
 
 -- Auto-testes
-assert(#Ruin.ShopItems('weapons') == 34 and #Ruin.ShopItems('vehicles') == 0 and #Ruin.MarketList == 30)
-assert(Ruin.Items.weapon_sniperrifle.maxPrice == 300000 and Ruin.Items.weapon_sniperrifle.price == nil and Ruin.Items.weapon_rpg.maxPrice == 1250000)
+for id, shop in pairs(R.Shops) do -- tudo o que se vende existe e tem preço inteiro
+    for _, e in ipairs(shop.items) do assert(Ruin.Items[e[1]] and math.type(e[2]) == 'integer' and e[2] > 0, id .. ': ' .. tostring(e[1])) end
+    for _, role in ipairs(shop.roles) do assert(Ruin.NpcRoles[role], role) end
+end
+assert(Ruin.ShopPrice('loja', 'clip') == 250 and Ruin.ShopPrice('vip', 'weapon_mg') == 125 and not Ruin.ShopPrice('loja', 'weapon_mg') and not Ruin.ShopPrice('x', 'clip'))
 assert(#R.SafeZones == 15 and Ruin.SafeZoneAt(-1267.0, -3013.0, -48.5).id == 'main' and Ruin.SafeZoneAt(-1267.0, -3013.0, 14.0) == nil)
 assert(Ruin.SafeZoneAt(328.0 + 90.0, -201.0, 54.0).id == 'motel' and Ruin.SafeZoneAt(0.0, 0.0, 30.0) == nil)
 assert(Ruin.RespawnFor(2700.0, 3000.0, 50.0).id == 'ikea' and Ruin.RespawnFor(-1267.0, -3013.0, 14.0).id ~= 'main')

@@ -106,7 +106,7 @@ local function chargeMoney(src, price)
     end
 end
 
---- Cobra price em Coins do Clutch (pvp_players.coins, com registo no pvp_coin_log). O UPDATE só passa se houver saldo,
+--- Cobra price em Coins do Clutch (também usada pela LOJA VIP; pvp_players.coins, com registo no pvp_coin_log). O UPDATE só passa se houver saldo,
 --- por isso nunca fica negativo. Devolve uma função para devolver as Coins, ou nil.
 local function chargeCoins(src, price, reference)
     local p = PVP.Players[src]
@@ -126,6 +126,8 @@ local function chargeCoins(src, price, reference)
     push()
     return function() Coins.Add(src, price, 'refund', reference) end
 end
+
+S.chargeCoins = chargeCoins
 
 local function balances(src)
     local xPlayer = ESX.GetPlayerFromId(src)

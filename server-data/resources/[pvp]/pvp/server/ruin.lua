@@ -489,66 +489,67 @@ local function itemOf(data)
 end
 
 
--- ------------------------------------------------------------------ loja de armas (NPCs LOJA e GERAL)
+-- ------------------------------------------------------------------ lojas (Config.Ruin.Shops)
 
-lib.callback.register('pvp:ruin:shop', function(src, data)
-    local st, err = guard(src, 'shop', 300)
-    if not st then return err end
-    if not st.safe then return fail('Não estás em uma safe zone') end
-    local shopType = 'weapons'
-    local items = {}
-    for _, it in ipairs(Ruin.ShopItems(shopType)) do items[#items + 1] = { name = it.name, label = it.label, price = it.price } end
-    return { ok = true, type = shopType, items = items }
-end)
+local shopping = {} -- [src] = true enquanto uma compra está a ser feita
 
-local function sellList(src)
-    local out = {}
-    for _, e in ipairs(I.List(src)) do
-        local it = ITEMS[e.name]
-        if it.type == 'weapon' and it.price then out[#out + 1] = { name = e.name, label = e.label, price = math.floor(it.price / 2), count = e.count } end
+--- O jogador pode usar esta loja? (numa safe zone, ao pé de um dos NPCs dela). Devolve o estado e a loja, ou nil e o erro.
+local function atShop(src, data, key, ms)
+    local st, err = guard(src, key, ms)
+    if not st then return nil, err end
+    local id = type(data) == 'table' and data.type
+    local shop = type(id) == 'string' and R.Shops[id]
+    if not shop then return nil, fail('Algo de errado aconteceu') end
+    if st.dead or not st.safe then return nil, fail('Não estás em uma safe zone') end
+    for _, role in ipairs(shop.roles) do
+        if nearRole(src, role, 6.0) then return st, shop, id end
     end
-    return out
+    return nil, fail('Estás demasiado longe.')
 end
 
-lib.callback.register('pvp:ruin:shop:sellList', function(src, data)
-    local st, err = guard(src, 'shop:list', 150)
-    if not st then return err end
-    return { ok = true, items = sellList(src) }
+lib.callback.register('pvp:ruin:shop', function(src, data)
+    local st, shop, id = atShop(src, data, 'shop', 300)
+    if not st then return shop end
+    local items = {}
+    for _, e in ipairs(shop.items) do
+        local it = ITEMS[e[1]]
+        items[#items + 1] = { name = it.name, label = it.label, price = e[2], coin = shop.coin, max = it.type == 'consumivel' and 100 or 10 }
+    end
+    return { ok = true, type = id, items = items }
 end)
 
 lib.callback.register('pvp:ruin:shop:buy', function(src, data)
-    local st, err = guard(src, 'shop:buy', 250)
-    if not st then return err end
-    if not st.safe then return fail('Não estás em uma safe zone') end
+    local st, shop, id = atShop(src, data, 'shop:buy', 250)
+    if not st then return shop end
     local name = itemOf(data)
-    local it = name and ITEMS[name]
-    if not it or not it.price then return fail('Algo de errado aconteceu') end
-    local n = count(data, 100)
-    local total = it.price * n
-    if I.Money(src) < total then return fail('Não tens dinheiro para isso') end
+    local price = name and Ruin.ShopPrice(id, name)
+    if not price then return fail('Algo de errado aconteceu') end
+    if shopping[src] then return fail(T.TooFast) end
+    local n = count(data, ITEMS[name].type == 'consumivel' and 100 or 10)
+    local total = price * n
     if not I.Fits(src, name, n) then return fail('Não tens espaço suficiente') end
-    if not I.TakeMoney(src, total) then return fail('Não tens dinheiro para isso') end
-    if not I.Add(src, name, n) then
-        I.AddMoney(src, total)
-        return fail('Não tens espaço suficiente')
+    shopping[src] = true
+    local ok, res = pcall(function()
+        local refund
+        if shop.coin == 'coins' then
+            refund = Ruin.Server.chargeCoins(src, total, ('ruin-item:%s:%d'):format(name, n))
+            if not refund then return fail('Não tens Coins suficientes.') end
+        else
+            if not I.TakeMoney(src, total) then return fail('Não tens dinheiro para isso') end
+            refund = function() I.AddMoney(src, total) end
+        end
+        if players[src] ~= st or not I.Add(src, name, n) then
+            refund()
+            return fail('Não tens espaço suficiente')
+        end
+        return { ok = true, message = 'Compra feita com sucesso' }
+    end)
+    shopping[src] = nil
+    if not ok then
+        print(('[pvp] ruína: erro na loja: %s'):format(tostring(res)))
+        return fail(T.ServerError)
     end
-    return { ok = true, message = 'Compra feita com sucesso' }
-end)
-
-lib.callback.register('pvp:ruin:shop:sell', function(src, data)
-    local st, err = guard(src, 'shop:sell', 250)
-    if not st then return err end
-    if not st.safe then return fail('Não estás em uma safe zone') end
-    local name = itemOf(data)
-    local it = name and ITEMS[name]
-    local n = count(data, 1000)
-    if not it or not it.price or not I.Take(src, name, n) then return fail('Algo de errado aconteceu') end
-    local total = math.floor(it.price / 2) * n
-    if not I.AddMoney(src, total) then
-        I.Add(src, name, n)
-        return fail('Não tens espaço suficiente')
-    end
-    return { ok = true, message = 'Venda feita com sucesso', items = sellList(src) }
+    return res
 end)
 
 -- ------------------------------------------------------------------ teleporte
@@ -626,7 +627,10 @@ lib.callback.register('pvp:ruin:market:publish', function(src, data)
     local name = itemOf(data)
     local it = name and ITEMS[name]
     if not it or not it.maxPrice then return fail('Algo de errado aconteceu') end
-    local n = count(data, 25)
+    local open = 0
+    for _, o in pairs(market) do if o.seller == st.identifier and not o.sold then open = open + 1 end end
+    if open >= R.MarketMaxOffers then return fail(('Já tens %d ofertas por vender, o máximo.'):format(R.MarketMaxOffers)) end
+    local n = math.min(count(data, 25), R.MarketMaxOffers - open)
     local price = math.tointeger(tonumber(data.price))
     if not price or price < 1 then return fail('Preço inválido') end
     if price > it.maxPrice then return fail(('O preço máximo de %s é $%s'):format(it.label, fmt(it.maxPrice))) end
@@ -651,16 +655,15 @@ lib.callback.register('pvp:ruin:market:buy', function(src, data)
     local o = market[math.tointeger(tonumber(type(data) == 'table' and data.offerId)) or -1]
     if not o or o.sold then return fail('Essa oferta já não existe') end
     if o.seller == st.identifier then return fail('Não podes comprar o que é teu') end
-    if I.Money(src) < o.price then return fail('Não tens dinheiro para comprar isso') end
     if not I.Fits(src, o.item, 1) then return fail('Não tens espaço suficiente') end
     o.sold = true -- já ninguém a compra; o vendedor resgata o dinheiro nas "Minhas ofertas"
-    if not I.TakeMoney(src, o.price) then
+    if not Ruin.Bank.Take(st.identifier, o.price) then -- paga-se com o dinheiro do banco
         o.sold = false
-        return fail('Não tens dinheiro para comprar isso')
+        return fail('Não tens esse dinheiro no banco.')
     end
-    if not I.Add(src, o.item, 1) then
+    if players[src] ~= st or not I.Add(src, o.item, 1) then
         o.sold = false
-        I.AddMoney(src, o.price)
+        Ruin.Bank.Add(st.identifier, o.price)
         return fail('Não tens espaço suficiente')
     end
     MySQL.update("UPDATE pvp_ruin_market SET state = 'sold', buyer = ? WHERE id = ?", { st.identifier, o.id })
@@ -675,13 +678,13 @@ lib.callback.register('pvp:ruin:market:claim', function(src, data)
     local o = market[math.tointeger(tonumber(type(data) == 'table' and data.offerId)) or -1]
     if not o or o.seller ~= st.identifier or not o.sold then return fail('Algo de errado aconteceu') end
     market[o.id] = nil
-    if not I.AddMoney(src, o.price) then
+    if not Ruin.Bank.Add(st.identifier, o.price) then
         market[o.id] = o
-        return fail('Não tens espaço suficiente')
+        return fail(T.ServerError)
     end
     MySQL.update("UPDATE pvp_ruin_market SET state = 'claimed' WHERE id = ?", { o.id })
     marketChanged()
-    return { ok = true, message = 'Dinheiro resgatado' }
+    return { ok = true, message = 'Dinheiro resgatado para o banco' }
 end)
 
 lib.callback.register('pvp:ruin:market:delete', function(src, data)

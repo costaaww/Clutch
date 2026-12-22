@@ -2749,8 +2749,8 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
   background: rgba(14, 17, 22, .92); border: 1px solid var(--line); border-radius: 2px; overflow: hidden; transition: border-color .25s var(--ease);
 }
 .rx-card:hover { border-color: var(--line-strong); }
-.rx-card-img { width: 100%; height: auto; object-fit: cover; pointer-events: none; }
-.rx-card-name, .rx-card-price { width: 100%; margin-top: 6px; padding: 0 8px; text-align: center; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rx-card-img { width: 100%; flex: 1 1 0; min-height: 0; object-fit: contain; pointer-events: none; }
+.rx-card-name, .rx-card-price { flex: none; width: 100%; margin-top: 6px; padding: 0 8px; text-align: center; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rx-card-price { color: var(--muted); font-size: 14px; }
 .rx-card-controls { display: flex; align-items: center; justify-content: center; width: 100%; margin: 8px 0 12px; }
 .rx-card-ctl { min-width: 32px; padding: 6px 8px; border-radius: var(--radius); background: rgba(255, 255, 255, .08); font-size: 16px; transition: background .25s var(--ease); }

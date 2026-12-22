@@ -5,13 +5,13 @@ return {
 		label = 'Dinheiro',
 	},
 
-	-- conta do ESX (não se usa, mas a ponte com o ESX espera que exista)
+	-- conta do ESX: vem das farms, das zonas e das kills; não entra no banco
 	['black_money'] = {
 		label = 'Dinheiro sujo',
 	},
 
-	-- Contentor protegido: cada jogador da Ruína tem um. O recurso pvp não o deixa sair do inventário, nunca cai e
-	-- nunca é revistado. O peso de dentro não conta para o jogador (Bags.weightContribution em data/grid.lua).
+	-- Contentor protegido antigo: já não se dá a ninguém. Fica definido para o recurso pvp passar o que lá está para o
+	-- stash quando o jogador entra (server/ruin_inv.lua); sem isto o ox apagava-o.
 	['contentor'] = {
 		label = 'Contentor protegido',
 		weight = 0,
@@ -27,24 +27,59 @@ return {
 		description = 'O que está aqui dentro nunca se perde.',
 	},
 
+	-- Consumíveis: usa-se a andar e com a arma na mão, e cancela-se com o X. Os efeitos da ligadura, do kit e do colete
+	-- estão em modules/items/client.lua; o do energético no recurso pvp (client/ruin.lua).
 	['bandage'] = {
 		label = 'Ligadura',
 		weight = 100,
 		client = {
-			anim = { dict = 'missheistdockssetup1clipboard@idle_a', clip = 'idle_a', flag = 49 },
-			prop = { model = `prop_rolled_sock_02`, pos = vec3(-0.14, -0.14, -0.08), rot = vec3(-50.0, -50.0, 0.0) },
-			disable = { move = true, car = true, combat = true },
-			usetime = 2500,
+			anim = { dict = 'missheistdockssetup1clipboard@base', clip = 'base', flag = 49 },
+			disable = { combat = false },
+			cancel = true,
+			usetime = 3000,
 		}
+	},
+
+	['medkit'] = {
+		label = 'Kit médico',
+		weight = 500,
+		client = {
+			image = 'medikit.webp',
+			anim = { dict = 'missheistdockssetup1clipboard@base', clip = 'base', flag = 49 },
+			disable = { combat = false },
+			cancel = true,
+			usetime = 3000,
+		}
+	},
+
+	['energetico'] = {
+		label = 'Energético',
+		weight = 200,
+		allowArmed = true,
+		client = {
+			anim = { dict = 'mp_player_intdrink', clip = 'loop_bottle', flag = 49 },
+			prop = { model = `prop_ecola_can`, pos = vec3(0.01, 0.01, 0.06), rot = vec3(5.0, 5.0, -180.5) },
+			disable = { combat = false },
+			cancel = true,
+			usetime = 3000,
+		}
+	},
+
+	-- Carregador: serve em todas as armas de fogo (balas em Ammo.clips, data/grid.lua)
+	['clip'] = {
+		label = 'Carregador',
+		weight = 100,
+		client = { image = 'clip9.webp' },
 	},
 
 	['armour'] = {
 		label = 'Colete',
-		weight = 3000,
-		stack = false,
+		weight = 1000,
 		client = {
-			anim = { dict = 'clothingshirt', clip = 'try_shirt_positive_d' },
-			usetime = 3500
+			anim = { dict = 'clothingtie', clip = 'try_tie_negative_a', flag = 49 },
+			disable = { combat = false },
+			cancel = true,
+			usetime = 8000,
 		}
 	},
 }

@@ -2,64 +2,64 @@ return {
 	Weapons = {
 		['WEAPON_BATTLERIFLE'] = {
 			label = 'Battle Rifle',
-			weight = 3300,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle2',
 		},
 
 		['WEAPON_SNOWLAUNCHER'] = {
 			label = 'Snowball Launcher',
 			weight = 1000,
-			durability = 0.03,
+			durability = 0.075,
 			ammoname = 'WEAPON_SNOWBALL',
 		},
 
 		['WEAPON_TECPISTOL'] = {
 			label = 'Tec Pistol',
-			weight = 2000,
+			weight = 1000,
 			durability = 0.075,
 			ammoname = 'ammo-9',
 		},
 
 		['WEAPON_ADVANCEDRIFLE'] = {
 			label = 'Advanced Rifle',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle',
 		},
 
 		['WEAPON_APPISTOL'] = {
 			label = 'AP Pistol',
-			weight = 1400,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9',
 		},
 
 		['WEAPON_ASSAULTRIFLE'] = {
 			label = 'Assault Rifle',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle2',
 		},
 
 		['WEAPON_ASSAULTRIFLE_MK2'] = {
 			label = 'Assault Rifle MK2',
-			weight = 2950,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle2',
 		},
 
 		['WEAPON_ASSAULTSHOTGUN'] = {
 			label = 'Assault Shotgun',
-			weight = 5200,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
 		['WEAPON_ASSAULTSMG'] = {
 			label = 'Assault SMG',
-			weight = 2000,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
@@ -89,22 +89,22 @@ return {
 
 		['WEAPON_BULLPUPRIFLE'] = {
 			label = 'Bullpup Rifle',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
 		['WEAPON_BULLPUPRIFLE_MK2'] = {
 			label = 'Bullpup Rifle MK II',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
 		['WEAPON_BULLPUPSHOTGUN'] = {
 			label = 'Bullpup Shotgun',
-			weight = 3100,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
@@ -116,78 +116,78 @@ return {
 
 		['WEAPON_CARBINERIFLE'] = {
 			label = 'Carbine Rifle',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
 		['WEAPON_CARBINERIFLE_MK2'] = {
 			label = 'Carbine MK II',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
 		['WEAPON_CERAMICPISTOL'] = {
 			label = 'Ceramic Pistol',
-			weight = 800,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
 		['WEAPON_PISTOLXM3'] = {
 			label = 'WM 29 Pistol',
-			weight = 969,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
 		['WEAPON_COMBATMG'] = {
 			label = 'M60',
-			weight = 4000,
-			durability = 0.02,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
 		['WEAPON_COMBATMG_MK2'] = {
 			label = 'M60 MK II',
-			weight = 4000,
-			durability = 0.02,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle2'
 		},
 
 		['WEAPON_COMBATPDW'] = {
 			label = 'Combat PDW',
-			weight = 2000,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
 		['WEAPON_COMBATPISTOL'] = {
 			label = 'Combat Pistol',
-			weight = 785,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
 		['WEAPON_COMBATSHOTGUN'] = {
 			label = 'Combat Shotgun',
-			weight = 4400,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
 		['WEAPON_COMPACTLAUNCHER'] = {
 			label = 'Compact Grenade Launcher',
-			weight = 2500,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-grenade'
 		},
 
 		['WEAPON_COMPACTRIFLE'] = {
 			label = 'Compact Rifle',
-			weight = 3000,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle2'
 		},
 
@@ -205,22 +205,22 @@ return {
 
 		['WEAPON_DBSHOTGUN'] = {
 			label = 'Double Barrel Shotgun',
-			weight = 3175,
-			durability = 0.4,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
 		['WEAPON_DOUBLEACTION'] = {
 			label = 'Double Action Revolver',
-			weight = 940,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-38'
 		},
 
 		['WEAPON_EMPLAUNCHER'] = {
 			label = 'Compact EMP Launcher',
-			weight = 2750,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-emp'
 		},
 
@@ -233,7 +233,7 @@ return {
 		['WEAPON_FIREWORK'] = {
 			label = 'Firework Launcher',
 			weight = 1000,
-			durability = 0.5,
+			durability = 0.075,
 			ammoname = 'ammo-firework'
 		},
 
@@ -246,7 +246,7 @@ return {
 		['WEAPON_FLAREGUN'] = {
 			label = 'Flare Gun',
 			weight = 1000,
-			durability = 0.5,
+			durability = 0.075,
 			ammoname = 'ammo-flare'
 		},
 
@@ -270,15 +270,15 @@ return {
 
 		['WEAPON_GRENADELAUNCHER'] = {
 			label = 'Grenade Launcher',
-			weight = 6500,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-grenade'
 		},
 
 		['WEAPON_GUSENBERG'] = {
 			label = 'Gusenberg Sweeper',
-			weight = 3000,
-			durability = 0.04,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-45'
 		},
 
@@ -296,8 +296,8 @@ return {
 
 		['WEAPON_HEAVYRIFLE'] = {
 			label = 'Heavy Rifle',
-			weight = 3000,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
@@ -313,8 +313,8 @@ return {
 
 		['WEAPON_HOMINGLAUNCHER'] = {
 			label = 'Homing Launcher',
-			weight = 5000,
-			durability = 0.6,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rocket'
 		},
 
@@ -325,29 +325,29 @@ return {
 
 		['WEAPON_HEAVYPISTOL'] = {
 			label = 'Heavy Pistol',
-			weight = 1100,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-45'
 		},
 
 		['WEAPON_HEAVYSHOTGUN'] = {
 			label = 'Heavy Shotgun',
-			weight = 3600,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
 		['WEAPON_HEAVYSNIPER'] = {
 			label = 'AWP',
-			weight = 4000,
-			durability = 0.5,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-heavysniper'
 		},
 
 		['WEAPON_HEAVYSNIPER_MK2'] = {
 			label = 'AWP MK II',
-			weight = 4000,
-			durability = 0.5,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-heavysniper'
 		},
 
@@ -371,64 +371,64 @@ return {
 
 		['WEAPON_MACHINEPISTOL'] = {
 			label = 'Machine Pistol',
-			weight = 1400,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
 		['WEAPON_MARKSMANPISTOL'] = {
 			label = 'Marksman Pistol',
-			weight = 1588,
-			durability = 0.5,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-22'
 		},
 
 		['WEAPON_MARKSMANRIFLE'] = {
 			label = 'Marksman Rifle',
-			weight = 4000,
-			durability = 0.4,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-sniper'
 		},
 
 		['WEAPON_MARKSMANRIFLE_MK2'] = {
 			label = 'Marksman Rifle MK II',
-			weight = 4000,
-			durability = 0.4,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-sniper'
 		},
 
 		['WEAPON_MG'] = {
 			label = 'MG',
-			weight = 4000,
-			durability = 0.02,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle2'
 		},
 
 		['WEAPON_MINIGUN'] = {
 			label = 'Minigun',
-			weight = 38500,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle2'
 		},
 
 		['WEAPON_MICROSMG'] = {
 			label = 'Micro SMG',
-			weight = 2000,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-45'
 		},
 
 		['WEAPON_MILITARYRIFLE'] = {
 			label = 'Military Rifle',
-			weight = 3600,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
 		['WEAPON_MINISMG'] = {
 			label = 'Mini SMG',
-			weight = 2000,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
@@ -440,15 +440,15 @@ return {
 
 		['WEAPON_MUSKET'] = {
 			label = 'Musket',
-			weight = 4000,
-			durability = 0.5,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-musket'
 		},
 
 		['WEAPON_NAVYREVOLVER'] = {
 			label = 'Navy Revolver',
-			weight = 4000,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-44'
 		},
 
@@ -465,8 +465,8 @@ return {
 
 		['WEAPON_GADGETPISTOL'] = {
 			label = 'Perico Pistol',
-			weight = 1750,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
@@ -479,21 +479,21 @@ return {
 		['WEAPON_PISTOL'] = {
 			label = 'Pistol',
 			weight = 1000,
-			durability = 0.1,
+			durability = 0.075,
 			ammoname = 'ammo-9',
 		},
 
 		['WEAPON_PISTOL50'] = {
 			label = 'Pistol .50',
 			weight = 1000,
-			durability = 0.1,
+			durability = 0.075,
 			ammoname = 'ammo-50'
 		},
 
 		['WEAPON_PISTOL_MK2'] = {
 			label = 'Pistol MK II',
 			weight = 1000,
-			durability = 0.5,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
@@ -517,36 +517,36 @@ return {
 
 		['WEAPON_PUMPSHOTGUN'] = {
 			label = 'Pump Shotgun',
-			weight = 3400,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
 		['WEAPON_PUMPSHOTGUN_MK2'] = {
 			label = 'Pump Shotgun MK2',
-			weight = 3200,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
 		['WEAPON_RAILGUN'] = {
 			label = 'Railgun',
-			weight = 3570,
-			durability = 0.5,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-railgun'
 		},
 
 		['WEAPON_RAILGUNXM3'] = {
 			label = 'Railgun XM3',
-			weight = 3570,
-			durability = 0.5,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-railgun'
 		},
 
 		['WEAPON_RAYCARBINE'] = {
 			label = 'Unholy Hellbringer',
-			weight = 3620,
-			durability = 0.2,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-laser'
 		},
 
@@ -559,42 +559,42 @@ return {
 		['WEAPON_REVOLVER'] = {
 			label = 'Revolver',
 			weight = 1000,
-			durability = 0.1,
+			durability = 0.075,
 			ammoname = 'ammo-44'
 		},
 
 		['WEAPON_REVOLVER_MK2'] = {
 			label = 'Revolver MK II',
 			weight = 1000,
-			durability = 0.1,
+			durability = 0.075,
 			ammoname = 'ammo-44'
 		},
 
 		['WEAPON_RPG'] = {
 			label = 'RPG',
-			weight = 5000,
-			durability = 0.3,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rocket'
 		},
 
 		['WEAPON_SAWNOFFSHOTGUN'] = {
 			label = 'Sawn Off Shotgun',
-			weight = 2380,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
 		['WEAPON_SMG'] = {
 			label = 'SMG',
-			weight = 2000,
-			durability = 0.8,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
 		['WEAPON_SMG_MK2'] = {
 			label = 'SMG MK II',
-			weight = 2000,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
@@ -606,8 +606,8 @@ return {
 
 		['WEAPON_SNIPERRIFLE'] = {
 			label = 'Sniper Rifle',
-			weight = 4000,
-			durability = 0.5,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-sniper'
 		},
 
@@ -619,29 +619,29 @@ return {
 
 		['WEAPON_SNSPISTOL'] = {
 			label = 'SNS Pistol',
-			weight = 465,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-45'
 		},
 
 		['WEAPON_SNSPISTOL_MK2'] = {
 			label = 'SNS Pistol MK2',
-			weight = 465,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-45'
 		},
 
 		['WEAPON_SPECIALCARBINE'] = {
 			label = 'Special Carbine',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
 		['WEAPON_SPECIALCARBINE_MK2'] = {
 			label = 'Special Carbine MK II',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
@@ -665,8 +665,8 @@ return {
 
 		['WEAPON_AUTOSHOTGUN'] = {
 			label = 'Sweeper Shotgun',
-			weight = 4400,
-			durability = 0.05,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-shotgun'
 		},
 
@@ -679,15 +679,15 @@ return {
 
 		['WEAPON_VINTAGEPISTOL'] = {
 			label = 'Vintage Pistol',
-			weight = 700,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-9'
 		},
 
 		['WEAPON_RAYMINIGUN'] = {
 			label = 'Widowmaker',
-			weight = 7000,
-			durability = 0.1,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-laser'
 		},
 
@@ -699,15 +699,15 @@ return {
 
 		['WEAPON_PRECISIONRIFLE'] = {
 			label = 'Precision Rifle',
-			weight = 4800,
-			durability = 0.4,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-sniper'
 		},
 
 		['WEAPON_TACTICALRIFLE'] = {
 			label = 'Tactical Rifle',
-			weight = 3000,
-			durability = 0.03,
+			weight = 1000,
+			durability = 0.075,
 			ammoname = 'ammo-rifle'
 		},
 
@@ -720,7 +720,7 @@ return {
 
 	Components = {
 		['at_flashlight'] = {
-			label = 'Tactical Flashlight',
+			label = 'Lanterna',
 			weight = 120,
 			type = 'flashlight',
 			client = {
@@ -736,7 +736,7 @@ return {
 		},
 
 		['at_suppressor_light'] = {
-			label = 'Suppressor',
+			label = 'Silenciador de pistola',
 			weight = 280,
 			type = 'muzzle',
 			client = {
@@ -752,7 +752,7 @@ return {
 		},
 
 		['at_suppressor_heavy'] = {
-			label = 'Tactical Suppressor',
+			label = 'Silenciador',
 			weight = 280,
 			type = 'muzzle',
 			client = {
@@ -768,7 +768,7 @@ return {
 		},
 
 		['at_grip'] = {
-			label = 'Grip',
+			label = 'Punho',
 			type = 'grip',
 			weight = 280,
 			client = {
@@ -800,7 +800,7 @@ return {
 		},
 
 		['at_clip_extended_pistol'] = {
-			label = 'Extended Pistol Clip',
+			label = 'Carregador alargado (pistola)',
 			type = 'magazine',
 			weight = 280,
 			client = {
@@ -823,7 +823,7 @@ return {
 		},
 
 		['at_clip_extended_smg'] = {
-			label = 'Extended SMG Clip',
+			label = 'Carregador alargado (SMG)',
 			type = 'magazine',
 			weight = 280,
 			client = {
@@ -856,7 +856,7 @@ return {
 		},
 
 		['at_clip_extended_rifle'] = {
-			label = 'Extended Rifle Clip',
+			label = 'Carregador alargado (espingarda)',
 			type = 'magazine',
 			weight = 280,
 			client = {
@@ -882,7 +882,7 @@ return {
 		},
 
 		['at_clip_extended_mg'] = {
-			label = 'Extended MG Clip',
+			label = 'Carregador alargado (metralhadora)',
 			type = 'magazine',
 			weight = 280,
 			client = {
@@ -957,10 +957,11 @@ return {
 		},
 
 		['at_compensator'] = {
-			label = 'Compensator',
+			label = 'Compensador',
 			type = 'muzzle',
 			weight = 280,
 			client = {
+				image = 'at_muzzle_flat.webp',
 				component = {
 					`COMPONENT_AT_PI_COMP`,
 					`COMPONENT_AT_PI_COMP_02`,
@@ -971,10 +972,11 @@ return {
 		},
 
 		['at_scope_macro'] = {
-			label = 'Macro Scope',
+			label = 'Mira macro',
 			type = 'sight',
 			weight = 280,
 			client = {
+				image = 'at_scope_small.webp',
 				component = {
 					`COMPONENT_AT_SCOPE_MACRO`,
 					`COMPONENT_AT_SCOPE_MACRO_02`,
@@ -987,7 +989,7 @@ return {
 		},
 
 		['at_scope_small'] = {
-			label = 'Small Scope',
+			label = 'Mira pequena',
 			type = 'sight',
 			weight = 280,
 			client = {
@@ -1002,7 +1004,7 @@ return {
 		},
 
 		['at_scope_medium'] = {
-			label = 'Medium Scope',
+			label = 'Mira média',
 			type = 'sight',
 			weight = 280,
 			client = {

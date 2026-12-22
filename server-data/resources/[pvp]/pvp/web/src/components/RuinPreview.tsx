@@ -22,29 +22,27 @@ const WEAPONS: [string, string, number, number][] = [
   ['weapon_hominglauncher', 'Homing Launcher', 85000, 5], ['weapon_marksmanrifle_mk2', 'Marksman Rifle MK II', 100000, 4],
   ['weapon_heavysniper', 'AWP', 250000, 4], ['weapon_heavysniper_mk2', 'AWP MK II', 300000, 4],
 ]
-const VEHICLES: [string, string, number][] = [
-  ['club', 'Club', 1000], ['issi6', 'Issi', 1250], ['brioso', 'Brioso', 1500], ['revolter', 'Revolter', 2500], ['dominator4', 'Dominator', 2500],
-  ['brutus', 'Brutus', 2500], ['deathbike', 'Deathbike', 2000], ['zr380', 'ZR380', 5000], ['insurgent2', 'Insurgent', 70000], ['dukes2', 'Duke', 50000],
-  ['baller6', 'Baller', 75000], ['vigilante', 'Vigilante', 75000], ['scarab', 'Scarab', 100000], ['nightshark', 'Nightshark', 90000],
-  ['maverick', 'Maverick', 50000], ['buzzard2', 'Buzzard', 75000], ['thruster', 'Thruster', 75000], ['oppressor', 'Oppressor', 150000],
-  ['deluxo', 'Deluxo', 150000], ['oppressor2', 'Oppressor MK II', 250000],
-]
-const INFO: Record<string, { label: string; type: 'weapon' | 'vehicle'; weight: number; price: number }> = {}
+const INFO: Record<string, { label: string; type: RuinItem['type']; weight: number; price: number }> = {}
 WEAPONS.forEach(([name, label, price, weight]) => { INFO[name] = { label, type: 'weapon', weight, price } })
-VEHICLES.forEach(([name, label, price]) => { INFO[name] = { label, type: 'vehicle', weight: 5, price } })
+const OTHERS: [string, string, RuinItem['type'], number][] = [
+  ['armour', 'Colete', 'consumivel', 1000], ['bandage', 'Ligadura', 'consumivel', 100], ['medkit', 'Kit médico', 'consumivel', 500],
+  ['clip', 'Carregador', 'consumivel', 250], ['energetico', 'Energético', 'consumivel', 200], ['at_flashlight', 'Lanterna', 'acessorio', 1000],
+  ['at_suppressor_light', 'Silenciador de pistola', 'acessorio', 1000], ['at_grip', 'Punho', 'acessorio', 1000], ['at_compensator', 'Compensador', 'acessorio', 1000],
+  ['at_scope_macro', 'Mira macro', 'acessorio', 1000], ['at_clip_extended_rifle', 'Carregador alargado (espingarda)', 'acessorio', 1000],
+]
+OTHERS.forEach(([name, label, type, price]) => { INFO[name] = { label, type, weight: 0.1, price } })
 
 const item = (name: string, count: number): RuinItem => ({ name, count, label: INFO[name].label, type: INFO[name].type, weight: INFO[name].weight })
 
-const MAX = { inventory: 40, protected: 25 }
+const MAX = { inventory: 50 }
 let cash = 15250
 const inv = {
-  inventory: [item('weapon_pistol50', 2), item('weapon_carbinerifle_mk2', 1), item('weapon_smg', 1), item('weapon_revolver', 1), item('club', 1), item('deluxo', 1)],
-  protected: [item('weapon_heavysniper', 1), item('weapon_pistol_mk2', 3)],
+  inventory: [item('weapon_pistol50', 2), item('weapon_carbinerifle_mk2', 1), item('weapon_smg', 1), item('weapon_revolver', 1), item('clip', 12), item('bandage', 5)],
 }
-const stash = [item('weapon_assaultrifle', 2), item('weapon_microsmg', 1), item('brioso', 1), item('weapon_mg', 1)]
+const stash = [item('weapon_assaultrifle', 2), item('weapon_microsmg', 1), item('armour', 3), item('weapon_mg', 1)]
 
 const MARKET = ['weapon_pistol50', 'weapon_carbinerifle_mk2', 'weapon_heavysniper', 'weapon_combatmg', 'weapon_revolver_mk2', 'weapon_smg',
-  'deluxo', 'oppressor', 'club', 'revolter', 'buzzard2', 'weapon_rpg', 'weapon_specialcarbine', 'weapon_microsmg']
+  'weapon_rpg', 'weapon_specialcarbine', 'weapon_microsmg']
 const SELLERS = ['Kira', 'Vasco', 'Duarte', 'Miguel', 'Leo', 'Bruna']
 let offerId = 100
 const offers: Record<string, OfferRow[]> = {}
@@ -55,7 +53,7 @@ MARKET.forEach((name, i) => {
 })
 const myOffers: MyOfferRow[] = [
   { offerId: ++offerId, item: 'weapon_assaultsmg', label: 'Assault SMG', type: 'arma', price: 3200, sold: true },
-  { offerId: ++offerId, item: 'zr380', label: 'ZR380', type: 'carro', price: 9000, sold: false },
+  { offerId: ++offerId, item: 'weapon_mg', label: 'MG', type: 'arma', price: 9000, sold: false },
 ]
 const squadInfo: SquadInfo = {
   name: 'Squad de Nox', owner: 'Nox', members: 3, max: 4, leader: true,
@@ -114,7 +112,6 @@ function give(list: RuinItem[], name: string, count: number) {
   else list.push(item(name, count))
 }
 const fits = (list: RuinItem[], max: number, name: string, count: number) => weightOf(list) + INFO[name].weight * count <= max
-let shopType = 'weapons'
 const send = (action: string, data?: unknown) => emitNui(action, data)
 const sendMine = () => send('ruin:myOffers', { items: [...myOffers], sellable: structuredClone(inv.inventory) })
 function sendPage(page: string) {
@@ -123,12 +120,9 @@ function sendPage(page: string) {
   if (page === 'perfil') send('ruin:profile', { money: cash, kills: 37, deaths: 12, kd: '3.08' })
 }
 function shopItems(type: string): ShopItem[] {
-  const list = type === 'weapons' ? WEAPONS.map(w => w[0]) : VEHICLES.map(v => v[0])
-  return list.map(name => ({ name, label: INFO[name].label, price: INFO[name].price }))
-}
-function sellItems(type: string): ShopItem[] {
-  return inv.inventory.filter(i => (type === 'weapons') === (i.type === 'weapon'))
-    .map(i => ({ name: i.name, label: i.label, price: Math.floor(INFO[i.name].price / 2), count: i.count }))
+  const vip = type === 'vip'
+  return Object.keys(INFO).filter(name => !vip || INFO[name].type === 'weapon')
+    .map(name => ({ name, label: INFO[name].label, price: vip ? 100 : INFO[name].price, coin: vip ? 'coins' : 'money', max: INFO[name].type === 'consumivel' ? 100 : 10 }))
 }
 
 function handle(event: string, data: Record<string, unknown>) {
@@ -229,9 +223,6 @@ function handle(event: string, data: Record<string, unknown>) {
     case 'ruin:crew:owner':
       setCrew(crew.players.map(p => (p.pid === Number(data.pid) ? { ...p, role: 2, rank: 'Líder' } : p.me ? { ...p, role: 1, rank: 'Sub-Líder' } : p)))
       break
-    case 'ruin:shop:sellList':
-      send('ruin:shopSell', { items: sellItems(String(data.type)) })
-      break
     case 'ruin:shop:buy': {
       const price = INFO[name].price * count
       if (cash < price) return feed('~r~Não tens dinheiro para isso')
@@ -239,13 +230,6 @@ function handle(event: string, data: Record<string, unknown>) {
       cash -= price
       give(inv.inventory, name, count)
       feed('~g~Compra feita com sucesso')
-      break
-    }
-    case 'ruin:shop:sell': {
-      if (!take(inv.inventory, name, count)) return feed('~r~Algo de errado aconteceu')
-      cash += Math.floor(INFO[name].price / 2) * count
-      send('ruin:shopSell', { items: sellItems(shopType) })
-      feed('~g~Venda feita com sucesso')
       break
     }
     case 'ruin:teleport:go': {
@@ -277,7 +261,7 @@ const STAFF: StaffData = {
     { id: 4, pid: 47, name: 'Vasco', zone: 'MOTEL', money: 3100, dead: true, hidden: false },
     { id: 7, pid: 58, name: 'Duarte', zone: 'PALETO', money: 920, dead: false, hidden: false },
   ],
-  items: [...WEAPONS.map(w => ({ name: w[0], label: w[1], type: 'weapon' })), ...VEHICLES.map(v => ({ name: v[0], label: v[1], type: 'vehicle' }))],
+  items: [...WEAPONS.map(w => ({ name: w[0], label: w[1], type: 'weapon' })), ...OTHERS.map(o => ({ name: o[0], label: o[1], type: o[2] }))],
 }
 const CHAT = [
   { id: 2, pid: 31, name: 'Kira', text: 'alguém para farmar?' },
@@ -298,16 +282,9 @@ function openSquad() {
 }
 
 const BUTTONS: [string, () => void][] = [
-  ['Loja armas', () => { shopType = 'weapons'; send('ruin:shop', { type: 'weapons', items: shopItems('weapons') }) }],
+  ['Loja', () => { send('ruin:shop', { type: 'loja', items: shopItems('loja') }) }],
+  ['Loja VIP', () => { send('ruin:shop', { type: 'vip', items: shopItems('vip') }) }],
   ['Teleporte', () => { send('ruin:teleport', { locations: PLACES }) }],
-  ['Vida (F1)', () => {
-    send('ruin:progress', { text: 'Vida...', time: 1200 })
-    setTimeout(() => send('ruin:progress', false), 1250)
-  }],
-  ['Colete (F2)', () => {
-    send('ruin:progress', { text: 'Colete...', time: 1200 })
-    setTimeout(() => send('ruin:progress', false), 1250)
-  }],
   ['Squad', () => {
     squadOn = !squadOn
     send('ruin:squad', squadOn ? { players: SQUAD } : false)
