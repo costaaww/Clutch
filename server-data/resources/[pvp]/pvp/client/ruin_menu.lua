@@ -27,7 +27,7 @@ local function openDaily()
         local state = i < res.day and 'Já passou' or i > res.day and 'Ainda não chegou' or res.claimed and 'Recebido' or 'Carrega para receber'
         options[#options + 1] = {
             title = ('%s %d: %s'):format(T('Dia'), i, d.money and ('$' .. Ruin.Fmt(d.count)) or ('%dx %s'):format(d.count, d.label)),
-            description = T(state), icon = open and 'gift' or d.money and 'money-bill' or 'box', disabled = not open,
+            description = T(state), disabled = not open,
             onSelect = open and function()
                 CreateThread(function()
                     local got = ask('pvp:ruin:daily:claim')
@@ -38,8 +38,8 @@ local function openDaily()
     end
     row(res.day) -- o de hoje em cima, depois o mês todo
     for i = 1, #res.days do if i ~= res.day then row(i) end end
-    lib.registerContext({ id = 'ruin_daily', title = T(res.vip and 'Prémio diário (VIP)' or 'Prémio diário'), options = options })
-    lib.showContext('ruin_daily')
+    Ruin.RegisterMenu({ id = 'ruin_daily', title = T(res.vip and 'Prémio diário (VIP)' or 'Prémio diário'), options = options })
+    Ruin.ShowMenu('ruin_daily')
 end
 
 -- ------------------------------------------------------------------ estatísticas e tops
@@ -48,15 +48,15 @@ local function openStats()
     if not free() then return end
     local res = ask('pvp:ruin:mystats')
     if not res then return end
-    local function line(title, s, icon)
-        return { title = T(title), icon = icon, readOnly = true, description = ('%d kills · %d %s · K/D %s'):format(s.kills, s.deaths, T('mortes'), kd(s)) }
+    local function line(title, s)
+        return { title = T(title), readOnly = true, description = ('%d kills · %d %s · K/D %s'):format(s.kills, s.deaths, T('mortes'), kd(s)) }
     end
-    lib.registerContext({ id = 'ruin_mystats', title = T('Estatísticas'), options = {
-        line('Este mês', res.month, 'calendar'), line('Total', res.total, 'trophy'),
-        { title = T('Banco'), icon = 'building-columns', readOnly = true, description = '$' .. Ruin.Fmt(res.bank) },
-        { title = 'Coins', icon = 'gem', readOnly = true, description = Ruin.Fmt(res.coins) },
+    Ruin.RegisterMenu({ id = 'ruin_mystats', title = T('Estatísticas'), options = {
+        line('Este mês', res.month), line('Total', res.total),
+        { title = T('Banco'), readOnly = true, description = '$' .. Ruin.Fmt(res.bank) },
+        { title = 'Coins', readOnly = true, description = Ruin.Fmt(res.coins) },
     } })
-    lib.showContext('ruin_mystats')
+    Ruin.ShowMenu('ruin_mystats')
 end
 
 local TOPS = { { 'soloMonth', 'Jogadores: este mês' }, { 'solo', 'Jogadores: total' }, { 'crewMonth', 'Crews: este mês' }, { 'crew', 'Crews: total' } }
@@ -66,22 +66,22 @@ local function openTop(kind, title)
     if not res then return end
     local options = {}
     for i, r in ipairs(res.rows) do
-        options[i] = { title = ('%d. %s'):format(i, r.name), icon = i <= 3 and 'trophy' or 'user', readOnly = true,
+        options[i] = { title = ('%d. %s'):format(i, r.name), readOnly = true,
             description = ('%d kills · %d %s · K/D %s'):format(r.kills, r.deaths, T('mortes'), kd(r)) }
     end
     if #options == 0 then options[1] = { title = T('Ainda não há ninguém neste top.'), readOnly = true } end
-    lib.registerContext({ id = 'ruin_top_list', title = T(title), menu = 'ruin_top', options = options })
-    lib.showContext('ruin_top_list')
+    Ruin.RegisterMenu({ id = 'ruin_top_list', title = T(title), menu = 'ruin_top', options = options })
+    Ruin.ShowMenu('ruin_top_list')
 end
 
 local function openTops()
     if not free() then return end
     local options = {}
     for i, t in ipairs(TOPS) do
-        options[i] = { title = T(t[2]), icon = 'ranking-star', arrow = true, onSelect = function() CreateThread(function() openTop(t[1], t[2]) end) end }
+        options[i] = { title = T(t[2]), arrow = true, onSelect = function() openTop(t[1], t[2]) end }
     end
-    lib.registerContext({ id = 'ruin_top', title = 'TOP', options = options })
-    lib.showContext('ruin_top')
+    Ruin.RegisterMenu({ id = 'ruin_top', title = 'TOP', options = options })
+    Ruin.ShowMenu('ruin_top')
 end
 
 -- ------------------------------------------------------------------ comandos
@@ -115,17 +115,17 @@ end, false)
 
 RegisterCommand('ruina_menu', function()
     if not free() or IsPauseMenuActive() then return end
-    local function item(title, icon, fn) return { title = T(title), icon = icon, onSelect = function() CreateThread(fn) end } end
-    lib.registerContext({ id = 'ruin_menu', title = T('Menu da Ruína'), options = {
-        item('Squad, mercado e crew', 'users', function() ExecuteCommand('ruina_squad') end),
-        item('Prémio diário', 'gift', openDaily),
-        item('Estatísticas', 'chart-simple', openStats),
-        item('Top', 'ranking-star', openTops),
-        item('Pedir ajuda à staff', 'circle-question', function()
+    local function item(title, fn) return { title = T(title), onSelect = function() CreateThread(fn) end } end
+    Ruin.RegisterMenu({ id = 'ruin_menu', title = T('Menu da Ruína'), options = {
+        item('Squad, crew e marketplace', function() ExecuteCommand('ruina_squad') end),
+        item('Prémio diário', openDaily),
+        item('Estatísticas', openStats),
+        item('Top', openTops),
+        item('Pedir ajuda à staff', function()
             local input = lib.inputDialog(T('Pedir ajuda à staff'), { { type = 'input', label = T('Motivo'), required = true, max = 200 } })
             if input and input[1] and Ruin.active then ExecuteCommand('report ' .. input[1]:gsub('[;"]', ',')) end
         end),
     } })
-    lib.showContext('ruin_menu')
+    Ruin.ShowMenu('ruin_menu')
 end, false)
 RegisterKeyMapping('ruina_menu', 'Ruína: menu rápido', 'keyboard', 'F1')

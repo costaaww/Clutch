@@ -123,20 +123,20 @@ function Ruin.WorkAction(w)
     local function run(item, slot) return function() CreateThread(function() work(w, item, slot) end) end end
     local options = {}
     if w.kind == 'wash' then
-        options[1] = { title = T('Lavar tudo'), icon = 'money-bill-wave', onSelect = run(),
+        options[1] = { title = T('Lavar tudo'), onSelect = run(),
             description = T('Tens $%s sujos. Recebes %d%%: $%s.'):format(Ruin.Fmt(info.dirty), info.rate, Ruin.Fmt(info.dirty * info.rate // 100)) }
     elseif w.kind == 'craft' then
         for _, e in ipairs(w.items) do
-            options[#options + 1] = { title = Ruin.Items[e[1]].label, description = ('$%s'):format(Ruin.Fmt(e[2])), icon = 'gun',
+            options[#options + 1] = { title = Ruin.Items[e[1]].label, description = ('$%s'):format(Ruin.Fmt(e[2])),
                 disabled = info.money < e[2], onSelect = run(e[1]) }
         end
     else
         for _, it in ipairs(info.weapons) do
-            options[#options + 1] = { title = it.label, icon = 'gun', onSelect = run(it.item, it.slot),
+            options[#options + 1] = { title = it.label, onSelect = run(it.item, it.slot),
                 description = T('Recebes $%s sujos. Estado: %d%%.'):format(Ruin.Fmt(it.price), it.durability or 100) }
         end
         if #options == 0 then return Ruin.Feed('Não tens nenhuma arma que se possa vender aqui.', 'error') end
     end
-    lib.registerContext({ id = 'ruin_work', title = T(w.label), options = options })
-    lib.showContext('ruin_work')
+    Ruin.RegisterMenu({ id = 'ruin_work', title = T(w.label), options = options })
+    Ruin.ShowMenu('ruin_work')
 end

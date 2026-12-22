@@ -2,15 +2,17 @@ import { useEffect } from 'react';
 import { store, useAppDispatch } from '../store';
 import { setDragRot } from '../store/inventory';
 import { Items } from '../store/items';
-import { canRotateInPlace } from '../helpers/grid';
+import { canRotateInPlace, HOTBAR_SLOTS } from '../helpers/grid';
 import { rotateItem } from '../thunks/rotateItem';
 import { closeWeaponPanel, openWeaponPanel } from '../store/contextMenu';
 import { isSlotWithItem } from '../helpers';
+import { fetchNui } from '../utils/fetchNui';
 
 /**
  * Tecla R:
  * - durante um arrasto, roda o item que está a ser arrastado (o preview atualiza-se);
  * - sobre um item (sem arrastar), roda-o no sítio se houver espaço (o servidor confirma).
+ * Teclas 1 a 5, com o rato sobre um item do jogador: põem-no no atalho com esse número (o mesmo que arrastá-lo para lá).
  */
 export const useGridHotkeys = () => {
   const dispatch = useAppDispatch();
@@ -78,9 +80,35 @@ export const useGridHotkeys = () => {
       }
     };
 
+    const hotbarHandler = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+
+      const index = Number(/^(?:Digit|Numpad)(\d)$/.exec(event.code)?.[1]);
+
+      if (!index || index > HOTBAR_SLOTS) return;
+
+      const target = event.target as HTMLElement | null;
+
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+
+      const state = store.getState().inventory;
+
+      if (state.drag || state.hover?.inventory !== 'player') return;
+
+      const item = state.leftInventory.items[state.hover.slot - 1];
+
+      if (!item || !isSlotWithItem(item)) return;
+
+      const serial = item.metadata?.serial;
+
+      fetchNui('setHotbar', { index, name: item.name, serial: typeof serial === 'string' ? serial : undefined });
+    };
+
     window.addEventListener('keydown', handler);
+    window.addEventListener('keydown', hotbarHandler);
 
     return () => {
+      window.removeEventListener('keydown', hotbarHandler);
       window.removeEventListener('keydown', handler);
       window.removeEventListener('keydown', altHandler);
       window.removeEventListener('keyup', altUp);

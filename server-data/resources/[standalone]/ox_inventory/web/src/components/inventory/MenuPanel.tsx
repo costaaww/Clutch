@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useAppSelector } from '../../store';
 import { selectLeftInventory, selectRightInventory } from '../../store/inventory';
 import { getGridHeight, getGridWidth } from '../../helpers/grid';
@@ -10,18 +10,24 @@ const MenuPanel: React.FC = () => {
   const left = useAppSelector(selectLeftInventory);
   const cols = getGridWidth(left);
   const rows = getGridHeight(left);
+  const body = useRef<HTMLDivElement>(null);
+
+  // outro menu: volta ao topo (o mesmo menu atualizado fica onde estava)
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [inventory.id, inventory.label]);
 
   return (
     <div className="inventory-grid-wrapper menu-wrapper" style={{ ['--cols' as string]: cols, ['--rows' as string]: rows } as React.CSSProperties}>
       <div className="inventory-grid-header-wrapper">
         <p>{inventory.label}</p>
       </div>
-      <div className="menu-body">
+      <div className="menu-body" ref={body}>
         {(inventory.menu ?? []).map((option, index) => (
           <button
             key={`${index}-${option.label}`}
-            className="menu-option"
-            disabled={option.disabled}
+            className={`menu-option${option.readOnly ? ' menu-option-static' : ''}`}
+            disabled={option.disabled || option.readOnly}
             onClick={() => fetchNui('menuSelect', { index: index + 1 })}
           >
             {option.icon && <span className="menu-option-icon">{option.icon}</span>}

@@ -29,7 +29,7 @@ function I.Ready(src) return type(call('GetInventoryItems', src)) == 'table' end
 
 function I.Count(src, name) return math.tointeger(tonumber(call('GetItemCount', src, oxName(name)))) or 0 end
 
---- Há lugar na grelha e peso livre para n?
+--- Há slots e peso livre para n?
 function I.Fits(src, name, n) return call('CanCarryItem', src, oxName(name), n) and true or false end
 
 --- Dá n (ou nada, se não couber).
@@ -141,8 +141,29 @@ end
 
 --- Ao entrar na Ruína, com o inventário já carregado.
 function I.Prepare(src, identifier)
-    MySQL.update('INSERT IGNORE INTO pvp_ruin_start (identifier) VALUES (?)', { identifier })
+    MySQL.update.await('INSERT IGNORE INTO pvp_ruin_start (identifier) VALUES (?)', { identifier })
     moveContainer(src, identifier)
+end
+
+--- Kit inicial (Config.Ruin.StartKit), uma só vez por conta. O UPDATE só passa uma vez, por isso nunca se repete.
+function I.StartKit(src, st)
+    if tonumber(MySQL.update.await('UPDATE pvp_ruin_start SET kit = 1 WHERE identifier = ? AND kit = 0', { st.identifier })) ~= 1 then return end
+    local S, given, stashed = Ruin.Server, 0, false
+    for _, e in ipairs(R.StartKit) do
+        local each = ITEMS[e[1]].type == 'weapon' and 1 or e[2] -- as armas uma a uma: cabem as que couberem
+        for _ = 1, e[2] // each do
+            local where = I.Reward(S.players[src] == st and src or nil, st.identifier, e[1], each)
+            if where then given = given + 1 end
+            if where == 'stash' then stashed = true end
+            if not where then print(('[pvp] ruína: kit inicial de %s: %dx %s não coube em lado nenhum'):format(st.name, each, e[1])) end
+        end
+    end
+    if given == 0 then -- nada coube: tenta-se outra vez na próxima entrada
+        MySQL.update('UPDATE pvp_ruin_start SET kit = 0 WHERE identifier = ?', { st.identifier })
+        return S.notify(src, 'O teu kit inicial não coube no inventário nem no stash. Arranja espaço e volta a entrar.', 'error')
+    end
+    if S.players[src] ~= st then return end
+    S.notify(src, stashed and 'Recebeste o kit inicial. O que não coube está no stash de recompensas.' or 'Recebeste o kit inicial: 5 Pistol .50 e 50 carregadores.', 'success')
 end
 
 --- Fecha o inventário no ecrã de src (o ox fecha-o também no servidor).
@@ -178,6 +199,12 @@ local function ownStash(st, id)
     if type(id) ~= 'string' then return false end
     for _, s in ipairs(R.Stashes) do if id == ('%s:%s'):format(s.id, st.identifier) then return true end end
     return Ruin.Crew.CanStash(st, id) -- os da crew, conforme o cargo
+end
+
+--- src pode abrir este stash daqui? Os dele nas caixas e no NPC GERAL; os da crew também no NPC CREW.
+local function canStash(src, st, id)
+    if not ownStash(st, id) then return false end
+    return Ruin.Server.nearStash(src, 6.0) or (Ruin.Server.nearRole(src, 'crew', 6.0) and Ruin.Crew.CanStash(st, id))
 end
 
 --- O que mudou de sítio num stash da crew fica no registo dela.
@@ -217,7 +244,7 @@ local function onSwap(p)
             local car = Ruin.Vehicles.TrunkOf(side[2])
             if car then
                 if not Ruin.Vehicles.CanTrunk(src, st, car) then return false end
-            elseif not (ownStash(st, side[2]) and S.nearStash(src, 6.0)) then
+            elseif not canStash(src, st, side[2]) then
                 return false
             end
         end
@@ -238,7 +265,7 @@ local function onOpen(p)
         st.trunkOpen = car
         return true
     end
-    if p.inventoryType == 'stash' then return ownStash(st, p.inventoryId) and S.nearStash(p.source, 6.0) end
+    if p.inventoryType == 'stash' then return canStash(p.source, st, p.inventoryId) end
     if p.inventoryType == 'player' then return p.inventoryId == p.source or st.robOpen == p.inventoryId end
     return OPEN[p.inventoryType] == true
 end
@@ -253,6 +280,8 @@ local function setup()
     Ruin.Crew.RegisterAll()
     call('registerHook', 'swapItems', onSwap, {})
     call('registerHook', 'openInventory', onOpen, {})
+    local ok, err = pcall(Ruin.RegisterShops)
+    if not ok then print(('[pvp] ruína: erro ao registar as lojas: %s'):format(tostring(err))) end
 end
 
 CreateThread(function()

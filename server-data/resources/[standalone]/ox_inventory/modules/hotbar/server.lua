@@ -88,6 +88,14 @@ lib.callback.register('ox_inventory:setHotbar', function(source, index, name, se
     -- só se pode ligar um item que o jogador tenha
     if Inventory.GetItemCount(inv, name) < 1 then return end
 
+    -- o mesmo item já noutro atalho: passa para este (armas com nº de série diferente são itens diferentes)
+    for i = 1, SLOTS do
+        if i ~= index and data[i] and data[i].name == name and data[i].serial == serial then
+            data[i] = nil
+            MySQL.prepare('DELETE FROM `ox_inventory_hotbar` WHERE `owner` = ? AND `slot` = ?', { inv.owner, i })
+        end
+    end
+
     data[index] = { name = name, serial = serial }
     MySQL.prepare('INSERT INTO `ox_inventory_hotbar` (`owner`, `slot`, `name`, `serial`) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `serial` = VALUES(`serial`)', { inv.owner, index, name, serial })
 

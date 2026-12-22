@@ -362,7 +362,7 @@ CreateThread(function()
 end)
 ```
 
-Campos de cada opção: `label`, `value` (por omissão o número da opção), `description`, `icon`, `disabled`, `menu` (submenu, com botão de voltar automático), `onSelect(value, option)`, `event` / `serverEvent` e `args`. O inventário fecha quando se escolhe uma opção final e só depois corre o código, por isso a `onSelect` pode abrir uma stash ou outro menu sem problemas. `exports.ox_inventory:closeMenu()` fecha o menu por código.
+Campos de cada opção: `label`, `value` (por omissão o número da opção), `description`, `icon`, `disabled`, `menu` (submenu, com botão de voltar automático), `onSelect(value, option)`, `event` / `serverEvent`, `args`, `readOnly` (só para ler) e `keepOpen` (o painel fica aberto porque a seguir se mostra outro menu). O menu aceita `clear = true`: sem desfoque nem o inventário ao lado. O inventário fecha quando se escolhe uma opção final e só depois corre o código, por isso a `onSelect` pode abrir uma stash ou outro menu sem problemas. `exports.ox_inventory:closeMenu()` fecha o menu por código.
 
 ## Outras opções
 

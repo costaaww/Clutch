@@ -1525,6 +1525,34 @@ p {
   }
 }
 
+.menu-option-static:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+// menu com o jogo à vista (stand e tuning)
+.inventory-wrapper-clear {
+  background: none;
+  justify-content: flex-end;
+  padding-right: 4vh;
+
+  .hotbar-panel,
+  .clothing-panel,
+  .inventory-control,
+  .inventory-panel > :first-child {
+    display: none;
+  }
+
+  .menu-body {
+    height: 62vh;
+  }
+
+  .menu-option {
+    min-height: 5.4vh;
+    padding: 0.6vh 1.4vh;
+  }
+}
+
 .menu-option-icon {
   font-size: 2.6vh;
 }

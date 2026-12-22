@@ -31,10 +31,10 @@ local function show(doms)
     for _, b in ipairs(blips) do if DoesBlipExist(b) then RemoveBlip(b) end end
     blips, active = {}, {}
     if type(doms) == 'table' then
-        if doms.crew then addBlip(doms.crew, 491, 46, ('%s: %s'):format(T('Dominação de crews'), doms.crew.name)) end
+        if doms.crew then addBlip(doms.crew, 491, 46, T('Dominação de crews')) end
         for _, s in ipairs(doms.solo or {}) do
             active[s.index] = { by = s.by }
-            addBlip(SC.Places[s.index], 833, s.by and 1 or 2, T('Dominação solo') .. (s.by and (': ' .. s.by) or ''))
+            addBlip(SC.Places[s.index], 833, s.by and 1 or 2, T('Dominação solo'))
         end
     end
     for i in pairs(peds) do if not active[i] then deletePed(i) end end

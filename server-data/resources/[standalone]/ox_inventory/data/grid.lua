@@ -1,11 +1,12 @@
 -- Configuração do sistema Grid e extras.
 -- Todas as chaves são opcionais: o que faltar usa o valor por omissão de modules/grid/shared.lua.
 --
--- Grid.enabled = false  -> todos os itens passam a ocupar 1x1 (comportamento equivalente ao sistema antigo de slots).
+-- Grid.enabled = false  -> todos os itens ocupam 1 slot (sem tamanhos nem rotação). O nº de slots continua a ser
+-- width*height de cada tipo de inventário.
 
 return {
     Grid = {
-        enabled = true,
+        enabled = false,
         allowRotation = true,
         defaultWidth = 7,
         defaultHeight = 6,

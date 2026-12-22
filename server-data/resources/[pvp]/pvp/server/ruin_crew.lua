@@ -67,7 +67,7 @@ local function statsOf(crewId)
     return s
 end
 
---- Para a aba Crew.
+--- Para o menu da crew.
 function C.Stats(crewId)
     local s = statsOf(crewId)
     return { kills = s.kills, deaths = s.deaths, monthKills = s.mkills, monthDeaths = s.mdeaths }

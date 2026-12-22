@@ -57,7 +57,11 @@ const BankPanel: React.FC = () => {
 
   if (!state || !account) return null;
 
-  const money = (value: number) => `${value.toLocaleString('en-us')}${currency}`;
+  const money = (value: number) => {
+    const text = value.toLocaleString('en-us');
+
+    return currency === '$' ? `$${text}` : `${text}${currency}`;
+  };
 
   const apply = (result: BankResult | undefined) => {
     setPending(false);

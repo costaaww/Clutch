@@ -30,7 +30,7 @@ local function show(zones)
             SetBlipColour(blip, look.colour)
             SetBlipAsShortRange(blip, true)
             BeginTextCommandSetBlipName('STRING')
-            AddTextComponentSubstringPlayerName(('%s: %s'):format(PVP.T(look.label), z.name))
+            AddTextComponentSubstringPlayerName(PVP.T(look.label))
             EndTextCommandSetBlipName(blip)
             blips[#blips + 1] = area
             blips[#blips + 1] = blip

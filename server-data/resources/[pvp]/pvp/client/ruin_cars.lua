@@ -1,13 +1,12 @@
--- Ruína (client): stand de carros (NPC STAND, no MOTEL) e garagem (no NPC GERAL), com os menus do
--- ox_lib. O servidor (server/ruin_cars.lua) decide quem pode, cobra e dá a matrícula; aqui só se mostra e se pede.
---  - Stand: o jogador fica invisível sentado no carro em pré-visualização (←/→ trocam de carro, ↑/↓ de categoria),
---    Enter abre Comprar / Test drive. O test drive é num mundo só do jogador, invencível, durante TestSeconds.
+-- Ruína (client): stand de carros (NPC STAND, no MOTEL) e garagem (no NPC GERAL), com os menus de client/ruin_ui.lua.
+-- O servidor (server/ruin_cars.lua) decide quem pode, cobra e dá a matrícula; aqui só se mostra e se pede.
+--  - Stand: categoria, carro, e depois Comprar ou Test drive, com o jogador invisível sentado no carro em pré-visualização.
+--    O test drive é num mundo só do jogador, invencível, durante TestSeconds.
 --  - Garagem: os carros do jogador e os grátis (ou os de aluguer, nas garagens do mapa). Tirar um cria-o no lugar da
 --    garagem ou na estrada mais perto do NPC, com o jogador lá dentro.
 local R = Config.Ruin
 local ST = R.Stand
 
-local STAND_MENU = 'ruin_stand'
 local preview -- { veh, back = vector4 } pré-visualização aberta
 local testing = false
 
@@ -20,7 +19,7 @@ local function fmt(n)
 end
 
 local function priceText(car)
-    return car.coin == 'coins' and (fmt(car.price) .. ' Coins') or (fmt(car.price) .. ' €')
+    return car.coin == 'coins' and (fmt(car.price) .. ' Coins') or ('$' .. fmt(car.price))
 end
 
 local function loadModel(model)
@@ -105,7 +104,8 @@ local function take(data, npc)
 end
 
 --- npc = o NPC GERAL ou uma garagem de aluguer (npc.rental = o número dela em Ruin.Rentals).
-function Ruin.OpenGarage(npc)
+--- menu: o menu a que se volta (nil numa garagem de aluguer).
+function Ruin.OpenGarage(npc, menu)
     local res = PVP.Localize(lib.callback.await('pvp:ruin:garage:list', false, { rental = npc.rental }))
     if not res.ok then return feed(res.error, 'error') end
     local options = {}
@@ -115,24 +115,23 @@ function Ruin.OpenGarage(npc)
         options[#options + 1] = {
             title = (c.alias and c.alias ~= '' and c.alias or label) .. '  ·  ' .. c.plate,
             description = T('Tirar da garagem (grátis)'),
-            icon = c.favorite and 'star' or 'car-side',
             onSelect = function() CreateThread(function() take({ id = c.id, rental = npc.rental }, npc) end) end,
         }
     end
     if #options == 0 then
-        options[1] = { title = T('Ainda não tens carros. Compra um no STAND do MOTEL.'), disabled = true, icon = 'circle-info' }
+        options[1] = { title = T('Ainda não tens carros. Compra um no STAND do MOTEL.'), disabled = true }
     end
     local free, freeTitle = {}, T(res.price and 'Alugar um carro' or 'Carros grátis')
     for _, f in ipairs(res.free or {}) do
         free[#free + 1] = {
-            title = f.label, icon = 'motorcycle', description = res.price and ('$%d'):format(res.price) or T('Carro grátis'),
+            title = f.label, description = res.price and ('$%d'):format(res.price) or T('Carro grátis'),
             onSelect = function() CreateThread(function() take({ free = f.model, rental = npc.rental }, npc) end) end,
         }
     end
-    lib.registerContext({ id = 'ruin_garage_free', title = freeTitle, menu = 'ruin_garage', options = free })
-    table.insert(options, 1, { title = freeTitle, icon = res.price and 'key' or 'gift', menu = 'ruin_garage_free' })
-    lib.registerContext({ id = 'ruin_garage', title = T('Garagem pessoal'), options = options })
-    lib.showContext('ruin_garage')
+    Ruin.RegisterMenu({ id = 'ruin_garage_free', title = freeTitle, menu = 'ruin_garage', options = free })
+    table.insert(options, 1, { title = freeTitle, menu = 'ruin_garage_free' })
+    Ruin.RegisterMenu({ id = 'ruin_garage', title = T('Garagem pessoal'), menu = menu, options = options })
+    Ruin.ShowMenu('ruin_garage')
 end
 
 -- ------------------------------------------------------------------ stand
@@ -178,7 +177,7 @@ local function closeStand()
     Ruin.carsBusy = false
 end
 
-local openStand -- (cat, idx) volta a abrir o menu na mesma posição
+local openStand -- (cat, idx) abre o menu desse carro; sem eles, as categorias
 
 local function testDrive(cat, idx, car)
     local res = PVP.Localize(lib.callback.await('pvp:ruin:stand:test', false, { category = cat, car = idx }))
@@ -227,27 +226,6 @@ local function buy(cat, idx, car)
     openStand(cat, idx)
 end
 
-local function carMenu(cat, idx)
-    local car = Ruin.StandCar(cat, idx)
-    if not car then return openStand(cat, idx) end
-    lib.registerMenu({
-        id = 'ruin_stand_car', title = car.label, position = 'top-right',
-        options = {
-            { label = T('Comprar') .. ' · ' .. priceText(car), icon = car.coin == 'coins' and 'gem' or 'money-bill' },
-            { label = T('Test drive') .. (' (%d s)'):format(preview.testSeconds or ST.TestSeconds), icon = 'flag-checkered' },
-            { label = T('Voltar'), icon = 'arrow-left' },
-        },
-        onClose = function() openStand(cat, idx) end,
-    }, function(selected)
-        CreateThread(function()
-            if selected == 1 then buy(cat, idx, car)
-            elseif selected == 2 then testDrive(cat, idx, car)
-            else openStand(cat, idx) end
-        end)
-    end)
-    lib.showMenu('ruin_stand_car')
-end
-
 --- Categorias e carros que este jogo tem: { { cat = índice em Ruin.Stand, cars = { índice do carro... } } }.
 local function visibleStand()
     local out = {}
@@ -262,61 +240,49 @@ local function visibleStand()
     return out
 end
 
+local function standClosed() if not testing then closeStand() end end
+
+local function carMenu(cat, idx)
+    local car = Ruin.StandCar(cat, idx)
+    if not car then return end
+    CreateThread(function() previewCar(car) end)
+    Ruin.RegisterMenu({ id = 'ruin_stand_car', title = car.label, menu = 'ruin_stand_list', clear = true, onClose = standClosed, options = {
+        { title = T('Comprar'), description = priceText(car), onSelect = function() buy(cat, idx, car) end },
+        { title = T('Test drive'), description = ('%d s'):format(preview.testSeconds or ST.TestSeconds), onSelect = function() testDrive(cat, idx, car) end },
+    } })
+    Ruin.ShowMenu('ruin_stand_car')
+end
+
+--- Os carros de uma categoria (entry de visibleStand).
+local function registerList(entry)
+    local c, options = Ruin.Stand[entry.cat], {}
+    for i, vi in ipairs(entry.cars) do
+        options[i] = { title = c.cars[vi].label, description = priceText(c.cars[vi]), arrow = true, onSelect = function() carMenu(entry.cat, vi) end }
+    end
+    Ruin.RegisterMenu({ id = 'ruin_stand_list', title = T(c.label), menu = 'ruin_stand', clear = true, onClose = standClosed, options = options })
+end
+
 openStand = function(cat, idx)
     if not preview then return end
     preview.rows = preview.rows or visibleStand()
-    local rows = preview.rows
-    if #rows == 0 then
+    if #preview.rows == 0 then
         feed('O stand não tem carros neste momento.', 'error')
         return closeStand()
     end
-    -- (cat, idx) de Ruin.Stand → linha e posição no menu
-    local row, pos = 1, 1
-    for r, entry in ipairs(rows) do
-        if entry.cat == cat then
-            row = r
-            for p, vi in ipairs(entry.cars) do if vi == idx then pos = p end end
-        end
+    local b, options = preview.balance or {}, {}
+    for i, entry in ipairs(preview.rows) do
+        if entry.cat == cat then registerList(entry) end
+        options[i] = { title = T(Ruin.Stand[entry.cat].label), arrow = true, onSelect = function()
+            registerList(entry)
+            Ruin.ShowMenu('ruin_stand_list')
+        end }
     end
-    local b = preview.balance or {}
-    local options, scroll = {}, {}
-    for r, entry in ipairs(rows) do
-        local c = Ruin.Stand[entry.cat]
-        local values = {}
-        for _, vi in ipairs(entry.cars) do
-            local car = c.cars[vi]
-            values[#values + 1] = { label = car.label, description = T('Preço') .. ': ' .. priceText(car) }
-        end
-        scroll[r] = (r == row) and pos or 1
-        options[r] = { label = T(c.label), values = values, defaultIndex = scroll[r], icon = c.coin == 'coins' and 'gem' or 'car' }
-    end
-    local function carAt(r, p)
-        local entry = rows[r]
-        local vi = entry and entry.cars[p or 1]
-        return entry and entry.cat, vi
-    end
-    local function show(r, p)
-        local ci, vi = carAt(r, p)
-        CreateThread(function() previewCar(Ruin.StandCar(ci, vi)) end)
-    end
-    lib.registerMenu({
-        id = STAND_MENU, title = T('STAND') .. ('  ·  %s € · %s Coins'):format(fmt(b.money), fmt(b.coins)),
-        position = 'top-right', options = options,
-        onSideScroll = function(selected, scrollIndex)
-            scroll[selected] = scrollIndex
-            show(selected, scrollIndex)
-        end,
-        onSelected = function(selected, scrollIndex)
-            if scrollIndex then scroll[selected] = scrollIndex end
-            show(selected, scroll[selected])
-        end,
-        onClose = function() if not testing then closeStand() end end,
-    }, function(selected, scrollIndex)
-        local ci, vi = carAt(selected, scrollIndex or scroll[selected])
-        carMenu(ci, vi)
-    end)
-    lib.showMenu(STAND_MENU, row)
-    show(row, pos)
+    Ruin.RegisterMenu({ id = 'ruin_stand', title = ('%s · $%s · %s Coins'):format(T('STAND'), fmt(b.money), fmt(b.coins)),
+        clear = true, onClose = standClosed, options = options })
+    if cat and idx then return carMenu(cat, idx) end
+    local first = preview.rows[1]
+    CreateThread(function() previewCar(Ruin.StandCar(first.cat, first.cars[1])) end)
+    Ruin.ShowMenu('ruin_stand')
 end
 
 function Ruin.OpenStand()
@@ -329,14 +295,14 @@ function Ruin.OpenStand()
         balance = res.balance, testSeconds = res.testSeconds }
     Ruin.carsBusy = true
     SetEntityVisible(ped, false, false)
-    openStand(1, 1)
+    openStand()
 end
 
 --- Sai do stand sem perguntar (ao sair da Ruína, morrer...).
 function Ruin.CloseCars()
     Ruin.CloseTuning()
     if preview then
-        lib.hideMenu(false)
+        Ruin.HideMenu()
         closeStand()
     end
     testing = false

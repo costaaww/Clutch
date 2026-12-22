@@ -56,6 +56,7 @@ server_scripts {
     'server/tournament_loadout.lua', -- sub-aba Loadout do torneio (tudo desbloqueado, só nas partidas do torneio)
     'server/discord_bot.js', -- bot do Discord: comando /playtime (ligação ao gateway do Discord)
     'server/ruin_inv.lua', -- ponte da Ruína com o ox_inventory (antes do ruin.lua)
+    'server/ruin_shop.lua', -- lojas da Ruína (no ox_inventory)
     'server/ruin.lua',
     'server/ruin_body.lua', -- reviver, carregar e registo das mortes da Ruína
     'server/ruin_zones.lua', -- zona vermelha e zona azul da Ruína
@@ -98,13 +99,16 @@ client_scripts {
     'client/mapadmin.lua',
     'client/noclip.lua', -- noclip da staff (Ruína e fora do lobby)
     'client/ruin.lua',
+    'client/ruin_ui.lua', -- menus de botões da Ruína, no painel do inventário
     'client/ruin_npcs.lua', -- menus dos NPCs, interior da MAIN e Cayo Perico
     'client/ruin_work.lua', -- sítios de trabalho da Ruína (farms, lavagem, fabrico, venda)
     'client/ruin_cars.lua', -- stand e garagens dos carros da Ruína
     'client/ruin_vehicles.lua', -- garagens de aluguer, chaves, malas, reparar e tuning da Ruína
     'client/ruin_body.lua', -- Ruína: ficar no chão ao morrer, revistar, reviver e carregar
     'client/ruin_zones.lua', -- zona vermelha e zona azul da Ruína
-    'client/ruin_crew.lua', -- menu da crew da Ruína (stashes, roupas, registo)
+    'client/ruin_squad.lua', -- menu da squad da Ruína (J ou K)
+    'client/ruin_crew.lua', -- menu da crew da Ruína (membros, convites, stashes, roupas, registo)
+    'client/ruin_market.lua', -- marketplace da Ruína
     'client/ruin_doms.lua', -- dominações de crews e solo da Ruína
     'client/ruin_staff.lua',
     'client/ruin_menu.lua', -- menu rápido (F1), /daily, /stats, /top, /fps e /copiarpreset da Ruína

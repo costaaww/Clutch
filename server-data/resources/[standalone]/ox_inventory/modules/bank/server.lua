@@ -14,14 +14,18 @@ local ESX = setmetatable({}, {
     end
 })
 
-local SESSION_RANGE = 8.0 -- o jogador pode afastar-se até aqui do ponto onde abriu
-local OPEN_RANGE = 6.0
+---O dono dos saldos (data/banks.lua). Exports:
+---  bankNear(source): boolean                    o jogador pode usar o banco agora?
+---  bankGet(identifier): integer                 saldo
+---  bankAdd(identifier, n): boolean              põe (false = não ficou gravado)
+---  bankTake(identifier, n): boolean             tira, só se houver tanto
+---  bankPlayer(id): integer?                     ID mostrado no jogo -> source (nil = não está cá)
+---  bankName(source): string?, integer?          nome e ID mostrados
+local bank = exports[cfg.provider]
+
 local MAX_INT = 2000000000
 
----@class BankSession
----@field coords vector3
-
-local sessions = {} ---@type table<number, BankSession>
+local sessions = {} ---@type table<number, true>
 local busy = {} ---@type table<number, boolean>
 
 ---------------------------------------------------------------------------------------------------------------
@@ -72,51 +76,19 @@ end
 ---@class BankAccount
 ---@field id string
 ---@field key string          chave do histórico
----@field type 'personal' | 'society' | 'friend'
+---@field type 'personal' | 'friend'
 ---@field label string
 ---@field balance fun(): integer
----@field add fun(n: integer)
----@field remove fun(n: integer)
+---@field add fun(n: integer): boolean       ficou gravado?
+---@field remove fun(n: integer): boolean    havia saldo e saiu?
 ---@field owner? string       identifier do dono (partilhadas)
 
----@param job string
-local function getSociety(job)
-    local account
-
-    local function shared(name)
-        local acc
-
-        pcall(TriggerEvent, 'esx_addonaccount:getSharedAccount', name, function(a) acc = a end)
-
-        return acc
-    end
-
-    account = shared(('society_%s'):format(job))
-
-    -- o esx_society pode ter registado a sociedade com outro nome de conta
-    if not account then
-        local society
-
-        pcall(TriggerEvent, 'esx_society:getSociety', job, function(s) society = s end)
-
-        if society and society.account then account = shared(society.account) end
-    end
-
-    if not account then account = shared(job) end
-
-    return account
-end
-
 ---@param player table
----@return boolean
-local function canBusiness(player)
-    local job = player.job
+---@return string name, integer id
+local function nameOf(player)
+    local name, id = bank:bankName(player.source)
 
-    if not job or not job.name or job.name == 'unemployed' then return false end
-
-    local ranks = cfg.businessOverrides and cfg.businessOverrides[job.name] or cfg.businessRanks
-
-    return ranks and ranks[job.grade_name] == true or false
+    return name or player.getName(), id or player.source
 end
 
 ---@param player table
@@ -126,40 +98,10 @@ local function personalAccount(player)
         id = 'personal',
         key = 'p:' .. player.identifier,
         type = 'personal',
-        label = player.getName(),
-        balance = function() return player.getAccount('bank').money end,
-        add = function(n) player.addAccountMoney('bank', n) end,
-        remove = function(n) player.removeAccountMoney('bank', n) end,
-    }
-end
-
----@param player table
----@return BankAccount?
-local function societyAccount(player)
-    if not canBusiness(player) then
-        local job = player.job or {}
-
-        if job.grade_name == 'boss' then lib.print.warn(('banco: job "%s" grau "%s" sem permissão (businessRanks)'):format(tostring(job.name), tostring(job.grade_name))) end
-
-        return
-    end
-
-    local acc = getSociety(player.job.name)
-
-    if not acc then
-        lib.print.warn(('banco: conta da empresa não encontrada para o job "%s" (esx_addonaccount society_%s)'):format(player.job.name, player.job.name))
-
-        return
-    end
-
-    return {
-        id = 'society',
-        key = 's:' .. player.job.name,
-        type = 'society',
-        label = player.job.label or player.job.name,
-        balance = function() return acc.money end,
-        add = function(n) acc.addMoney(n) end,
-        remove = function(n) acc.removeMoney(n) end,
+        label = nameOf(player),
+        balance = function() return bank:bankGet(player.identifier) end,
+        add = function(n) return bank:bankAdd(player.identifier, n) end,
+        remove = function(n) return bank:bankTake(player.identifier, n) end,
     }
 end
 
@@ -182,7 +124,7 @@ local function friendAccount(player, owner)
 
     account.id = 'friend:' .. owner
     account.type = 'friend'
-    account.label = row.owner_name ~= '' and row.owner_name or target.getName()
+    account.label = row.owner_name ~= '' and row.owner_name or account.label
     account.owner = owner
 
     return account
@@ -193,12 +135,6 @@ end
 ---@return BankAccount? account, string? error
 local function resolve(player, id)
     if id == 'personal' then return personalAccount(player) end
-
-    if id == 'society' then
-        local account = societyAccount(player)
-
-        return account, not account and 'bank_no_business' or nil
-    end
 
     if type(id) == 'string' and id:sub(1, 7) == 'friend:' then return friendAccount(player, id:sub(8)) end
 
@@ -231,13 +167,6 @@ local function buildState(player)
     local list = { personal = personalAccount(player) }
     local order = { 'personal' }
 
-    local society = societyAccount(player)
-
-    if society then
-        list.society = society
-        order[#order + 1] = 'society'
-    end
-
     local guestRows = MySQL.query.await('SELECT `owner`, `owner_name` FROM `ox_bank_access` WHERE `guest` = ?', { player.identifier }) or {}
 
     for i = 1, #guestRows do
@@ -268,71 +197,30 @@ local function buildState(player)
         sharedOut[i] = { identifier = shared[i].guest, name = shared[i].guest_name }
     end
 
+    local name, shownId = nameOf(player)
+
     return {
         accounts = accounts,
         shared = sharedOut,
         cash = Inventory.GetItemCount(player.source, 'money') or 0,
         currency = cfg.currency or '€',
         maxShared = cfg.maxShared or 5,
-        name = player.getName(),
-        serverId = player.source,
+        name = name,
+        serverId = shownId,
     }
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- Sessão (abrir junto a um ATM ou balcão)
-
----@param source number
----@param coords vector3
-local function near(source, coords, range)
-    local ped = GetPlayerPed(source)
-
-    return ped ~= 0 and #(GetEntityCoords(ped) - coords) <= range
-end
-
----@param source number
----@param origin { kind: 'atm' | 'bank', index?: integer, coords?: vector3 }
----@return vector3?
-local function originCoords(source, origin)
-    if type(origin) ~= 'table' then return end
-
-    if origin.kind == 'bank' then
-        local bank = cfg.banks and cfg.banks[tonumber(origin.index)]
-
-        return bank and vec3(bank.coords.x, bank.coords.y, bank.coords.z)
-    end
-
-    if origin.kind == 'atm' and type(origin.coords) == 'table' then
-        local x, y, z = tonumber(origin.coords.x), tonumber(origin.coords.y), tonumber(origin.coords.z)
-
-        if not (x and y and z) then return end
-
-        local claimed = vec3(x, y, z)
-
-        if cfg.strictATM then
-            for i = 1, #(cfg.atmCoords or {}) do
-                local c = cfg.atmCoords[i]
-
-                if #(vec3(c.x, c.y, c.z) - claimed) < 1.5 and near(source, claimed, OPEN_RANGE) then return claimed end
-            end
-
-            return
-        end
-
-        return near(source, claimed, OPEN_RANGE) and claimed or nil
-    end
-end
+-- Sessão (só enquanto estiver ao pé de um NPC do banco)
 
 ---@param source number
 ---@return table? player
 local function activePlayer(source)
-    local session = sessions[source]
-
-    if not session then return end
+    if not sessions[source] then return end
 
     local player = server.GetPlayerFromId(source)
 
-    if not player or not near(source, session.coords, SESSION_RANGE) then
+    if not player or not bank:bankNear(source) then
         sessions[source] = nil
 
         return
@@ -341,16 +229,14 @@ local function activePlayer(source)
     return player
 end
 
-lib.callback.register('ox_inventory:bank:open', function(source, origin)
+lib.callback.register('ox_inventory:bank:open', function(source)
     local player = server.GetPlayerFromId(source)
 
     if not player then return end
 
-    local coords = originCoords(source, origin)
+    if not bank:bankNear(source) then return nil, 'bank_too_far' end
 
-    if not coords then return nil, 'bank_too_far' end
-
-    sessions[source] = { coords = coords }
+    sessions[source] = true
 
     return buildState(player)
 end)
@@ -371,36 +257,6 @@ end)
 RegisterNetEvent('ox_inventory:bankClosed', function()
     sessions[source] = nil
 end)
-
----Empurra os saldos para o cliente (HUD do topo escuta estes eventos) logo após uma operação.
----@param player table?
-local function pushAccounts(player)
-    if not player then return end
-
-    local bank = player.getAccount('bank')
-    local cash = Inventory.GetItemCount(player.source, 'money') or 0
-
-    -- tabelas montadas à mão: não dependem dos campos extra de cada fork do ESX
-    TriggerClientEvent('esx:setAccountMoney', player.source, { name = 'bank', label = bank.label or 'Bank', money = bank.money })
-    TriggerClientEvent('esx:setAccountMoney', player.source, { name = 'money', label = 'Money', money = cash })
-    TriggerClientEvent('ox_inventory:bankChanged', player.source, { bank = bank.money, cash = cash })
-end
-
----Dinheiro da empresa (o "maleta" do HUD): avisa todos os jogadores desse job.
----@param job string
-local function pushSociety(job)
-    local acc = getSociety(job)
-
-    if not acc then return end
-
-    local ok, players = pcall(ESX.GetExtendedPlayers, 'job', job)
-
-    if not ok or type(players) ~= 'table' then return end
-
-    for i = 1, #players do
-        TriggerClientEvent('esx_addonaccount:setMoney', players[i].source, ('society_%s'):format(job), acc.money)
-    end
-end
 
 ---------------------------------------------------------------------------------------------------------------
 -- Operações
@@ -450,7 +306,7 @@ local function perform(source, action, accountId, amountRaw, extra, noteRaw)
 
     if not account then return false, err or 'bank_invalid' end
 
-    local actor = player.getName()
+    local actor = nameOf(player)
     local other = account.type == 'friend' and actor or ''
 
     if action == 'deposit' then
@@ -458,7 +314,12 @@ local function perform(source, action, accountId, amountRaw, extra, noteRaw)
 
         if not Inventory.RemoveItem(source, 'money', amount) then return false, 'bank_no_cash' end
 
-        account.add(amount)
+        if not account.add(amount) then
+            Inventory.AddItem(source, 'money', amount)
+
+            return false, 'bank_invalid'
+        end
+
         log(account.key, 'deposit', amount, '', other)
 
         return true, 'bank_deposited'
@@ -467,7 +328,7 @@ local function perform(source, action, accountId, amountRaw, extra, noteRaw)
 
         if not Inventory.CanCarryItem(source, 'money', amount) then return false, 'bank_no_space' end
 
-        account.remove(amount)
+        if not account.remove(amount) then return false, 'bank_no_funds' end
 
         if not Inventory.AddItem(source, 'money', amount) then
             account.add(amount)
@@ -479,7 +340,7 @@ local function perform(source, action, accountId, amountRaw, extra, noteRaw)
 
         return true, 'bank_withdrew'
     elseif action == 'transfer' then
-        local targetId = tonumber(extra)
+        local targetId = bank:bankPlayer(tonumber(extra))
 
         if not targetId or targetId == source then return false, 'bank_invalid_target' end
 
@@ -494,10 +355,17 @@ local function perform(source, action, accountId, amountRaw, extra, noteRaw)
         local note = cleanNote(noteRaw)
         local to = personalAccount(target)
 
-        account.remove(amount)
-        to.add(amount)
+        if account.key == to.key then return false, 'bank_invalid_target' end
 
-        log(account.key, 'transfer_out', amount, note, target.getName())
+        if not account.remove(amount) then return false, 'bank_no_funds' end
+
+        if not to.add(amount) then
+            account.add(amount)
+
+            return false, 'bank_invalid_target'
+        end
+
+        log(account.key, 'transfer_out', amount, note, to.label)
         log(to.key, 'transfer_in', amount, note, account.type == 'personal' and actor or account.label)
 
         TriggerClientEvent('ox_inventory:bankNotice', targetId, 'bank_received', amount, account.type == 'personal' and actor or account.label)
@@ -529,19 +397,6 @@ lib.callback.register('ox_inventory:bank:do', function(source, action, accountId
 
     local player = server.GetPlayerFromId(source)
 
-    if result then
-        pushAccounts(player)
-
-        -- dono da conta partilhada e destinatário da transferência
-        local owner = type(accountId) == 'string' and accountId:sub(1, 7) == 'friend:' and ESX.GetPlayerFromIdentifier(accountId:sub(8))
-
-        if owner and owner.source ~= source then pushAccounts(owner) end
-
-        if accountId == 'society' and player and player.job then pushSociety(player.job.name) end
-
-        if action == 'transfer' then pushAccounts(server.GetPlayerFromId(tonumber(extra))) end
-    end
-
     -- pcall devolve (true, ok, key): `result` = ok, `key` = mensagem
     return result, key, result and player and buildState(player) or nil
 end)
@@ -554,7 +409,7 @@ lib.callback.register('ox_inventory:bank:grant', function(source, targetId)
 
     if not player then return false, 'bank_too_far' end
 
-    targetId = tonumber(targetId)
+    targetId = bank:bankPlayer(tonumber(targetId))
 
     local target = targetId and targetId ~= source and server.GetPlayerFromId(targetId)
 
@@ -566,7 +421,7 @@ lib.callback.register('ox_inventory:bank:grant', function(source, targetId)
 
     MySQL.update.await([[INSERT INTO `ox_bank_access` (`owner`, `owner_name`, `guest`, `guest_name`) VALUES (?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE `owner_name` = VALUES(`owner_name`), `guest_name` = VALUES(`guest_name`)]],
-        { player.identifier, player.getName(), target.identifier, target.getName() })
+        { player.identifier, (nameOf(player)), target.identifier, (nameOf(target)) })
 
     return true, 'bank_shared', buildState(player)
 end)
@@ -588,9 +443,3 @@ lib.callback.register('ox_inventory:bank:revoke', function(source, owner, guest)
     return true, 'bank_unshared', buildState(player)
 end)
 
--- limpeza de histórico antigo ao arrancar
-CreateThread(function()
-    MySQL.ready(function()
-        pcall(MySQL.update.await, 'DELETE FROM `ox_bank_transactions` WHERE `time` < (NOW() - INTERVAL 60 DAY)')
-    end)
-end)

@@ -88,7 +88,6 @@ RegisterNetEvent('pvp:client:ready', function(open)
 end)
 
 RegisterNetEvent('pvp:notify', function(kind, text)
-    if Ruin.active then return Ruin.Feed(text, kind) end -- na Ruína os avisos são os do GTA (feed)
     text = PVP.T(text)
     PVP.SendUI('notify', { type = kind, text = text }) -- notificação própria (NUI), no lobby e em jogo
 end)
@@ -121,6 +120,16 @@ PVP.Forward('profile:setName', 'pvp:profile:setName')
 
 -- Sem minimapa (nem as barras de vida/colete do GTA por baixo dele): o HUD é o da NUI.
 -- Repetido porque o jogo e outros scripts podem voltar a ligá-lo (ex.: ao renascer).
+-- Andar de mota sem o jogo pôr um capacete (em todos os modos). Os chapéus e capacetes da roupa ficam como estão.
+CreateThread(function()
+    while true do
+        local ped = PlayerPedId()
+        SetPedConfigFlag(ped, 35, false) -- PutOnMotorcycleHelmet
+        SetPedHelmet(ped, false)
+        Wait(1000)
+    end
+end)
+
 CreateThread(function()
     while true do
         if not (Game and Game.MinimapOn and Game.MinimapOn()) and not Ruin.active then DisplayRadar(false) end -- tempestade: client/game.lua; Ruína: client/ruin.lua

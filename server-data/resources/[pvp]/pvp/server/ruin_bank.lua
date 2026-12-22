@@ -1,15 +1,11 @@
 -- Ruína: banco. O saldo está em pvp_ruin.bank (à parte da conta "bank" do ESX) e não se perde ao morrer. Cada mudança
--- é um UPDATE que só passa se houver saldo, por isso nunca fica negativo nem se gasta duas vezes. Levanta-se e
--- deposita-se no NPC BANCO da MAIN ou no NPC GERAL das outras safe zones. O dinheiro sujo não entra no banco.
-local R = Config.Ruin
+-- é um UPDATE que só passa se houver saldo, por isso nunca fica negativo nem se gasta duas vezes. O ecrã (depositar,
+-- levantar, transferir, movimentos e contas partilhadas) é o do ox_inventory, que usa os exports do fim deste ficheiro:
+-- só abre no NPC BANCO da MAIN ou no NPC GERAL das outras safe zones. O dinheiro sujo não entra no banco.
 local S = Ruin.Server
-local I = Ruin.Inv
 
 Ruin.Bank = {}
 local B = Ruin.Bank
-local busy = {} -- [src] = true enquanto um movimento está a ser feito
-
-local function fail(message) return { ok = false, error = message } end
 
 function B.Get(identifier)
     return math.tointeger(tonumber(MySQL.scalar.await('SELECT bank FROM pvp_ruin WHERE identifier = ?', { identifier }))) or 0
@@ -29,54 +25,35 @@ function B.Take(identifier, n)
     return (tonumber(MySQL.update.await('UPDATE pvp_ruin SET bank = bank - ? WHERE identifier = ? AND bank >= ?', { n, identifier, n })) or 0) == 1
 end
 
-local function atBank(src, key, ms)
-    local st = S.players[src]
-    if not st then return nil, fail('Não estás na Ruína.') end
-    if not Utils.Throttle(src, 'ruin:' .. key, ms) then return nil, fail(Config.Text.TooFast) end
-    if st.dead or not (S.nearRole(src, 'banco', 5.0) or S.nearRole(src, 'geral', 5.0)) then return nil, fail('Estás demasiado longe.') end
-    return st
+-- ------------------------------------------------------------------ para o ecrã do ox_inventory (data/banks.lua)
+
+--- Só o ox mexe no dinheiro por aqui.
+local function forOx(name, fn)
+    exports(name, function(...)
+        if GetInvokingResource() ~= 'ox_inventory' then return nil end
+        return fn(...)
+    end)
 end
 
-local function balance(src, st) return { ok = true, bank = B.Get(st.identifier), cash = I.Money(src) } end
+--- src está vivo e ao pé de um NPC que abre o banco?
+function B.Near(src)
+    local st = S.players[src]
+    return st ~= nil and not st.dead and (S.nearRole(src, 'banco', 6.0) or S.nearRole(src, 'geral', 6.0))
+end
 
-lib.callback.register('pvp:ruin:bank', function(src)
-    local st, err = atBank(src, 'bank', 800)
-    if not st then return err end
-    return balance(src, st)
+--- ID do jogador (#pid) → source, só de quem está na Ruína.
+function B.Player(pid)
+    pid = math.tointeger(tonumber(pid))
+    local src = pid and PVP.SourceFromPid(pid)
+    return src and S.players[src] and src or nil
+end
+
+forOx('bankNear', B.Near)
+forOx('bankGet', B.Get)
+forOx('bankAdd', B.Add)
+forOx('bankTake', B.Take)
+forOx('bankPlayer', B.Player)
+forOx('bankName', function(src)
+    local p = PVP.Players[src]
+    if p then return p.name, p.pid end
 end)
-
-lib.callback.register('pvp:ruin:bank:move', function(src, data)
-    local st, err = atBank(src, 'bank:move', 800)
-    if not st then return err end
-    local n = math.tointeger(tonumber(type(data) == 'table' and data.amount))
-    if not n or n < 1 or n > 2000000000 then return fail('Quantidade inválida.') end
-    if busy[src] then return fail(Config.Text.TooFast) end
-    busy[src] = true
-    local ok, res = pcall(function()
-        if data.action == 'levantar' then
-            if not I.Fits(src, 'money', n) then return fail('Não tens espaço suficiente') end
-            if not B.Take(st.identifier, n) then return fail('Não tens esse dinheiro no banco.') end
-            if not I.AddMoney(src, n) then
-                B.Add(st.identifier, n)
-                return fail('Não tens espaço suficiente')
-            end
-            return { ok = true, message = ('Levantaste $%s.'):format(S.fmt(n)) }
-        elseif data.action == 'depositar' then
-            if not I.TakeMoney(src, n) then return fail('Não tens esse dinheiro na mão.') end
-            if not B.Add(st.identifier, n) then
-                I.AddMoney(src, n)
-                return fail(Config.Text.ServerError)
-            end
-            return { ok = true, message = ('Depositaste $%s.'):format(S.fmt(n)) }
-        end
-        return fail('Algo de errado aconteceu')
-    end)
-    busy[src] = nil
-    if not ok then
-        print(('[pvp] ruína: erro no banco: %s'):format(tostring(res)))
-        return fail(Config.Text.ServerError)
-    end
-    return res
-end)
-
-AddEventHandler('playerDropped', function() busy[source] = nil end)

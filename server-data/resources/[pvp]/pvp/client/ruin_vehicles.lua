@@ -105,11 +105,12 @@ AddStateBagChangeHandler('invOpen', ('player:%s'):format(GetPlayerServerId(Playe
     if not value then invClosedAt = GetGameTimer() end
 end)
 
+--- K: ao pé de um carro abre a mala; longe de um, o menu da squad e da crew.
 local function openTrunk()
     if trunkOpen or not Ruin.active or Ruin.IsDead() or Ruin.Screen() or Ruin.carsBusy or Ruin.IsWorking() then return end
     if GetGameTimer() - invClosedAt < 400 or IsPedInAnyVehicle(PlayerPedId(), true) then return end
     local veh = closest(GetEntityCoords(PlayerPedId()), V.TrunkRange - 1.0)
-    if not veh then return Ruin.Feed('Nenhum veículo por perto', 'error') end
+    if not veh then return ExecuteCommand('ruina_squad') end
     local res = ask('pvp:ruin:trunk', { netId = NetworkGetNetworkIdFromEntity(veh) })
     if not res or not DoesEntityExist(veh) then return end
     trunkOpen = true
@@ -128,7 +129,7 @@ local function openTrunk()
     trunkOpen = false
 end
 RegisterCommand('ruina_mala', openTrunk, false)
-RegisterKeyMapping('ruina_mala', 'Ruína: abrir a mala do veículo', 'keyboard', 'K')
+RegisterKeyMapping('ruina_mala', 'Ruína: abrir a mala do veículo ou o menu da squad', 'keyboard', 'K')
 
 -- ------------------------------------------------------------------ reparar
 
@@ -182,7 +183,7 @@ local function rowsFor(veh, now)
             values[i] = T(c[1])
             if c[2] == now[key] then current = i end
         end
-        rows[#rows + 1] = { label = label, icon = 'palette', values = values, current = current, set = function(i) return key, i end }
+        rows[#rows + 1] = { label = label, values = values, current = current, set = function(i) return key, i end }
     end
     colourRow('color1', 'Cor primária')
     colourRow('color2', 'Cor secundária')
@@ -192,8 +193,8 @@ local function rowsFor(veh, now)
         local is = now.neonColor
         if now.neonEnabled and now.neonEnabled[1] and is and is[1] == c[2] and is[2] == c[3] and is[3] == c[4] then neon = i + 1 end
     end
-    rows[#rows + 1] = { label = 'Neon', icon = 'lightbulb', values = neons, current = neon, set = function(i) return 'neon', i - 1 end }
-    rows[#rows + 1] = { label = 'Xénon', icon = 'lightbulb', values = { T('Não'), T('Sim') }, current = now.modXenon and 2 or 1,
+    rows[#rows + 1] = { label = 'Neon', values = neons, current = neon, set = function(i) return 'neon', i - 1 end }
+    rows[#rows + 1] = { label = 'Xénon', values = { T('Não'), T('Sim') }, current = now.modXenon and 2 or 1,
         set = function(i) return 'modXenon', i == 2 end }
     for _, m in ipairs(TU.Mods) do
         local n = GetNumVehicleMods(veh, m[2])
@@ -203,7 +204,7 @@ local function rowsFor(veh, now)
                 local text = GetLabelText(GetModTextLabel(veh, m[2], i) or '')
                 values[i + 2] = (text ~= 'NULL' and text ~= '') and text or ('%s %d'):format(T('Opção'), i + 1)
             end
-            rows[#rows + 1] = { label = m[3], icon = 'wrench', values = values, current = (now[m[1]] or -1) + 2, set = function(i) return m[1], i - 2 end }
+            rows[#rows + 1] = { label = m[3], values = values, current = (now[m[1]] or -1) + 2, set = function(i) return m[1], i - 2 end }
         end
     end
     return rows
@@ -226,9 +227,9 @@ end
 
 local tuning = false
 
---- Fecha o menu sem perguntar (ao morrer, ao sair da Ruína...). hideMenu(true) corre o onClose, que repõe o carro.
+--- Fecha o menu sem perguntar (ao morrer, ao sair da Ruína...). O onClose repõe o carro.
 function Ruin.CloseTuning()
-    if tuning then lib.hideMenu(true) end
+    if tuning then Ruin.HideMenu() end
 end
 
 local function openTuning()
@@ -240,35 +241,43 @@ local function openTuning()
     local all = lib.getVehicleProperties(veh) or {}
     local before, choice, saved = {}, {}, false
     for _, k in ipairs(KEYS) do before[k] = all[k] end
-    local rows, options = rowsFor(veh, before), {}
-    for i, r in ipairs(rows) do options[i] = { label = T(r.label), icon = r.icon, values = r.values, defaultIndex = r.current } end
-    options[#options + 1] = { label = T('Guardar'), icon = 'check' }
+    local rows = rowsFor(veh, before)
     Ruin.carsBusy, tuning = true, true
     local function finish()
         if not saved and DoesEntityExist(veh) then lib.setVehicleProperties(veh, before) end
         Ruin.carsBusy, tuning = false, false
     end
-    lib.registerMenu({
-        id = 'ruin_tuning', title = T('TUNING'), position = 'top-right', options = options,
-        onSideScroll = function(selected, index)
-            local r = rows[selected]
-            if not r or not DoesEntityExist(veh) then return end
-            local key, value = r.set(index)
-            choice[key] = value
-            preview(veh, key, value)
-        end,
-        onClose = finish,
-    }, function(selected)
-        CreateThread(function()
-            if selected == #options then
-                local res = ask('pvp:ruin:tuning:save', choice)
-                saved = res ~= nil
-                if res then Ruin.Feed(res.message, 'success') end
-            end
+    local openMain
+    --- As escolhas de uma peça: carregar numa mostra-a logo no carro.
+    local function openRow(r)
+        local options = {}
+        for i, label in ipairs(r.values) do
+            options[i] = { title = label, description = i == r.current and T('Escolhido') or nil, stay = true, onSelect = function()
+                if not DoesEntityExist(veh) then return end
+                local key, value = r.set(i)
+                r.current, choice[key] = i, value
+                preview(veh, key, value)
+                openRow(r)
+            end }
+        end
+        table.insert(options, 1, { title = T('Voltar'), arrow = true, onSelect = function() openMain() end })
+        Ruin.RegisterMenu({ id = 'ruin_tuning_row', title = T(r.label), clear = true, onClose = finish, options = options })
+        Ruin.ShowMenu('ruin_tuning_row')
+    end
+    openMain = function()
+        local options = { { title = T('Guardar'), onSelect = function()
+            local res = ask('pvp:ruin:tuning:save', choice)
+            saved = res ~= nil
+            if res then Ruin.Feed(res.message, 'success') end
             finish()
-        end)
-    end)
-    lib.showMenu('ruin_tuning')
+        end } }
+        for _, r in ipairs(rows) do
+            options[#options + 1] = { title = T(r.label), description = r.values[r.current], arrow = true, onSelect = function() openRow(r) end }
+        end
+        Ruin.RegisterMenu({ id = 'ruin_tuning', title = T('TUNING'), clear = true, onClose = finish, options = options })
+        Ruin.ShowMenu('ruin_tuning')
+    end
+    openMain()
 end
 RegisterCommand('tunning', openTuning, false)
 RegisterCommand('tuning', openTuning, false)

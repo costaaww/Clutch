@@ -1,4 +1,4 @@
--- Ruína (client): menus dos NPCs (ox_lib) — GERAL, BANCO e stashes — e o que o mapa precisa para as safe zones: o
+-- Ruína (client): menus dos NPCs — GERAL, BANCO e stashes — e o que o mapa precisa para as safe zones: o
 -- interior da MAIN e a ilha de Cayo Perico. O servidor confirma a distância ao NPC e faz as contas; aqui só se pede.
 local R = Config.Ruin
 
@@ -10,17 +10,9 @@ local function fmt(n)
 end
 Ruin.Fmt = fmt
 
-local function ask(name, data)
-    local res = PVP.Localize(lib.callback.await(name, false, data))
-    if type(res) ~= 'table' or not res.ok then
-        Ruin.Feed(type(res) == 'table' and res.error or Config.Text.ServerError, 'error')
-        return nil
-    end
-    return res
-end
-
 -- ------------------------------------------------------------------ banco
 
+--- O ecrã do banco é o do ox_inventory; o saldo é o da Ruína (server/ruin_bank.lua).
 function Ruin.OpenBank()
     local done = lib.progressCircle({
         label = T('A abrir o banco...'), duration = R.BankSeconds * 1000, position = 'bottom',
@@ -28,16 +20,7 @@ function Ruin.OpenBank()
         anim = { dict = 'amb@prop_human_atm@male@enter', clip = 'enter', flag = 16 },
     })
     if not done or not Ruin.active then return end
-    local b = ask('pvp:ruin:bank')
-    if not b then return end
-    local input = lib.inputDialog(T('Banco: $%s · Na mão: $%s'):format(fmt(b.bank), fmt(b.cash)), {
-        { type = 'select', label = T('O que queres fazer?'), required = true, default = b.cash > 0 and 'depositar' or 'levantar',
-            options = { { value = 'levantar', label = T('Levantar') }, { value = 'depositar', label = T('Depositar') } } },
-        { type = 'number', label = T('Quantia'), icon = 'hashtag', required = true, min = 1 },
-    })
-    if not input or not Ruin.active then return end
-    local res = ask('pvp:ruin:bank:move', { action = input[1], amount = input[2] })
-    if res then Ruin.Feed(res.message, 'success') end
+    exports.ox_inventory:openNpcBank() -- o servidor confirma que estou ao pé do NPC
 end
 
 -- ------------------------------------------------------------------ stashes e GERAL
@@ -45,25 +28,24 @@ end
 function Ruin.OpenStashes(menu)
     local options = {}
     for _, s in ipairs(R.Stashes) do
-        options[#options + 1] = { title = T(s.label), icon = 'box-open', onSelect = function()
+        options[#options + 1] = { title = T(s.label), onSelect = function()
             if Ruin.active and not Ruin.IsDead() then exports.ox_inventory:openInventory('stash', s.id) end
         end }
     end
-    options[#options + 1] = { title = T('Crew'), description = T('Stashes e roupas da crew'), icon = 'users',
-        onSelect = function() CreateThread(function() Ruin.OpenCrew('ruin_stashes') end) end }
-    lib.registerContext({ id = 'ruin_stashes', title = T('Stashes'), menu = menu, options = options })
-    lib.showContext('ruin_stashes')
+    options[#options + 1] = { title = T('Crew'), description = T('Stashes e roupas da crew'),
+        arrow = true, onSelect = function() Ruin.OpenCrew('ruin_stashes') end }
+    Ruin.RegisterMenu({ id = 'ruin_stashes', title = T('Stashes'), menu = menu, options = options })
+    Ruin.ShowMenu('ruin_stashes')
 end
 
 function Ruin.OpenGeneral(npc, openShop)
-    local function run(fn) return function() CreateThread(fn) end end
-    lib.registerContext({ id = 'ruin_geral', title = T('GERAL'), options = {
-        { title = T('Banco'), icon = 'money-bill-wave', onSelect = run(Ruin.OpenBank) },
-        { title = T('Loja'), icon = 'basket-shopping', onSelect = run(openShop) },
-        { title = T('Stashes'), icon = 'box-open', onSelect = run(function() Ruin.OpenStashes('ruin_geral') end) },
-        { title = T('Garagem'), description = T('Os teus carros e os grátis'), icon = 'car-side', onSelect = run(function() Ruin.OpenGarage(npc) end) },
+    Ruin.RegisterMenu({ id = 'ruin_geral', title = T('GERAL'), options = {
+        { title = T('Banco'), onSelect = Ruin.OpenBank },
+        { title = T('Loja'), onSelect = openShop },
+        { title = T('Stashes'), arrow = true, onSelect = function() Ruin.OpenStashes('ruin_geral') end },
+        { title = T('Garagem'), description = T('Os teus carros e os grátis'), arrow = true, onSelect = function() Ruin.OpenGarage(npc, 'ruin_geral') end },
     } })
-    lib.showContext('ruin_geral')
+    Ruin.ShowMenu('ruin_geral')
 end
 
 -- ------------------------------------------------------------------ interior da MAIN e ilha

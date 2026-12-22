@@ -1,17 +1,16 @@
 -- Modo Ruína (client), com a identidade do Clutch.
 -- Safe zones com NPCs (os menus deles estão em client/ruin_npcs.lua), stashes e energético. O inventário (TAB), os
 -- atalhos 1–5 e as malas no chão são do ox_inventory, ligado aqui ao entrar e desligado ao sair (exports setActive).
--- Squads, mercado, crew e perfil no painel J (ping no Z, nomes e barras de vida por cima, blips e HUD) e o chat (T), que
--- só existe aqui. Dentro de veículos não se dispara. O menu da staff está em client/ruin_staff.lua, o stand e a garagem
+-- Os menus são os do inventário (client/ruin_ui.lua): squad (J, client/ruin_squad.lua), crew (client/ruin_crew.lua) e teleporte; as lojas e o banco são
+-- ecrãs do ox_inventory e o marketplace é nosso (client/ruin_market.lua). Aqui estão o ping (Z), os nomes e as barras de vida
+-- por cima, os blips, o HUD e o chat (T), que só existe aqui. Dentro de veículos não se dispara. O menu da staff está em client/ruin_staff.lua, o stand e a garagem
 -- em client/ruin_cars.lua, as farms e o fabrico em client/ruin_work.lua e morrer no chão, revistar, reviver e carregar em client/ruin_body.lua.
--- Os avisos são sempre os nativos do GTA (feed, ajuda no canto e textos 3D); a NUI (web/src/components/Ruin.tsx) só
--- desenha os ecrãs. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
+-- Os avisos são as notificações do Clutch, como no lobby; do GTA só a ajuda no canto ("Pressione E...") e os textos 3D. A NUI
+-- (web/src/components/Ruin.tsx) só desenha os ecrãs. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
 local R = Config.Ruin
 Ruin.active = false
 
-local screen           -- ecrã aberto na NUI: 'shop' | 'teleport' | 'squad' | 'chat' | 'staff' | nil
-local page = 'squad'   -- aba do painel J: 'squad' | 'mercado' | 'crew' | 'perfil'
-local keepInput = false -- painel J: o jogo continua a receber as teclas (anda-se com ele aberto)
+local screen           -- ecrã aberto na NUI: 'market' | 'chat' | 'staff' | nil
 local inSafe, leaving, leaveToken = false, false, 0
 local dead = false
 local falseDeadAt = nil -- desde quando está marcado como morto com o ped vivo (ver slowLoop)
@@ -27,9 +26,6 @@ local tags, squadBlips = {}, {}
 local hudSig
 local near = { labels = {} }
 
--- Teclas que não chegam ao jogo com o painel J aberto.
-local PANEL_CONTROLS = { 1, 2, 3, 4, 5, 6, 18, 24, 25, 26, 29, 36, 38, 46, 47, 51, 58, 69, 73, 79, 80, 85, 92, 106,
-    122, 135, 140, 141, 142, 143, 144, 156, 176, 177, 199, 200, 202, 223, 229, 237, 245, 257, 263, 264, 303, 322, 329, 346 }
 -- As teclas 1–9 e a roda das armas do GTA (TAB): quem escolhe a arma são os atalhos 1–5 do inventário.
 local WEAPON_CONTROLS = { 37, 157, 158, 159, 160, 161, 162, 163, 164, 165 }
 local SCROLL_CONTROLS = { 14, 15, 16, 17 }
@@ -39,20 +35,16 @@ local VEHICLE_FIRE_CONTROLS = { 68, 69, 70, 91, 92, 99, 100, 114, 115, 116, 331,
 local PING_CONTROL = 20   -- Z (INPUT_MULTIPLAYER_INFO): ping da squad, fixo na Ruína
 local CHAT_CONTROL = 245  -- T do chat do FiveM (o chat da Ruína é o nosso, na tecla ruina_chat)
 
--- ------------------------------------------------------------------ avisos nativos do GTA
+-- ------------------------------------------------------------------ avisos
 
-local KIND_COLOUR = { success = '~g~', error = '~r~' }
-
---- Aviso no feed do GTA (por cima do minimapa). kind: 'success' (verde), 'error' (vermelho) ou outro (branco).
+--- Notificação do Clutch (a mesma do lobby e das partidas). kind: 'success', 'error' ou outro (informação).
 function Ruin.Feed(text, kind)
     if type(text) ~= 'string' or text == '' then return end
-    BeginTextCommandThefeedPost('STRING')
-    AddTextComponentSubstringPlayerName((KIND_COLOUR[kind] or '') .. PVP.T(text))
-    EndTextCommandThefeedPostTicker(false, true)
+    PVP.SendUI('notify', { type = (kind == 'success' or kind == 'error') and kind or 'info', text = PVP.T(text) })
 end
 local feed = Ruin.Feed
 
---- Convite para a squad (client/party.lua): na Ruína é um aviso do GTA e aceita-se no menu da squad (J).
+--- Convite para a squad (client/party.lua): na Ruína é um aviso e aceita-se no menu da squad (J).
 function Ruin.Invited(invite)
     local from = type(invite) == 'table' and type(invite.from) == 'table' and invite.from.name
     if type(from) ~= 'string' then return feed('Recebeste um convite para uma squad.') end
@@ -113,7 +105,7 @@ local function loadDict(dict)
     return HasAnimDictLoaded(dict)
 end
 
---- Pede ao servidor; o erro ou a mensagem da resposta aparecem no feed do GTA. Devolve a resposta só se correu bem.
+--- Pede ao servidor; o erro ou a mensagem da resposta aparecem numa notificação. Devolve a resposta só se correu bem.
 local function call(name, data)
     local res = lib.callback.await(name, false, data)
     if type(res) ~= 'table' then
@@ -176,212 +168,58 @@ end
 
 -- ------------------------------------------------------------------ ecrãs da NUI
 
---- Abre um ecrã da NUI. keep: o jogo continua a receber as teclas (painel J: anda-se com ele aberto). cursor = false: sem rato (o chat só precisa do teclado).
-local function openScreen(name, keep, cursor)
-    screen, keepInput = name, keep
+--- Abre um ecrã da NUI. cursor = false: sem rato (o chat só precisa do teclado).
+local function openScreen(name, _, cursor)
+    screen = name
     SetNuiFocus(true, cursor ~= false)
-    SetNuiFocusKeepInput(keep)
+    SetNuiFocusKeepInput(false)
 end
 
 local function closeScreen()
     if not screen then return end
-    screen, keepInput = nil, false
+    screen = nil
     SetNuiFocus(false, false)
-    SetNuiFocusKeepInput(false)
     PVP.SendUI('ruin:close')
 end
 
--- Para o menu da staff (client/ruin_staff.lua).
+--- Fecha os menus e as perguntas (ao morrer e ao sair).
+local function closeMenus()
+    Ruin.HideMenu()
+    lib.closeInputDialog()
+    lib.closeAlertDialog()
+end
+
+-- Para o menu da staff (client/ruin_staff.lua) e o marketplace (client/ruin_market.lua).
 Ruin.OpenScreen, Ruin.CloseScreen, Ruin.MoveTo = openScreen, closeScreen, moveTo
 --- Ecrã aberto: um dos nossos ou o inventário do ox ('inventory').
 function Ruin.Screen() return screen or (LocalPlayer.state.invOpen and 'inventory') or nil end
 function Ruin.IsDead() return dead end
 
---- Dados de uma aba do painel J (mercado, crew ou perfil): vêm do servidor sempre que se abre a aba.
-local function sendPage(p, res)
-    if type(res) ~= 'table' or not res.ok or not Ruin.active then return end
-    if p == 'mercado' then
-        PVP.SendUI('ruin:market', { items = res.items })
-        PVP.SendUI('ruin:myOffers', { items = res.mine, sellable = res.sellable })
-    elseif p == 'crew' then
-        PVP.SendUI('ruin:crew', res.crew)
-    elseif p == 'perfil' then
-        PVP.SendUI('ruin:profile', res.profile)
-    end
-end
-local PAGE_CALLBACK = { mercado = 'pvp:ruin:market', crew = 'pvp:ruin:crew', perfil = 'pvp:ruin:profile' }
-
-local function loadPage(p)
-    local name = PAGE_CALLBACK[p]
-    if not name then return end
-    local res = lib.callback.await(name, false)
-    if screen == 'squad' then sendPage(p, res) end
-end
-
+--- Loja do NPC, no ox_inventory (server/ruin_shop.lua confirma e cobra).
 local function openShop(shopType)
-    if screen then return end
-    local res = call('pvp:ruin:shop', { type = shopType })
-    if not res or not Ruin.active or screen then return end
-    PVP.SendUI('ruin:shop', { type = res.type, items = res.items })
-    openScreen('shop', false)
+    if Ruin.Screen() or dead then return end
+    exports.ox_inventory:openInventory('shop', { type = shopType })
 end
 
--- Mapa do teleporte, desenhado com os dados do próprio jogo (sem imagens): a altura do terreno (heightmap do GTA, que
--- existe para o mapa todo mesmo longe) e a água. Uma letra por célula de MAP.Step metros: '.' água, '0'–'z' terra pela
--- altura. Linhas de cima para baixo = x a descer (leste → oeste); colunas da esquerda para a direita = y a descer
--- (norte → sul): o mapa fica deitado com o norte à esquerda.
-local MAP = R.Map
-local MAP_LEVELS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
-local mapData, mapBuilding = nil, false
-
-local function mapCell(x, y)
-    -- Os natives do GTA querem float: um inteiro do Lua (MinX, Step...) chega ao jogo como outro número e o mapa saía
-    -- só com um retângulo cinzento (só o canto com x e y positivos tinha terra, toda à mesma altura).
-    x, y = x + 0.0, y + 0.0
-    local top = GetHeightmapTopZForPosition(x, y)
-    if not top or top <= 0.5 then return '.' end
-    local water, wz = GetWaterHeightNoWaves(x, y, top + 100.0)
-    if water and wz and wz >= top - 0.5 then return '.' end -- lagos e rios: a água está por cima do fundo
-    local level = math.floor(math.max(0.0, GetHeightmapBottomZForPosition(x, y) or 0.0) / MAP.LevelStep)
-    level = math.max(0, math.min(#MAP_LEVELS - 1, level))
-    return MAP_LEVELS:sub(level + 1, level + 1)
-end
-
---- Faz o mapa aos poucos (meia linha por frame) e guarda-o até sair do jogo. Se o jogo não der a altura do terreno
---- (quase tudo água, quase tudo terra ou terra toda à mesma altura), fica a grelha.
-local function buildMap()
-    if mapData or mapBuilding then return end
-    mapBuilding = true
-    local rows, land, total, budget = {}, 0, 0, 0
-    local heights, kinds = {}, 0 -- alturas diferentes na terra: o mapa a sério tem dezenas
-    local x = MAP.MaxX
-    while x > MAP.MinX do
-        local cells, y = {}, MAP.MaxY
-        while y > MAP.MinY do
-            local c = mapCell(x, y)
-            if c ~= '.' then
-                land = land + 1
-                if not heights[c] then heights[c] = true; kinds = kinds + 1 end
-            end
-            total = total + 1
-            cells[#cells + 1] = c
-            y = y - MAP.Step
-            budget = budget + 1
-            if budget >= 170 then budget = 0; Wait(0) end
-        end
-        rows[#rows + 1] = table.concat(cells)
-        x = x - MAP.Step
-    end
-    mapBuilding = false
-    local share = land / math.max(1, total)
-    if share < 0.05 or share > 0.95 or kinds < 4 then
-        print(('[pvp] ruína: o mapa do teleporte ficou sem terreno (%.0f%% terra, %d alturas); fica a grelha'):format(share * 100, kinds))
-        return
-    end
-    mapData = { minX = MAP.MinX, maxX = MAP.MaxX, minY = MAP.MinY, maxY = MAP.MaxY, rows = rows }
-    if Ruin.active then PVP.SendUI('ruin:map', mapData) end
-end
-
+--- NPC TELEPORTAR: uma linha por safe zone; escolher uma leva logo para lá.
 local function openTeleport()
-    if screen then return end
-    local list = {}
-    for _, z in ipairs(R.SafeZones) do list[#list + 1] = { id = z.id, label = z.label, x = z.x, y = z.y } end
-    PVP.SendUI('ruin:teleport', { locations = list })
-    openScreen('teleport', false)
-    if not mapData then CreateThread(buildMap) end -- ainda não estava feito: aparece quando acabar
+    if Ruin.Screen() or dead then return end
+    local options = {}
+    for _, z in ipairs(R.SafeZones) do
+        options[#options + 1] = { title = z.label, onSelect = function()
+            CreateThread(function()
+                local res = call('pvp:ruin:teleport', { id = z.id })
+                if res and Ruin.active and not dead then moveTo(res.pos) end
+            end)
+        end }
+    end
+    Ruin.RegisterMenu({ id = 'ruin_teleport', title = tr('Teleporte'), options = options })
+    Ruin.ShowMenu('ruin_teleport')
 end
 
 RegisterNUICallback('ruin:close', function(_, cb)
     cb({})
     closeScreen()
-end)
-
--- A escrever (pesquisa, preço) o jogo deixa de receber as teclas.
-RegisterNUICallback('ruin:typing', function(data, cb)
-    cb({})
-    if screen and keepInput then SetNuiFocusKeepInput(not (type(data) == 'table' and data.typing == true)) end
-end)
-
-RegisterNUICallback('ruin:page', function(data, cb)
-    cb({})
-    page = type(data) == 'table' and data.page or 'squad'
-    if screen == 'squad' then loadPage(page) end
-end)
-
--- Lojas dos NPCs ARMAS e CARROS.
-RegisterNUICallback('ruin:shop:buy', function(data, cb)
-    cb({})
-    call('pvp:ruin:shop:buy', data)
-end)
--- Teleporte (NPC TELEPORTAR): só entre safe zones.
-RegisterNUICallback('ruin:teleport:go', function(data, cb)
-    cb({})
-    local res = call('pvp:ruin:teleport', data)
-    if not res or not Ruin.active then return end
-    closeScreen()
-    moveTo(res.pos)
-end)
-
--- Mercado (aba MERCADO do painel J): só se compra e anuncia dentro de uma safe zone.
-local function needSafe()
-    if inSafe then return true end
-    feed('Não estás em uma safe zone', 'error')
-    return false
-end
-RegisterNUICallback('ruin:market:select', function(data, cb)
-    cb({})
-    local res = call('pvp:ruin:market:offers', data)
-    if res and screen == 'squad' then PVP.SendUI('ruin:offers', { item = res.item, items = res.items }) end
-end)
-for _, action in ipairs({ 'buy', 'publish', 'claim', 'delete' }) do
-    RegisterNUICallback('ruin:market:' .. action, function(data, cb)
-        cb({})
-        if needSafe() then call('pvp:ruin:market:' .. action, data) end
-    end)
-end
-RegisterNetEvent('pvp:ruin:market:changed', function()
-    if Ruin.active and screen == 'squad' and page == 'mercado' then loadPage('mercado') end
-end)
-
--- Squad (painel J): convidar, aceitar, sair, expulsar e passar a líder. As squads são os grupos do lobby.
-local function refreshSquad()
-    if screen ~= 'squad' then return end
-    local res = lib.callback.await('pvp:ruin:squad:info', false)
-    if screen == 'squad' and type(res) == 'table' and res.ok then PVP.SendUI('ruin:squadInfo', res.squad) end
-end
-for _, action in ipairs({ 'invite', 'respond', 'leave', 'kick', 'owner' }) do
-    RegisterNUICallback('ruin:squad:' .. action, function(data, cb)
-        cb({})
-        call('pvp:ruin:squad:' .. action, data)
-        refreshSquad()
-    end)
-end
-RegisterNetEvent('pvp:party:update', function()
-    if Ruin.active then refreshSquad() end
-end)
-RegisterNetEvent('pvp:party:invited', function()
-    if Ruin.active then refreshSquad() end -- o convite novo aparece logo no painel aberto
-end)
-
--- Crew (aba Crew do painel J): criar, convidar, aceitar, sair, expulsar, mudar cargos e passar a liderança. As crews
--- ficam gravadas no servidor e não mexem no dano nem nos blips (isso é das squads).
-local function refreshCrew()
-    if screen == 'squad' and page == 'crew' then loadPage('crew') end
-end
-RegisterNUICallback('ruin:crew:create', function(data, cb)
-    local res = call('pvp:ruin:crew:create', data)
-    cb({ ok = res ~= nil }) -- a NUI só limpa o nome escrito se a crew foi criada
-    refreshCrew()
-end)
-for _, action in ipairs({ 'invite', 'respond', 'leave', 'kick', 'rank', 'owner' }) do
-    RegisterNUICallback('ruin:crew:' .. action, function(data, cb)
-        cb({})
-        call('pvp:ruin:crew:' .. action, data)
-        refreshCrew()
-    end)
-end
-RegisterNetEvent('pvp:ruin:crew:changed', function()
-    if Ruin.active then refreshCrew() end
 end)
 
 -- ------------------------------------------------------------------ mapa, NPCs e stashes
@@ -399,7 +237,7 @@ local function createZoneBlips()
             SetBlipColour(blip, 2)
             SetBlipAsShortRange(blip, true)
             BeginTextCommandSetBlipName('STRING')
-            AddTextComponentSubstringPlayerName('Safe zone ' .. z.label)
+            AddTextComponentSubstringPlayerName('Safe zone') -- todas iguais: uma só linha na legenda do mapa
             EndTextCommandSetBlipName(blip)
             zoneBlips[#zoneBlips + 1] = area
             zoneBlips[#zoneBlips + 1] = blip
@@ -541,8 +379,8 @@ local function npcAction(role, npc)
     CreateThread(function()
         if role == 'loja' or role == 'vip' then openShop(role)
         elseif role == 'banco' then Ruin.OpenBank()
-        elseif role == 'mercado' then Ruin.OpenPanel('mercado')
-        elseif role == 'crew' then Ruin.OpenPanel('crew')
+        elseif role == 'mercado' then Ruin.OpenMarket()
+        elseif role == 'crew' then Ruin.OpenCrew()
         elseif role == 'geral' then Ruin.OpenGeneral(npc, function() openShop('loja') end)
         elseif role == 'stand' then Ruin.OpenStand(npc)
         elseif role == 'teleportar' then openTeleport()
@@ -607,31 +445,7 @@ local function stopEnergy()
     SetRunSprintMultiplierForPlayer(PlayerId(), 1.0)
 end
 
--- ------------------------------------------------------------------ squads (painel J, ping Z, nomes, blips e HUD)
-
---- Painel da squad (J): os membros com a vida e o colete, os convites, convidar pelo ID ou da lista de quem está na
---- Ruína, sair, e para o líder expulsar e passar a líder.
-local function openSquad(tab)
-    if Ruin.Screen() or dead then return end
-    local res = lib.callback.await('pvp:ruin:squad:info', false)
-    local info = type(res) == 'table' and res.ok and res.squad
-    if not info or not Ruin.active or Ruin.Screen() or dead then return end
-    page = tab or 'squad'
-    PVP.SendUI('ruin:squadInfo', info)
-    PVP.SendUI('ruin:squadOpen', { page = page })
-    openScreen('squad', true)
-    if page ~= 'squad' then loadPage(page) end
-end
-Ruin.OpenPanel = openSquad -- os NPCs MARKETPLACE e CREW abrem o painel já na aba deles
-RegisterCommand('ruina_squad', function()
-    if not Ruin.active then return end
-    if screen == 'squad' then return closeScreen() end
-    if not busy then
-        busy = true
-        CreateThread(function() openSquad(); busy = false end)
-    end
-end, false)
-RegisterKeyMapping('ruina_squad', 'Ruína: painel da squad', 'keyboard', 'J')
+-- ------------------------------------------------------------------ squads (ping Z, nomes, blips e HUD)
 
 --- Z: marca para onde se aponta. Com squad vai para todos (pelo servidor); sozinho só se vê aqui.
 local function ping()
@@ -735,6 +549,7 @@ local function onDeath(attacker, weaponHash)
     TriggerServerEvent('pvp:ruin:died') -- o servidor confirma pela vida do ped e manda renascer
     PVP.SendUI('ruin:progress', false)
     closeScreen()
+    closeMenus()
 end
 
 AddEventHandler('gameEventTriggered', function(name, args)
@@ -855,9 +670,6 @@ local function frameLoop()
         HideHudComponentThisFrame(20)
         DisableControlAction(0, CHAT_CONTROL, true) -- o chat do FiveM não abre: o da Ruína é o nosso (T)
         DisableControlAction(0, PING_CONTROL, true)
-        if screen and keepInput then
-            for _, c in ipairs(PANEL_CONTROLS) do DisableControlAction(0, c, true) end
-        end
         if not dead and not Ruin.Screen() then
             if IsDisabledControlJustPressed(0, PING_CONTROL) and not IsPauseMenuActive() then ping() end
             for _, l in ipairs(near.labels) do text3d(l.x, l.y, l.z, l.text, 2.25) end
@@ -946,7 +758,7 @@ end
 local function start(res)
     PVP.CloseLobby()
     Ruin.active = true
-    screen, page, keepInput = nil, 'squad', false
+    screen = nil
     inSafe, leaving, dead, busy = false, false, false, false
     leaveToken = leaveToken + 1
     squad, near, hudSig = {}, { labels = {} }, nil
@@ -954,7 +766,7 @@ local function start(res)
     -- Menu da staff (F9, client/ruin_staff.lua); o servidor confirma cada ação. Aceita 1: é o que o IsPlayerAceAllowed
     -- devolve (natives BOOL dão 1 ou false), caso um servidor antigo o mande assim.
     Ruin.staff = res.staff == true or res.staff == 1
-    PVP.SendUI('ruin:start', { links = type(res.links) == 'table' and res.links or {}, staff = Ruin.staff })
+    PVP.SendUI('ruin:start', { staff = Ruin.staff })
     Ruin.LoadInterior()
     local ped = moveTo(res.spawn, isDead(PlayerPedId()))
     setupPed(ped)
@@ -972,11 +784,6 @@ local function start(res)
     setDamage(true)
     CreateThread(frameLoop)
     CreateThread(slowLoop)
-    if mapData then
-        PVP.SendUI('ruin:map', mapData)
-    else
-        SetTimeout(8000, function() if Ruin.active then buildMap() end end) -- o mapa do teleporte faz-se em fundo
-    end
 end
 
 function Ruin.Stop()
@@ -988,6 +795,7 @@ function Ruin.Stop()
     if Ruin.StaffStop then Ruin.StaffStop() end -- noclip e espectar da staff (client/ruin_staff.lua)
     if Ruin.CloseCars then Ruin.CloseCars() end -- stand e test drive (client/ruin_cars.lua)
     closeScreen()
+    closeMenus()
     setInventory(false)
     Ruin.CrewStop()
     removeZoneNpcs()

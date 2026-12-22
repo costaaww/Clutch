@@ -22,6 +22,7 @@ import { useGridHotkeys } from '../../hooks/useGridHotkeys';
 const Inventory: React.FC = () => {
   const [inventoryVisible, setInventoryVisible] = useState(false);
   const dispatch = useAppDispatch();
+  const clear = useAppSelector((state) => state.inventory.rightInventory.type === 'menu' && !!state.inventory.rightInventory.clear);
   const uiTooltip = useAppSelector((state) => state.inventory.grid.tooltip);
   const uiContextMenu = useAppSelector((state) => state.inventory.grid.contextMenu);
 
@@ -57,7 +58,7 @@ const Inventory: React.FC = () => {
   return (
     <>
       <Fade in={inventoryVisible}>
-        <div className="inventory-wrapper">
+        <div className={`inventory-wrapper${clear ? ' inventory-wrapper-clear' : ''}`}>
           <div className="inventory-panel-holder">
             <HotbarPanel />
             <div className="inventory-panel">

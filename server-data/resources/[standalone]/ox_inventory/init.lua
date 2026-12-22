@@ -84,8 +84,31 @@ if IsDuplicityVersion() then
     for i = 1, #accounts do
         server.accounts[accounts[i]] = 0
     end
+
+    ---Os avisos aparecem com as notificações do recurso pvp (ver o lado do cliente, em baixo).
+    ---@diagnostic disable-next-line: duplicate-set-field
+    function lib.notify(playerId, data) TriggerClientEvent('ox_inventory:notify', playerId, data) end
 else
     PlayerData = {}
+
+    local lastText, lastAt = nil, 0
+
+    ---Os avisos do inventário são os mesmos do resto do servidor (evento pvp:notify), e não os do ox_lib.
+    ---@diagnostic disable-next-line: duplicate-set-field
+    function lib.notify(data)
+        local text = data and (data.description or data.title)
+
+        if type(text) ~= 'string' or text == '' then return end
+
+        -- o mesmo aviso repetido (carregar várias vezes na mesma tecla) só aparece uma vez
+        if text == lastText and GetGameTimer() - lastAt < 1000 then return end
+
+        lastText, lastAt = text, GetGameTimer()
+        TriggerEvent('pvp:notify', (data.type == 'success' or data.type == 'error') and data.type or 'info', text)
+    end
+
+    RegisterNetEvent('ox_inventory:notify', function(data) lib.notify(data) end)
+
     client = {
         player = lib.player:new(-1),
         autoreload = GetConvarBool('inventory:autoreload', false),

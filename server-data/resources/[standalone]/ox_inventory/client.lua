@@ -186,10 +186,11 @@ local function buildMenuInventory(menu)
 			description = option.description,
 			icon = option.icon,
 			disabled = option.disabled or nil,
+			readOnly = option.readOnly or nil,
 		}
 	end
 
-	return { type = 'menu', id = menu.id or 'menu', label = menu.label or 'Menu', slots = 0, items = {}, menu = options }
+	return { type = 'menu', id = menu.id or 'menu', label = menu.label or 'Menu', slots = 0, items = {}, menu = options, clear = menu.clear or nil }
 end
 
 ---Garagem (lista de veículos no inventário secundário).
@@ -537,7 +538,8 @@ function client.openInventory(inv, data)
     SetNuiFocusKeepInput(true)
     closeTrunk()
 
-    if client.screenblur then Utils.blurIn() end
+    -- menu com `clear`: vê-se o jogo por trás (sem desfoque nem o inventário do jogador ao lado)
+    if client.screenblur and not right?.clear then Utils.blurIn() end
 
     currentInventory = right or defaultInventory
     left.items = PlayerData.inventory
@@ -555,7 +557,7 @@ function client.openInventory(inv, data)
         }
     })
 
-    if inv and not currentInventory.coords and inv ~= 'container' and inv ~= 'glovebox' then
+    if inv and not currentInventory.coords and not currentInventory.clear and inv ~= 'container' and inv ~= 'glovebox' then
         currentInventory.coords = GetEntityCoords(playerPed)
     end
 
@@ -1400,7 +1402,7 @@ RegisterNUICallback('menuSelect', function(data, cb)
 
 	local option = menuData.options[tonumber(data.index)]
 
-	if not option or option.disabled then return end
+	if not option or option.disabled or option.readOnly then return end
 
 	-- "Voltar" (adicionado automaticamente nos submenus)
 	if option._back then return showMenu(option._back) end
@@ -1421,6 +1423,13 @@ RegisterNUICallback('menuSelect', function(data, cb)
 
 	local p = menuPromise
 	menuPromise, menuData = nil, nil
+
+	-- quem abriu vai mostrar outro menu a seguir: o painel fica aberto
+	if option.keepOpen then
+		if p then p:resolve(value) end
+
+		return
+	end
 
 	client.closeInventory()
 
@@ -1604,20 +1613,6 @@ local function bankCall(name, ...)
 	local ok, key, state = lib.callback.await(name, false, ...)
 
 	bankBusy = false
-
-	-- atualiza a barra do topo do inventário (💳 banco | job | 💼 sociedade) com os saldos novos
-	if state then
-		local over = {}
-
-		for _, account in ipairs(state.accounts or {}) do
-			if account.type == 'personal' then over.bank = account.balance
-			elseif account.type == 'society' then over.society = account.balance end
-		end
-
-		local label = buildPlayerHeader(over)
-
-		if label then SendNUIMessage({ action = 'setLeftLabel', data = label }) end
-	end
 
 	return { ok = ok and true or false, message = key and locale(key) or nil, state = state }
 end

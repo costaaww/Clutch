@@ -28,6 +28,8 @@ export type MenuOption = {
   description?: string;
   icon?: string;
   disabled?: boolean;
+  /** só para ler: não se carrega, mas não fica apagada */
+  readOnly?: boolean;
 };
 
 export type GarageVehicle = {
@@ -117,6 +119,8 @@ export type Inventory = {
   index?: number;
   /** type 'menu': opções (botões) do menu */
   menu?: MenuOption[];
+  /** type 'menu': mostra só o menu, encostado à direita, com o jogo à vista */
+  clear?: boolean;
   /** type 'garage': veículos do jogador */
   garage?: { vehicles: GarageVehicle[]; isPound: boolean };
   /** type 'bank': contas e movimentos do jogador */

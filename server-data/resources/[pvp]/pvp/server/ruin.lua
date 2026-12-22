@@ -3,7 +3,7 @@
 -- cargos), perfil e NPCs. Ver shared/ruin.lua (Config.Ruin).
 -- O inventário, o dinheiro da mão, os stashes e as malas no chão são do ox_inventory (server/ruin_inv.lua). O banco está
 -- em server/ruin_bank.lua, o stand e a garagem em server/ruin_cars.lua e a staff em server/ruin_staff.lua.
--- Os avisos vão para o client como texto e aparecem com as notificações nativas do GTA (nunca na NUI).
+-- Os avisos vão para o client como texto e aparecem com as notificações do Clutch (as do lobby e das partidas).
 local R = Config.Ruin
 local T = Config.Text
 local ITEMS = Ruin.Items
@@ -76,6 +76,7 @@ CreateThread(function()
         identifier VARCHAR(64) NOT NULL PRIMARY KEY,
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     )]])
+    ensureColumn('pvp_ruin_start', 'kit', 'kit TINYINT NOT NULL DEFAULT 0') -- 1 = já recebeu o kit inicial
     -- state: open (à venda), sold (vendida, à espera de o vendedor resgatar), claimed, cancelled.
     -- ox = 1: ofertas do inventário novo. As antigas (0) ficam guardadas e não aparecem.
     ensureColumn('pvp_ruin_market', 'state', "state VARCHAR(10) NOT NULL DEFAULT 'open'")
@@ -88,7 +89,7 @@ CreateThread(function()
                 price = math.tointeger(tonumber(row.price)) or 1, sold = row.state == 'sold' }
         end
     end
-    -- Crews (aba Crew): o nome não se repete (a comparação ignora maiúsculas) e cada jogador só está numa.
+    -- Crews: o nome não se repete (a comparação ignora maiúsculas) e cada jogador só está numa.
     -- role: -1 Recruta, 0 Membro, 1 Sub-Líder, 2 Líder.
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS pvp_ruin_crews (
         id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -124,7 +125,7 @@ end)
 local function load(identifier, name)
     local row = MySQL.single.await('SELECT kills, deaths FROM pvp_ruin WHERE identifier = ?', { identifier })
     if not row then
-        MySQL.insert.await('INSERT INTO pvp_ruin (identifier, `name`, version) VALUES (?, ?, 3)', { identifier, name })
+        MySQL.insert.await('INSERT INTO pvp_ruin (identifier, `name`, version, bank) VALUES (?, ?, 3, ?)', { identifier, name, R.StartBank })
         return { kills = 0, deaths = 0, first = true }
     end
     return { kills = tonumber(row.kills) or 0, deaths = tonumber(row.deaths) or 0 }
@@ -207,7 +208,7 @@ local function sameSquad(a, b)
     return pa ~= nil and pa == Party.Get(b) and #pa.members > 1
 end
 
---- O painel da squad (J): a squad do lobby com quem está na Ruína, os convites e quem se pode convidar.
+--- O menu da squad (J): a squad do lobby com quem está na Ruína, os convites e quem se pode convidar.
 local function squadPayload(src)
     local party = Party.Get(src)
     local members, inParty = {}, {}
@@ -291,16 +292,11 @@ local function crewOnline(c)
     return out
 end
 
---- Aviso do GTA aos membros de c que estão na Ruína (menos ao identifier except).
+--- Aviso aos membros de c que estão na Ruína (menos ao identifier except).
 local function crewNotify(c, text, except)
     for src, identifier in pairs(crewOnline(c)) do
         if identifier ~= except then notify(src, text) end
     end
-end
-
---- Quem da crew está na Ruína e tem a aba Crew aberta volta a pedi-la.
-local function crewChanged(c)
-    for src in pairs(crewOnline(c)) do TriggerClientEvent('pvp:ruin:crew:changed', src) end
 end
 
 --- Convites por responder (os expirados e os de crews desfeitas saem).
@@ -317,7 +313,7 @@ local function crewInvitesOf(identifier)
     return out
 end
 
---- A aba Crew: a minha crew (nome, o meu cargo, os membros com o estado), quem posso convidar e os convites que recebi.
+--- O menu da crew: a minha crew (nome, o meu cargo, os membros com o estado), quem posso convidar e os convites que recebi.
 --- Os membros vão pelo ID permanente (pid), nunca pelo identifier. Sem name: não estou numa crew.
 local function crewPayload(st)
     local c, me = crewMember(st.identifier)
@@ -354,7 +350,6 @@ local function crewSeen(st)
         m.name, m.pid = st.name, st.pid
         MySQL.update('UPDATE pvp_ruin_crew_members SET pid = ?, `name` = ? WHERE identifier = ?', { st.pid, st.name, st.identifier })
     end
-    crewChanged(c)
 end
 
 -- ------------------------------------------------------------------ NPCs (posições mudadas pela staff)
@@ -369,12 +364,6 @@ end
 
 SetRoutingBucketPopulationEnabled(R.Bucket, false)
 SetRoutingBucketEntityLockdownMode(R.Bucket, 'inactive') -- os carros da garagem são criados pelo client
-
-local function links()
-    local tebex = Config.TebexStore
-    if type(tebex) ~= 'string' or tebex:find('a-tua-loja', 1, true) then tebex = nil end -- loja ainda por configurar
-    return { discord = R.Discord, tebex = tebex }
-end
 
 lib.callback.register('pvp:ruin:enter', function(src)
     local p = PVP.Players[src]
@@ -403,10 +392,11 @@ lib.callback.register('pvp:ruin:enter', function(src)
         if players[src] ~= st then return end
         pushSquads()
         I.Prepare(src, st.identifier)
+        I.StartKit(src, st)
         if st.first then notify(src, ('Bem-vindo à Ruína. Tens $%s no banco.'):format(fmt(R.StartBank)), 'success') end
     end)
     local z = R.SafeZones[1]
-    return { ok = true, spawn = { x = z.x, y = z.y, z = z.z, h = z.h }, npcs = npcPos, links = links(),
+    return { ok = true, spawn = { x = z.x, y = z.y, z = z.z, h = z.h }, npcs = npcPos,
         staff = Admin.IsMod(src) }
 end)
 
@@ -438,8 +428,6 @@ local function leave(src, st, dropped)
         Party.Push(Party.Get(src))
     end
     pushSquads()
-    local c = crewMember(st.identifier)
-    if c then crewChanged(c) end
 end
 
 local function inCombat(st, t)
@@ -493,69 +481,6 @@ local function itemOf(data)
 end
 
 
--- ------------------------------------------------------------------ lojas (Config.Ruin.Shops)
-
-local shopping = {} -- [src] = true enquanto uma compra está a ser feita
-
---- O jogador pode usar esta loja? (numa safe zone, ao pé de um dos NPCs dela). Devolve o estado e a loja, ou nil e o erro.
-local function atShop(src, data, key, ms)
-    local st, err = guard(src, key, ms)
-    if not st then return nil, err end
-    local id = type(data) == 'table' and data.type
-    local shop = type(id) == 'string' and R.Shops[id]
-    if not shop then return nil, fail('Algo de errado aconteceu') end
-    if st.dead or not st.safe then return nil, fail('Não estás em uma safe zone') end
-    for _, role in ipairs(shop.roles) do
-        if nearRole(src, role, 6.0) then return st, shop, id end
-    end
-    return nil, fail('Estás demasiado longe.')
-end
-
-lib.callback.register('pvp:ruin:shop', function(src, data)
-    local st, shop, id = atShop(src, data, 'shop', 300)
-    if not st then return shop end
-    local items = {}
-    for _, e in ipairs(shop.items) do
-        local it = ITEMS[e[1]]
-        items[#items + 1] = { name = it.name, label = it.label, price = e[2], coin = shop.coin, max = it.type == 'consumivel' and 100 or 10 }
-    end
-    return { ok = true, type = id, items = items }
-end)
-
-lib.callback.register('pvp:ruin:shop:buy', function(src, data)
-    local st, shop, id = atShop(src, data, 'shop:buy', 250)
-    if not st then return shop end
-    local name = itemOf(data)
-    local price = name and Ruin.ShopPrice(id, name)
-    if not price then return fail('Algo de errado aconteceu') end
-    if shopping[src] then return fail(T.TooFast) end
-    local n = count(data, ITEMS[name].type == 'consumivel' and 100 or 10)
-    local total = price * n
-    if not I.Fits(src, name, n) then return fail('Não tens espaço suficiente') end
-    shopping[src] = true
-    local ok, res = pcall(function()
-        local refund
-        if shop.coin == 'coins' then
-            refund = Ruin.Server.chargeCoins(src, total, ('ruin-item:%s:%d'):format(name, n))
-            if not refund then return fail('Não tens Coins suficientes.') end
-        else
-            if not I.TakeMoney(src, total) then return fail('Não tens dinheiro para isso') end
-            refund = function() I.AddMoney(src, total) end
-        end
-        if players[src] ~= st or not I.Add(src, name, n) then
-            refund()
-            return fail('Não tens espaço suficiente')
-        end
-        return { ok = true, message = 'Compra feita com sucesso' }
-    end)
-    shopping[src] = nil
-    if not ok then
-        print(('[pvp] ruína: erro na loja: %s'):format(tostring(res)))
-        return fail(T.ServerError)
-    end
-    return res
-end)
-
 -- ------------------------------------------------------------------ teleporte
 
 lib.callback.register('pvp:ruin:teleport', function(src, data)
@@ -571,12 +496,16 @@ end)
 
 local function marketRows()
     local counts = {}
+    local lowest = {}
     for _, o in pairs(market) do
-        if not o.sold then counts[o.item] = (counts[o.item] or 0) + 1 end
+        if not o.sold then
+            counts[o.item] = (counts[o.item] or 0) + 1
+            lowest[o.item] = math.min(lowest[o.item] or o.price, o.price)
+        end
     end
     local rows = {}
     for _, it in ipairs(Ruin.MarketList) do
-        rows[#rows + 1] = { item = it.name, label = it.label, type = it.type == 'weapon' and 'arma' or 'carro', offers = counts[it.name] or 0 }
+        rows[#rows + 1] = { item = it.name, label = it.label, type = it.type == 'weapon' and 'arma' or 'carro', offers = counts[it.name] or 0, price = lowest[it.name] }
     end
     return rows
 end
@@ -614,7 +543,8 @@ lib.callback.register('pvp:ruin:market', function(src)
     for _, e in ipairs(I.List(src)) do
         if ITEMS[e.name].maxPrice then sellable[#sellable + 1] = e end
     end
-    return { ok = true, items = marketRows(), mine = myOffers(st), sellable = sellable }
+    return { ok = true, items = marketRows(), mine = myOffers(st), sellable = sellable, bank = Ruin.Bank.Get(st.identifier),
+        safe = st.safe ~= nil and st.safe ~= false }
 end)
 
 lib.callback.register('pvp:ruin:market:offers', function(src, data)
@@ -707,7 +637,7 @@ lib.callback.register('pvp:ruin:market:delete', function(src, data)
     return { ok = true, message = 'Oferta apagada', kind = 'error' }
 end)
 
--- ------------------------------------------------------------------ squad (painel J) e perfil
+-- ------------------------------------------------------------------ squad (menu J)
 
 lib.callback.register('pvp:ruin:squad:info', function(src)
     local st, err = guard(src, 'squad', 150)
@@ -715,7 +645,7 @@ lib.callback.register('pvp:ruin:squad:info', function(src)
     return { ok = true, squad = squadPayload(src) }
 end)
 
---- Convidar para a squad (no painel J, com o source da lista ou com o ID permanente).
+--- Convidar para a squad (no menu J, com o source da lista ou com o ID permanente).
 lib.callback.register('pvp:ruin:squad:invite', function(src, data)
     local st, err = guard(src, 'squad:invite', 500)
     if not st then return err end
@@ -757,7 +687,7 @@ for action, partyAction in pairs({ leave = 'leave', kick = 'kick', owner = 'prom
     end)
 end
 
--- ------------------------------------------------------------------ crew (aba Crew do painel J)
+-- ------------------------------------------------------------------ crew (menu da crew)
 
 lib.callback.register('pvp:ruin:crew', function(src)
     local st, err = guard(src, 'crew', 150)
@@ -813,8 +743,7 @@ lib.callback.register('pvp:ruin:crew:invite', function(src, data)
     if crewOf[ts.identifier] then return fail('Esse jogador já está numa crew.') end
     crewInvites[ts.identifier] = crewInvites[ts.identifier] or {}
     crewInvites[ts.identifier][c.id] = { from = st.name, expires = os.time() + R.CrewInviteMinutes * 60 }
-    notify(target, ('%s convidou-te para a crew %s. Aceita na aba Crew do painel da squad (J).'):format(st.name, c.name))
-    TriggerClientEvent('pvp:ruin:crew:changed', target)
+    notify(target, ('%s convidou-te para a crew %s. Aceita no menu da squad (J).'):format(st.name, c.name))
     return { ok = true, message = ('Convite enviado a %s.'):format(ts.name) }
 end)
 
@@ -836,7 +765,6 @@ lib.callback.register('pvp:ruin:crew:respond', function(src, data)
         ON DUPLICATE KEY UPDATE crew_id = VALUES(crew_id), pid = VALUES(pid), `name` = VALUES(`name`), role = VALUES(role)]],
         { st.identifier, c.id, st.pid, st.name, ROOKIE })
     crewNotify(c, ('%s entrou na crew.'):format(st.name), st.identifier)
-    crewChanged(c)
     return { ok = true, message = ('Entraste na crew %s.'):format(c.name) }
 end)
 
@@ -859,7 +787,6 @@ lib.callback.register('pvp:ruin:crew:leave', function(src)
         return { ok = true, message = ('A crew %s foi desfeita.'):format(c.name), kind = 'info' }
     end
     crewNotify(c, ('%s saiu da crew.'):format(st.name))
-    crewChanged(c)
     return { ok = true, message = ('Saíste da crew %s.'):format(c.name), kind = 'info' }
 end)
 
@@ -877,11 +804,9 @@ lib.callback.register('pvp:ruin:crew:kick', function(src, data)
     for s, o in pairs(players) do
         if o.identifier == identifier then
             notify(s, ('Foste expulso da crew %s.'):format(c.name), 'error')
-            TriggerClientEvent('pvp:ruin:crew:changed', s)
         end
     end
     crewNotify(c, ('%s foi expulso da crew.'):format(m.name), st.identifier)
-    crewChanged(c)
     return { ok = true, message = ('%s foi expulso da crew.'):format(m.name), kind = 'info' }
 end)
 
@@ -902,7 +827,6 @@ lib.callback.register('pvp:ruin:crew:rank', function(src, data)
     m.role = role
     MySQL.update('UPDATE pvp_ruin_crew_members SET role = ? WHERE identifier = ?', { role, identifier })
     crewNotify(c, ('%s passou a ' .. CREW_RANK[role] .. ' da crew.'):format(m.name))
-    crewChanged(c)
     return OK
 end)
 
@@ -919,7 +843,6 @@ lib.callback.register('pvp:ruin:crew:owner', function(src, data)
     MySQL.update('UPDATE pvp_ruin_crew_members SET role = ? WHERE identifier = ?', { LEADER, identifier })
     MySQL.update('UPDATE pvp_ruin_crew_members SET role = ? WHERE identifier = ?', { SUBLEADER, st.identifier })
     crewNotify(c, ('%s é o novo líder da crew.'):format(m.name))
-    crewChanged(c)
     return OK
 end)
 
@@ -935,11 +858,27 @@ RegisterNetEvent('pvp:ruin:marker', function(x, y, z, netId)
     end
 end)
 
-lib.callback.register('pvp:ruin:profile', function(src)
-    local st, err = guard(src, 'profile', 150)
+--- Mudar o nome da crew (só o líder).
+lib.callback.register('pvp:ruin:crew:rename', function(src, data)
+    local st, err = guard(src, 'crew:rename', 2000)
     if not st then return err end
-    local kd = st.deaths > 0 and st.kills / st.deaths or st.kills
-    return { ok = true, profile = { money = I.Money(src), kills = st.kills, deaths = st.deaths, kd = (('%.2f'):format(kd):gsub('%.?0+$', '')) } }
+    local c, me = crewMember(st.identifier)
+    if not c then return fail('Não estás numa crew.') end
+    if me.role ~= LEADER then return fail('Só o líder pode mudar o nome da crew.') end
+    local name, why = Ruin.CleanCrewName(type(data) == 'table' and data.name)
+    if not name then return fail(why) end
+    local key = name:lower()
+    for _, o in pairs(crews) do
+        if o ~= c and o.name:lower() == key then return fail('Já existe uma crew com esse nome.') end
+    end
+    if creating[key] then return fail('Já existe uma crew com esse nome.') end
+    creating[key] = true
+    local ok, done = pcall(MySQL.update.await, 'UPDATE pvp_ruin_crews SET `name` = ? WHERE id = ?', { name, c.id })
+    creating[key] = nil
+    if not ok or not done then return fail('Já existe uma crew com esse nome.') end -- a base de dados também não deixa repetir (acentos)
+    c.name = name
+    crewNotify(c, ('A crew chama-se agora %s.'):format(name), st.identifier)
+    return { ok = true, message = ('A crew chama-se agora %s.'):format(name) }
 end)
 
 -- ------------------------------------------------------------------ chat (só na Ruína, tecla T)
