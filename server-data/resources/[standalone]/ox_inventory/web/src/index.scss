@@ -15,7 +15,7 @@ $containerSize: calc(#{$gridRows} * #{$gridSize + 0.22vh} + #{$gridRows} * #{$gr
 
 // Tamanho de uma célula da grelha (1x1). Usa o menor entre vh e vw para funcionar em ecrãs largos e estreitos.
 :root {
-  --cell: min(11.6vh, 6.6vw);
+  --cell: min(9.9vh, 5.63vw);
   --cell-gap: 2px;
 }
 
@@ -731,7 +731,7 @@ p {
   box-sizing: border-box;
   width: calc(var(--cols, 5) * var(--cell) + (var(--cols, 5) - 1) * 0.45vh);
   // grelha + barra de título (3.4vh) + espaço (0.6vh)
-  height: calc(var(--rows, 4) * var(--cell) + (var(--rows, 4) - 1) * 0.45vh + 4vh);
+  height: calc(var(--rows, 5) * var(--cell) + (var(--rows, 5) - 1) * 0.45vh + 4vh);
 
   > * {
     flex-shrink: 0;
@@ -850,71 +850,123 @@ p {
   }
 }
 
-// coluna central: da mesma altura dos painéis
+// coluna central: a do ox_inventory de origem (quantidade, usar e dar compactos a meio da coluna)
 .inventory-control {
   display: flex;
-  flex-direction: column;
-  gap: 0.6vh;
-  width: 11vh;
-  flex: none;
+
+  .inventory-control-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .inventory-control-input {
+    transition: 200ms;
+    padding: 16px 8px;
+    border-radius: 2.5%;
+    font-family: $mainFont;
+    font-size: 16px;
+    text-align: center;
+    outline: none;
+    border: none;
+    color: #fff;
+    background-color: $secondaryColor;
+    &:focus-within {
+      background-color: $secondaryColorDark;
+    }
+  }
+
+  .inventory-control-button {
+    font-size: 14px;
+    color: #fff;
+    background-color: $secondaryColor;
+    transition: 200ms;
+    padding: 12px 8px;
+    border-radius: 2.5%;
+    border: none;
+    text-transform: uppercase;
+    font-family: $mainFont;
+    width: 100%;
+    font-weight: 500;
+    &:hover {
+      background-color: $secondaryColorDark;
+    }
+  }
 }
 
-.inventory-control-title,
-.inventory-control-input,
-.inventory-control-button {
-  box-sizing: border-box;
-  width: 100%;
-  border: none;
-  border-radius: 0.5vh;
+.inventory-control {
   background: $slotBg;
-  color: #fff;
-  font-size: 1.2vh;
-  font-weight: 600;
-  text-align: center;
-  text-transform: uppercase;
-}
-
-.inventory-control-title {
-  flex: none;
-  display: flex;
+  border-radius: 0.5vh;
+  min-width: 15vh;
+  padding: 0 1.2vh;
   align-items: center;
-  justify-content: center;
-  height: 3.4vh;
-}
 
-.inventory-control-input {
-  flex: none;
-  height: 5.6vh;
-  font-size: 2vh;
-  outline: none;
+  .inventory-control-wrapper {
+    gap: 1vh;
+    width: 100%;
+  }
 
-  &:focus-within {
-    background: rgba(0, 0, 0, 0.4);
+  .inventory-control-input,
+  .inventory-control-button {
+    font-family: $uiFont;
+    font-size: 1.4vh;
+    border-radius: 0.5vh;
+    background-color: $slotBg;
+    padding: 1.2vh 0.8vh;
+    box-sizing: border-box;
+    width: 100%;
+    text-transform: uppercase;
+  }
+
+  .inventory-control-input {
+    font-size: 1.6vh;
+    border-bottom: 2px solid rgba(255, 255, 255, 0.35);
+    &:focus-within {
+      background-color: rgba(0, 0, 0, 0.4);
+      border-bottom-color: #fff;
+    }
+  }
+
+  .inventory-control-button:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+    box-shadow: $slotHoverRing;
   }
 }
 
-.inventory-control-button {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1vh;
-  transition: background-color 0.2s;
+.inventory-control {
+  min-width: 9vh;
+  padding: 0 0.6vh;
 
-  svg {
-    width: 3.6vh;
-    height: 3.6vh;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    opacity: 0.75;
+  .inventory-control-wrapper {
+    gap: 0.6vh;
   }
 
-  &:hover {
-    background: rgba(255, 255, 255, 0.16);
+  .inventory-control-input,
+  .inventory-control-button {
+    font-size: 1.1vh;
+    padding: 0.8vh 0.4vh;
+  }
+
+  .inventory-control-input {
+    font-size: 1.25vh;
+    text-align: center;
+  }
+}
+
+.inventory-control {
+  min-width: 11vh;
+
+  .inventory-control-input {
+    border: none;
+    border-bottom: none;
+    width: 10vh;
+    box-sizing: border-box;
+  }
+
+  .inventory-control-button {
+    width: 10vh;
   }
 }
 

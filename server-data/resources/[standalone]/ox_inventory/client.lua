@@ -791,12 +791,12 @@ local function loadClip(item, data)
 	local hash = currentWeapon.hash
 	local slot = currentWeapon.slot
 
-	local ok = lib.progressBar({
+	local ok = (cfg.loadTime <= 0 or lib.progressBar({
 		duration = cfg.loadTime,
 		label = locale('loading_clip', data.label),
 		canCancel = true,
 		disable = { combat = true },
-	}) and currentWeapon and currentWeapon.slot == slot and not PlayerData.dead
+	})) and currentWeapon and currentWeapon.slot == slot and not PlayerData.dead
 
 	if ok then
 		-- sincroniza primeiro o estado real da arma (total e carregador)
