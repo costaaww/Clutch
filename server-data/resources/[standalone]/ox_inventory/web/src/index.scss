@@ -15,8 +15,12 @@ $containerSize: calc(#{$gridRows} * #{$gridSize + 0.22vh} + #{$gridRows} * #{$gr
 
 // Tamanho de uma célula da grelha (1x1). Usa o menor entre vh e vw para funcionar em ecrãs largos e estreitos.
 :root {
-  --cell: min(9.9vh, 5.63vw);
-  --cell-gap: 2px;
+  // em 1920x1080: slots de 100 px com 2 px entre eles
+  --cell: min(9.26vh, 5.21vw);
+  --cell-gap: 0.19vh;
+  // barra de título de cada painel e o espaço até à grelha
+  --head: 2.8vh;
+  --head-gap: 0.4vh;
 }
 
 body {
@@ -313,6 +317,12 @@ body.inv-dragging {
   transition: transform 160ms ease;
 }
 
+// com preço em cima (lojas): imagem mais pequena e mais abaixo, para não tocar no preço
+.inventory-slot-priced .item-image {
+  top: 48%;
+  padding: calc(var(--cell) * 0.235);
+}
+
 // inventory slots
 .inventory-slot {
   box-sizing: border-box;
@@ -415,7 +425,7 @@ body.inv-dragging {
   display: flex;
   align-items: center;
   gap: 0.2vh;
-  font-size: 1.35vh;
+  font-size: 1.2vh;
   color: #2ecc71;
 
   img {
@@ -716,8 +726,8 @@ p {
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  gap: 0.6vh;
-  padding: 0.8vh;
+  gap: 2.4vh;
+  padding: 0.6vh;
   border-radius: 0.5vh;
   background: $panelBg;
   box-shadow: rgba(0, 0, 0, 0.34) 0 0 20px;
@@ -729,9 +739,8 @@ p {
 // painéis da direita (menu, banco, mercado, garagem, bancada): do tamanho certo da grelha do jogador
 %side-panel {
   box-sizing: border-box;
-  width: calc(var(--cols, 5) * var(--cell) + (var(--cols, 5) - 1) * 0.45vh);
-  // grelha + barra de título (3.4vh) + espaço (0.6vh)
-  height: calc(var(--rows, 5) * var(--cell) + (var(--rows, 5) - 1) * 0.45vh + 4vh);
+  width: calc(var(--cols, 5) * var(--cell) + (var(--cols, 5) - 1) * var(--cell-gap));
+  height: calc(var(--rows, 4) * var(--cell) + (var(--rows, 4) - 1) * var(--cell-gap) + var(--head) + var(--head-gap));
 
   > * {
     flex-shrink: 0;
@@ -740,15 +749,17 @@ p {
 
 // cada inventário: barra de título + grelha
 .inventory-grid-wrapper {
-  gap: 0.6vh;
+  gap: var(--head-gap);
   justify-content: flex-start;
 }
 
 .inventory-grid-header-wrapper {
   align-items: center;
+  box-sizing: border-box;
+  height: var(--head);
   background: $slotBg;
   border-radius: 0.5vh;
-  padding: 0.5vh 0.8vh;
+  padding: 0 0.8vh;
   gap: 0.8vh;
 
   p {
@@ -763,10 +774,6 @@ p {
   border: none;
   border-radius: 0.5vh;
   height: 0.5vh;
-}
-
-.inventory-grid-container {
-  --cell-gap: 0.45vh;
 }
 
 // células vazias e slots: planos, sem relevo
@@ -824,7 +831,7 @@ p {
   white-space: normal;
   overflow: hidden;
   text-overflow: clip;
-  overflow-wrap: break-word;
+  overflow-wrap: normal; // uma palavra comprida encolhe (FitLabel), não se parte a meio
   line-height: 1.15;
   max-height: calc(2.3em + 0.8vh);
   box-sizing: border-box;
@@ -1500,8 +1507,8 @@ p {
   align-items: center;
   justify-content: center;
   gap: 1.2vh;
-  min-height: 8vh;
-  padding: 1vh 1.4vh;
+  min-height: 6vh;
+  padding: 0.8vh 1.4vh;
   border: none;
   border-radius: 0.5vh;
   background: $slotBg;

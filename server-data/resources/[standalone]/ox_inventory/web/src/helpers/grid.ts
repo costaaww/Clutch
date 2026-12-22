@@ -16,8 +16,8 @@ export const getGridWidth = (inv: Pick<Inventory, 'type' | 'gridW'>) =>
 export const getGridHeight = (inv: Pick<Inventory, 'type' | 'gridW' | 'slots'>) =>
   Math.ceil(inv.slots / getGridWidth(inv));
 
-/** Linhas à vista em todos os painéis: as do inventário do jogador, no máximo 5 (acima disso faz scroll). */
-export const getVisibleRows = (left: Pick<Inventory, 'type' | 'gridW' | 'slots'>) => Math.min(5, getGridHeight(left));
+/** Linhas à vista em todos os painéis: as do inventário do jogador, no máximo 4 (acima disso faz scroll). */
+export const getVisibleRows = (left: Pick<Inventory, 'type' | 'gridW' | 'slots'>) => Math.min(4, getGridHeight(left));
 
 /** Quantos se levam ao arrastar: metade com Shift, a quantidade escrita, ou tudo. */
 export const getDragCount = (state: Pick<State, 'shiftPressed' | 'itemAmount'>, item: SlotWithItem) =>

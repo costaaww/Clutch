@@ -165,7 +165,9 @@ const InventorySlot: React.ForwardRefRenderFunction<HTMLDivElement, SlotProps> =
       ref={refs}
       onContextMenu={handleContext}
       onClick={handleClick}
-      className={`inventory-slot${w * h > 1 ? ' inventory-slot-large' : ''}${dim ? ' inventory-slot-dim' : ''}`}
+      className={`inventory-slot${w * h > 1 ? ' inventory-slot-large' : ''}${dim ? ' inventory-slot-dim' : ''}${
+        inventoryType === 'shop' && isSlotWithItem(item) && item.price ? ' inventory-slot-priced' : ''
+      }`}
       style={{
         gridColumn: `${x + 1} / span ${w}`,
         gridRow: `${y + 1} / span ${h}`,
