@@ -304,5 +304,5 @@ exports('ruinStaff', function(action, data, by, cb)
 end)
 
 -- Autoverificação
-assert(itemArg('PISTOL') == 'weapon_pistol' and itemArg('club') == 'club' and itemArg('x') == nil)
+assert(itemArg('PISTOL') == 'weapon_pistol' and itemArg('club') == nil and itemArg('x') == nil) -- os carros não são itens
 assert(countArg(nil, 1) == 1 and countArg('3') == 3 and countArg('0') == nil and countArg('x', 1) == 1)
