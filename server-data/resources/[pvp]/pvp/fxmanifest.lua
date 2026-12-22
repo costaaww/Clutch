@@ -58,6 +58,7 @@ server_scripts {
     'server/ruin_inv.lua', -- ponte da Ruína com o ox_inventory (antes do ruin.lua)
     'server/ruin.lua',
     'server/ruin_bank.lua', -- banco da Ruína
+    'server/ruin_work.lua', -- farms, lavagem, fabrico e venda de armas da Ruína
     'server/ruin_cars.lua', -- stand e garagem dos carros da Ruína
     'server/ruin_staff.lua',
     'server/admin.lua',
@@ -91,6 +92,7 @@ client_scripts {
     'client/noclip.lua', -- noclip da staff (Ruína e fora do lobby)
     'client/ruin.lua',
     'client/ruin_npcs.lua', -- menus dos NPCs, interior da MAIN e Cayo Perico
+    'client/ruin_work.lua', -- sítios de trabalho da Ruína (farms, lavagem, fabrico, venda)
     'client/ruin_cars.lua', -- stand e garagem dos carros da Ruína
     'client/ruin_body.lua', -- Ruína: ficar no chão ao morrer e revistar corpos
     'client/ruin_staff.lua',

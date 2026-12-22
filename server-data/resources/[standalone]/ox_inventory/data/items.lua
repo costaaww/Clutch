@@ -72,6 +72,11 @@ return {
 		client = { image = 'clip9.webp' },
 	},
 
+	-- Drogas: apanham-se e vendem-se nos sítios de Config.Ruin.Work (recurso pvp)
+	['coke'] = { label = 'Cocaína', weight = 300, client = { image = 'cocaine.webp' } },
+	['weed'] = { label = 'Erva', weight = 300 },
+	['meth'] = { label = 'Metanfetamina', weight = 300 },
+
 	['armour'] = {
 		label = 'Colete',
 		weight = 1000,

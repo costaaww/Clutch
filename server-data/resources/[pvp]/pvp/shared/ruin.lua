@@ -229,6 +229,7 @@ Config.Ruin = {
     OtherItems = {
         { 'armour', 'Colete', 'consumivel' }, { 'bandage', 'Ligadura', 'consumivel' }, { 'medkit', 'Kit médico', 'consumivel' },
         { 'clip', 'Carregador', 'consumivel' }, { 'energetico', 'Energético', 'consumivel' },
+        { 'coke', 'Cocaína', 'droga' }, { 'weed', 'Erva', 'droga' }, { 'meth', 'Metanfetamina', 'droga' },
         { 'at_flashlight', 'Lanterna', 'acessorio' }, { 'at_suppressor_light', 'Silenciador de pistola', 'acessorio' },
         { 'at_suppressor_heavy', 'Silenciador', 'acessorio' }, { 'at_grip', 'Punho', 'acessorio' }, { 'at_compensator', 'Compensador', 'acessorio' },
         { 'at_scope_macro', 'Mira macro', 'acessorio' }, { 'at_scope_small', 'Mira pequena', 'acessorio' }, { 'at_scope_medium', 'Mira média', 'acessorio' },
@@ -259,17 +260,58 @@ Config.Ruin = {
     MarketMaxPrice = 100000000,
     MarketMaxOffers = 15, -- ofertas por vender ao mesmo tempo, por jogador
 
+    -- Trabalhos no mapa (server/ruin_work.lua). kind:
+    --   'farm'  repete a cada seconds: tira take e dá give { item, quantidade } ('bank' = vai direto para o banco)
+    --   'wash'  lava todo o dinheiro sujo da mão (Wash)
+    --   'craft' fabrica uma arma com dinheiro limpo: items = { arma, preço }
+    --   'sell'  compra armas por metade do preço da loja ou do fabrico, em dinheiro sujo
+    -- (x, y, z) = coordenadas de um jogador nesse sítio. model = NPC; sem model é só o texto. radius = círculo no mapa.
+    WorkRange = 3.0,      -- metros para começar
+    WorkLeave = 10.0,     -- metros a que o trabalho se cancela (também ao morrer ou ao entrar num veículo)
+    Wash = { Min = 50000, Rate = 50, BonusRate = 75, BonusFrom = 18, BonusTo = 21 }, -- %; das 18:00 às 20:59 rende mais
+    Work = {
+        { id = 'afk', kind = 'farm', label = 'AFK Farm', x = 2443.0774, y = 4974.5161, z = 46.8106, seconds = 60,
+            give = { 'bank', 1000 }, blip = { 276, 37 } },
+        { id = 'coca', kind = 'farm', label = 'Cocaína', x = 2329.9661, y = 2571.8018, z = 46.6788, seconds = 10,
+            give = { 'coke', 10 }, blip = { 501, 37 }, radius = 100.0, area = 37 },
+        { id = 'coca_venda', kind = 'farm', label = 'Venda de cocaína', x = 976.1706, y = -102.5322, z = 74.8452, seconds = 10,
+            take = { 'coke', 10 }, give = { 'black_money', 25000 }, blip = { 501, 37 }, radius = 100.0, area = 27 },
+        { id = 'erva', kind = 'farm', label = 'Erva', x = 2213.8667, y = 5577.5728, z = 53.8075, seconds = 10,
+            give = { 'weed', 10 }, blip = { 469, 69 }, radius = 100.0, area = 37 },
+        { id = 'erva_venda', kind = 'farm', label = 'Venda de erva', x = 1272.8702, y = -1711.926, z = 54.7714, seconds = 10,
+            take = { 'weed', 10 }, give = { 'black_money', 25000 }, blip = { 469, 69 }, radius = 100.0, area = 27 },
+        { id = 'meta', kind = 'farm', label = 'Metanfetamina', x = 1565.6782, y = -2166.1318, z = 77.5368, seconds = 10,
+            give = { 'meth', 10 }, blip = { 499, 3 }, radius = 100.0, area = 37 },
+        { id = 'meta_venda', kind = 'farm', label = 'Venda de metanfetamina', x = 143.9769, y = -2201.8567, z = 4.688, seconds = 10,
+            take = { 'meth', 10 }, give = { 'black_money', 25000 }, blip = { 499, 3 }, radius = 100.0, area = 27 },
+        { id = 'lavagem', kind = 'wash', label = 'Lavagem de dinheiro', x = 569.3703, y = -3124.5679, z = 18.7686, h = 357.81,
+            seconds = 30, model = 'a_m_y_downtown_01', blip = { 500, 37 }, radius = 100.0, area = 36 },
+        { id = 'fabrico_sandy', kind = 'craft', label = 'Fabrico de armas (Sandy)', x = 1388.0469, y = 3605.0569, z = 38.9419, h = 294.54,
+            seconds = 5, model = 'a_m_y_soucent_02', blip = { 402, 37 }, radius = 100.0, area = 27, items = {
+                { 'weapon_pistol50', 50000 }, { 'weapon_microsmg', 225000 }, { 'weapon_combatpdw', 250000 }, { 'weapon_assaultsmg', 280000 },
+                { 'weapon_mg', 450000 }, { 'weapon_bullpuprifle', 750000 }, { 'weapon_specialcarbine', 800000 },
+                { 'weapon_bullpuprifle_mk2', 850000 }, { 'weapon_specialcarbine_mk2', 900000 },
+            } },
+        { id = 'fabrico_cidade', kind = 'craft', label = 'Fabrico de armas (cidade)', x = -583.3687, y = -287.4453, z = 41.694, h = 56.57,
+            seconds = 5, model = 'a_m_y_soucent_02', blip = { 402, 37 }, radius = 100.0, area = 27, items = {
+                { 'weapon_machinepistol', 200000 }, { 'weapon_smg', 250000 }, { 'weapon_smg_mk2', 300000 }, { 'weapon_sawnoffshotgun', 350000 },
+                { 'weapon_compactrifle', 550000 }, { 'weapon_militaryrifle', 800000 }, { 'weapon_carbinerifle_mk2', 850000 },
+                { 'weapon_advancedrifle', 1000000 },
+            } },
+        { id = 'venda_armas', kind = 'sell', label = 'Vender armas', x = 2351.2417, y = 3112.6479, z = 48.2088, h = 346.13,
+            seconds = 5, model = 'a_m_m_malibu_01', blip = { 110, 2 }, radius = 100.0, area = 20 },
+    },
 }
 
 Ruin = Ruin or {}
 local R = Config.Ruin
 
--- Catálogo: Ruin.Items[nome] = { name, label, type = 'weapon' | 'consumivel' | 'acessorio', weight (kg), maxPrice (mercado,
+-- Catálogo: Ruin.Items[nome] = { name, label, type = 'weapon' | 'consumivel' | 'droga' | 'acessorio', weight (kg), maxPrice (mercado,
 -- ou nil), order }. Ruin.ItemList segue a ordem da configuração (é a ordem das listas).
 Ruin.Items, Ruin.ItemList, Ruin.MarketList = {}, {}, {}
 local function addItem(name, label, kind)
     assert(not Ruin.Items[name], 'item repetido na Ruína: ' .. name)
-    local it = { name = name, label = label, type = kind, weight = kind == 'weapon' and 1 or 0.1, order = #Ruin.ItemList + 1 }
+    local it = { name = name, label = label, type = kind, weight = kind == 'weapon' and 1 or kind == 'droga' and 0.3 or 0.1, order = #Ruin.ItemList + 1 }
     Ruin.Items[name] = it
     Ruin.ItemList[#Ruin.ItemList + 1] = it
     if kind == 'weapon' then
@@ -285,6 +327,32 @@ function Ruin.ShopPrice(shopId, name)
     local shop = type(shopId) == 'string' and R.Shops[shopId]
     for _, e in ipairs(shop and shop.items or {}) do if e[1] == name then return e[2] end end
     return nil
+end
+
+Ruin.WorkById = {}
+local crafted = {}
+for _, w in ipairs(R.Work) do
+    Ruin.WorkById[w.id] = w
+    for _, e in ipairs(w.items or {}) do crafted[e[1]] = e[2] end
+end
+
+--- Preço de fabricar name no sítio w, ou nil se não se faz lá.
+function Ruin.CraftPrice(w, name)
+    for _, e in ipairs(w.items or {}) do if e[1] == name then return e[2] end end
+    return nil
+end
+
+--- O que dão por uma arma usada: metade do preço da loja (dinheiro) ou do fabrico. nil = não a compram.
+function Ruin.SellPrice(name)
+    local it = Ruin.Items[name]
+    local price = it and it.type == 'weapon' and (Ruin.ShopPrice('loja', name) or crafted[name])
+    return price and price // 2 or nil
+end
+
+--- Percentagem que a lavagem rende à hora hour (0–23).
+function Ruin.WashRate(hour)
+    local w = R.Wash
+    return hour >= w.BonusFrom and hour < w.BonusTo and w.BonusRate or w.Rate
 end
 
 --- Safe zone em (x, y, z), ou nil. Conta a altura: por cima da MAIN (um interior debaixo do aeroporto) já não é.
@@ -366,6 +434,12 @@ for id, shop in pairs(R.Shops) do -- tudo o que se vende existe e tem preço int
     for _, role in ipairs(shop.roles) do assert(Ruin.NpcRoles[role], role) end
 end
 assert(Ruin.ShopPrice('loja', 'clip') == 250 and Ruin.ShopPrice('vip', 'weapon_mg') == 125 and not Ruin.ShopPrice('loja', 'weapon_mg') and not Ruin.ShopPrice('x', 'clip'))
+for _, w in ipairs(R.Work) do
+    assert(Ruin.WorkById[w.id] == w and w.seconds > 0 and (w.kind ~= 'farm' or w.give), w.id)
+    for _, e in ipairs(w.items or {}) do assert(Ruin.Items[e[1]] and e[2] > 0, e[1]) end
+end
+assert(Ruin.SellPrice('weapon_snspistol') == 5000 and Ruin.SellPrice('weapon_advancedrifle') == 500000 and not Ruin.SellPrice('weapon_rpg') and not Ruin.SellPrice('clip'))
+assert(Ruin.WashRate(17) == 50 and Ruin.WashRate(18) == 75 and Ruin.WashRate(20) == 75 and Ruin.WashRate(21) == 50)
 assert(#R.SafeZones == 15 and Ruin.SafeZoneAt(-1267.0, -3013.0, -48.5).id == 'main' and Ruin.SafeZoneAt(-1267.0, -3013.0, 14.0) == nil)
 assert(Ruin.SafeZoneAt(328.0 + 90.0, -201.0, 54.0).id == 'motel' and Ruin.SafeZoneAt(0.0, 0.0, 30.0) == nil)
 assert(Ruin.RespawnFor(2700.0, 3000.0, 50.0).id == 'ikea' and Ruin.RespawnFor(-1267.0, -3013.0, 14.0).id ~= 'main')

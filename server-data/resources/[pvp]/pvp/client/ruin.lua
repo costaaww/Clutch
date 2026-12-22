@@ -3,7 +3,7 @@
 -- atalhos 1–5 e as malas no chão são do ox_inventory, ligado aqui ao entrar e desligado ao sair (exports setActive).
 -- Squads, mercado, crew e perfil no painel J (ping no Z, nomes e barras de vida por cima, blips e HUD) e o chat (T), que
 -- só existe aqui. Dentro de veículos não se dispara. O menu da staff está em client/ruin_staff.lua, o stand e a garagem
--- em client/ruin_cars.lua e morrer no chão e revistar corpos em client/ruin_body.lua.
+-- em client/ruin_cars.lua, as farms e o fabrico em client/ruin_work.lua e morrer no chão e revistar corpos em client/ruin_body.lua.
 -- Os avisos são sempre os nativos do GTA (feed, ajuda no canto e textos 3D); a NUI (web/src/components/Ruin.tsx) só
 -- desenha os ecrãs. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
 local R = Config.Ruin
@@ -159,7 +159,7 @@ local function moveTo(pos, revive)
     return ped
 end
 
---- Ao entrar e ao renascer: vida e colete cheios, sem ragdoll e sem dano de colisões.
+--- Ao entrar e ao renascer: vida cheia, sem colete, sem ragdoll e sem dano de colisões.
 local function setupPed(ped)
     SetEntityVisible(ped, true, false)
     SetEntityHealth(ped, 200)
@@ -410,9 +410,9 @@ local function removeZoneBlips()
     zoneBlips = {}
 end
 
-local function createNpc(zoneId, def)
-    local x, y, z, h = Ruin.NpcSpot(zoneId, def.role, npcOverrides[zoneId] and npcOverrides[zoneId][def.role])
-    local hash = x and loadModel(def.model)
+--- Um NPC parado e invencível, só neste client. (x, y, z) = o chão. nil se não deu.
+function Ruin.SpawnNpc(model, x, y, z, h)
+    local hash = loadModel(model)
     if not hash or not Ruin.active then return nil end
     local ped = CreatePed(4, hash, x, y, z, h + 0.0, false, true)
     SetModelAsNoLongerNeeded(hash)
@@ -426,6 +426,13 @@ local function createNpc(zoneId, def)
     SetPedFleeAttributes(ped, 0, false)
     SetEntityInvincible(ped, true)
     FreezeEntityPosition(ped, true)
+    return ped
+end
+
+local function createNpc(zoneId, def)
+    local x, y, z, h = Ruin.NpcSpot(zoneId, def.role, npcOverrides[zoneId] and npcOverrides[zoneId][def.role])
+    local ped = x and Ruin.SpawnNpc(def.model, x, y, z, h)
+    if not ped then return nil end
     return { role = def.role, label = tr(def.label), ped = ped, x = x, y = y, z = z, h = h + 0.0 }
 end
 
@@ -571,7 +578,7 @@ local function nearTick(pos)
             if d <= stashDist then stash, stashDist = v, d end
         end
     end
-    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash }
+    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash, work = Ruin.WorkNear(pos, labels) }
 end
 
 -- ------------------------------------------------------------------ energético
@@ -744,7 +751,7 @@ RegisterNetEvent('pvp:ruin:respawn', function(spawn)
     dead = false
 end)
 
--- Matou um jogador: vida e colete cheios e o som de kill das definições.
+-- Matou um jogador: vida cheia e o som de kill das definições.
 RegisterNetEvent('pvp:ruin:killReward', function()
     if not Ruin.active or dead then return end
     local ped = PlayerPedId()
@@ -835,6 +842,13 @@ local function frameLoop()
                     busy = true
                     CreateThread(function() Ruin.OpenStashes(); busy = false end)
                 end
+            elseif near.work and not Ruin.IsWorking() then
+                help('Pressione ~INPUT_PICKUP~ para interagir')
+                if IsControlJustReleased(0, 38) and not busy then
+                    busy = true
+                    local place = near.work
+                    CreateThread(function() Ruin.WorkAction(place); busy = false end)
+                end
             end
         end
         Wait(0)
@@ -869,6 +883,7 @@ local function slowLoop()
         end
         if not dead then Ruin.IslandTick(pos) end
         npcTick(pos)
+        Ruin.WorkTick(pos)
         nearTick(pos)
         squadTick(pos)
         Wait(250)
@@ -898,6 +913,7 @@ local function start(res)
     DisplayRadar(true)
     createZoneBlips()
     createStashes()
+    Ruin.WorkStart()
     CreateThread(frameLoop)
     CreateThread(slowLoop)
     if mapData then
@@ -917,6 +933,7 @@ function Ruin.Stop()
     setInventory(false)
     removeZoneNpcs()
     removeStashes()
+    Ruin.WorkStop()
     removeZoneBlips()
     clearSquad()
     Ping.Clear()
@@ -967,6 +984,7 @@ AddEventHandler('onResourceStop', function(resource)
     Ruin.UnloadMap()
     removeZoneNpcs()
     removeStashes()
+    Ruin.WorkStop()
     removeZoneBlips()
     clearSquad()
     Ping.Clear()

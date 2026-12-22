@@ -909,6 +909,7 @@ const en: Record<string, string> = {
   'Publicar': "Publish",
   'arma': "weapon",
   'consumivel': "consumable",
+  'droga': "drug",
   'acessorio': "attachment",
   'Itens': "Items",
   'carro': "vehicle",

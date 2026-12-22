@@ -63,6 +63,27 @@ local function toList(items)
     return out
 end
 
+--- As armas de src, uma a uma: { slot, name (em minúsculas), durability }.
+function I.Weapons(src)
+    local out = {}
+    for _, item in pairs(call('GetInventoryItems', src) or {}) do
+        local name = type(item) == 'table' and type(item.name) == 'string' and item.name:lower()
+        if name and ITEMS[name] and ITEMS[name].type == 'weapon' then
+            out[#out + 1] = { slot = item.slot, name = name, durability = item.metadata and tonumber(item.metadata.durability) }
+        end
+    end
+    table.sort(out, function(a, b) return a.slot < b.slot end)
+    return out
+end
+
+--- Tira a arma name que está no slot (e só essa). Devolve se tirou.
+function I.TakeWeapon(src, name, slot)
+    for _, w in ipairs(I.Weapons(src)) do
+        if w.slot == slot and w.name == name then return call('RemoveItem', src, oxName(name), 1, nil, slot) == true end
+    end
+    return false
+end
+
 function I.List(src) return toList(call('GetInventoryItems', src)) end
 
 --- O que está nos stashes do jogador, todos juntos.

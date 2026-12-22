@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { fetchNui, isBrowser, useNuiEvent } from '../hooks/useNui'
 import { t } from '../i18n'
 
-export type RuinItem = { name: string; label: string; count: number; type: 'weapon' | 'consumivel' | 'acessorio'; weight: number; order?: number }
+export type RuinItem = { name: string; label: string; count: number; type: 'weapon' | 'consumivel' | 'droga' | 'acessorio'; weight: number; order?: number }
 export type RuinPage = 'mercado' | 'crew' | 'perfil'
 export type RuinScreen = 'shop' | 'teleport' | 'squad' | 'chat' | 'staff'
 export type MarketRow = { item: string; label: string; type: string; offers: number }
