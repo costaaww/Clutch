@@ -240,7 +240,7 @@ local function soloPrize(src, st)
     local item, n = D.Roll(SC.Prizes)
     local where = I.Reward(math.random() >= SC.StashChance and src or nil, st.identifier, item, n)
     if not where then return S.notify(src, 'O teu stash de recompensas está cheio.', 'error') end
-    S.notify(src, (where == 'inventory' and 'Recebeste %dx %s.' or 'Recebeste %dx %s no stash de recompensas.'):format(n, label(item)), 'success')
+    S.notify(src, (where == 'inventory' and 'Recebeste %dx %s.' or 'No stash de recompensas: %dx %s.'):format(n, label(item)), 'success')
 end
 
 --- 1x por segundo: quem saiu ou morreu perde o sítio; os outros recebem a cada PrizeSeconds.

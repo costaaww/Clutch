@@ -142,7 +142,7 @@ end)
 
 local function scan()
     target = nil
-    if not Ruin.active or Ruin.IsDead() or Ruin.Screen() or busy or carry or Ruin.IsWorking() then return end
+    if not Ruin.active or Ruin.IsDead() or Ruin.Screen() or busy or carry or Ruin.IsWorking() or Ruin.IsRepairing() then return end
     local me = PlayerPedId()
     if IsPedInAnyVehicle(me, false) then return end
     local pos = GetEntityCoords(me)
@@ -160,8 +160,9 @@ local function scan()
     end
 end
 
---- Há um corpo ao alcance? (o E é para ele e não para o sítio de trabalho que lá estiver)
-function Ruin.BodyNear() return target ~= nil end
+--- Há um corpo ao alcance, ou estou a mexer num? O E e o G são para ele, e não para o sítio de trabalho ou o carro que lá
+--- estiver (com busy: a tecla que começou a reviver não pode também reparar o carro no mesmo instante).
+function Ruin.BodyNear() return target ~= nil or busy or carry ~= nil end
 
 --- Com o inventário do corpo aberto: afastar-se fecha-o (o servidor também já não deixa tirar nada).
 local function watchBody(at)

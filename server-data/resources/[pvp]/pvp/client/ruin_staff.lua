@@ -251,13 +251,13 @@ RegisterNetEvent('pvp:ruin:staff:result', function(action, res)
     if Ruin.active and type(action) == 'string' then apply(action, PVP.Localize(res)) end
 end)
 
--- A staff mandou-me para o lobby (o servidor já me tirou da Ruína).
-RegisterNetEvent('pvp:ruin:kicked', function()
+-- A staff mandou-me para o lobby, ou estive parado (text) — o servidor já me tirou da Ruína.
+RegisterNetEvent('pvp:ruin:kicked', function(text)
     if not Ruin.active then return end
     Ruin.Stop()
     Wait(200)
     PVP.OpenLobby()
-    feed('A staff mandou-te para o lobby.', 'error')
+    feed(text or 'A staff mandou-te para o lobby.', 'error')
 end)
 
 RegisterNetEvent('pvp:ruin:staff:heal', function()

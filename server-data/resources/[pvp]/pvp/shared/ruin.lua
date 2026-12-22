@@ -42,6 +42,33 @@ Config.Ruin = {
     Discord = nil,          -- convite do Discord no ícone da barra lateral das lojas (nil = sem ícone)
     StaffKey = 'F9',        -- menu da staff na Ruína (noclip, spectate, dar dinheiro e itens...)
 
+    TopSize = 50,           -- linhas de cada top
+    IdleSeconds = 180,      -- parado numa safe zone (menos a MAIN): volta ao lobby
+
+    -- Salário: a cada Minutes na Ruína, Base mais o do melhor VIP (os de Shop.Vip), no banco.
+    Salary = { Minutes = 30, Base = 500, Vip = { clothes = 5000, weapons = 5000, all = 10000 } },
+    -- Prémio diário (/daily): { item, quantidade } por dia do mês. Vip = para quem tem qualquer VIP.
+    Daily = {
+        Normal = {
+            { 'money', 5000 }, { 'weapon_pistol50', 1 }, { 'money', 10000 }, { 'armour', 10 }, { 'weapon_pistol50', 2 },
+            { 'money', 5000 }, { 'weapon_combatpdw', 1 }, { 'armour', 25 }, { 'money', 5000 }, { 'weapon_pistol50', 2 },
+            { 'money', 7000 }, { 'armour', 10 }, { 'weapon_pistol50', 2 }, { 'money', 5000 }, { 'armour', 15 },
+            { 'weapon_pistol50', 2 }, { 'money', 8000 }, { 'weed', 50 }, { 'weapon_pistol50', 3 }, { 'money', 6000 },
+            { 'armour', 25 }, { 'weapon_combatpdw', 1 }, { 'money', 9000 }, { 'weapon_pistol50', 1 }, { 'money', 15000 },
+            { 'weapon_pistol50', 3 }, { 'coke', 50 }, { 'money', 5000 }, { 'weapon_pistol50', 1 }, { 'armour', 10 },
+            { 'weapon_combatpdw', 1 },
+        },
+        Vip = {
+            { 'money', 25000 }, { 'weapon_pistol50', 5 }, { 'money', 25000 }, { 'armour', 50 }, { 'weapon_pistol50', 5 },
+            { 'money', 75000 }, { 'weapon_specialcarbine', 3 }, { 'armour', 75 }, { 'money', 150000 }, { 'weapon_pistol50', 10 },
+            { 'money', 200000 }, { 'armour', 100 }, { 'weapon_specialcarbine_mk2', 5 }, { 'money', 5000 }, { 'weapon_microsmg', 5 },
+            { 'weapon_mg', 2 }, { 'money', 80000 }, { 'armour', 50 }, { 'weapon_pistol50', 5 }, { 'money', 25000 },
+            { 'armour', 40 }, { 'weapon_bullpuprifle_mk2', 3 }, { 'money', 9000 }, { 'weapon_combatpdw', 3 }, { 'money', 100000 },
+            { 'weapon_pistol50', 10 }, { 'weapon_assaultsmg', 1 }, { 'money', 50000 }, { 'weapon_pistol50', 5 }, { 'weapon_bullpuprifle', 3 },
+            { 'money', 250000 },
+        },
+    },
+
     -- Chat da Ruína (tecla T): só existe aqui; no lobby, no veto e nas partidas não há chat.
     Chat = { MaxLength = 200, Cooldown = 800 },
 

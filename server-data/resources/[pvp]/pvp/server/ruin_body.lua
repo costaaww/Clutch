@@ -39,7 +39,7 @@ local function onBody(src, data, key)
     local target = math.tointeger(tonumber(type(data) == 'table' and data.target))
     local ts = S.robTarget(src, st, target)
     if not ts or st.staffHidden then return nil, fail('Não há ninguém no chão ao pé de ti.') end
-    if st.work or st.reviving or st.carrying then return nil, fail('Já estás ocupado.') end
+    if st.work or st.reviving or st.carrying or st.repairing then return nil, fail('Já estás ocupado.') end
     if ts.carriedBy then return nil, fail('Outro jogador está a carregar este corpo.') end
     return st, target, ts
 end

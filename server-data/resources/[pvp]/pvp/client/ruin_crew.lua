@@ -18,6 +18,13 @@ local function wear(id)
     worn = not res.own
 end
 
+--- Veste uma roupa que não é a do jogador, até sair da Ruína (/copiarpreset).
+function Ruin.WearSkin(skin)
+    if not Ruin.active or Ruin.IsDead() then return end
+    Appearance.Apply(PlayerPedId(), skin)
+    worn = true
+end
+
 --- Ao sair da Ruína volta a roupa própria.
 function Ruin.CrewStop()
     if not worn then return end

@@ -66,6 +66,8 @@ server_scripts {
     'server/ruin_vehicles.lua', -- carros da Ruína no mundo (chaves, malas, reparar, tuning, carros vazios)
     'server/ruin_cars.lua', -- stand e garagens dos carros da Ruína
     'server/ruin_staff.lua',
+    'server/ruin_rewards.lua', -- salário, prémio diário e códigos da Ruína
+    'server/ruin_social.lua', -- tops, estatísticas, pedidos de ajuda, copiar roupa e parados da Ruína
     'server/admin.lua',
     'server/restart.lua',
     'server/anticheat.lua',
@@ -105,6 +107,7 @@ client_scripts {
     'client/ruin_crew.lua', -- menu da crew da Ruína (stashes, roupas, registo)
     'client/ruin_doms.lua', -- dominações de crews e solo da Ruína
     'client/ruin_staff.lua',
+    'client/ruin_menu.lua', -- menu rápido (F1), /daily, /stats, /top, /fps e /copiarpreset da Ruína
     'client/weaponskins.lua',
     'client/tracers.lua', -- rastros das balas a condizer com a skin da arma (desligados)
     'client/skintrails.lua', -- rastro de partículas que a arma com skin deixa ao mexer

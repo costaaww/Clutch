@@ -132,6 +132,8 @@ RegisterKeyMapping('ruina_mala', 'Ruína: abrir a mala do veículo', 'keyboard',
 
 -- ------------------------------------------------------------------ reparar
 
+function Ruin.IsRepairing() return repairing end
+
 --- 4x por segundo: o carro estragado que está ao alcance, ou nil.
 function Ruin.RepairNear(pos)
     if repairing or Ruin.carsBusy or IsPedInAnyVehicle(PlayerPedId(), true) then return nil end
@@ -142,7 +144,7 @@ function Ruin.RepairNear(pos)
 end
 
 function Ruin.Repair(veh)
-    if repairing or not DoesEntityExist(veh) then return end
+    if repairing or Ruin.BodyNear() or not DoesEntityExist(veh) then return end
     repairing = true
     local res = ask('pvp:ruin:repair', { netId = NetworkGetNetworkIdFromEntity(veh) })
     if res then

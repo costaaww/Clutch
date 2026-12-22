@@ -125,6 +125,7 @@ lib.callback.register('pvp:ruin:repair', function(src, data)
     local c, netId = carFrom(data)
     if not c or GetVehiclePedIsIn(GetPlayerPed(src), false) ~= 0 or not near(src, c, V.RepairRange) then return fail('Nenhum veículo por perto') end
     if st.repairing then return fail(Config.Text.TooFast) end
+    if st.reviving or st.carrying or st.work then return fail('Já estás ocupado.') end
     local token = { netId = netId }
     st.repairing = token
     CreateThread(function()

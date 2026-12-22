@@ -102,6 +102,22 @@ local clothes = {} -- [crewId] = { [id] = { name, sex, skin } }
 
 local function ownSkin(src) return PVP.WithDefaultClothes(PVP.Players[src] and PVP.Players[src].skin) end
 
+--- A roupa que src traz vestida: a dele ou, por cima, a que vestiu na Ruína (st.outfit).
+function C.Wearing(src)
+    local own, st = ownSkin(src), players[src]
+    for k, v in pairs(st and st.outfit or {}) do own[k] = v end
+    return own
+end
+
+--- Veste a src a roupa de skin (a cara e o cabelo ficam os dele). nil se for do outro sexo.
+function C.Dress(src, skin)
+    local own, outfit = ownSkin(src), {}
+    if (skin.sex or 0) ~= (own.sex or 0) then return nil end
+    for _, k in ipairs(CLOTHES) do own[k], outfit[k] = skin[k], skin[k] end
+    if players[src] then players[src].outfit = outfit end
+    return own
+end
+
 local function guard(src, key, role)
     local st = players[src]
     if not st then return nil, fail('Não estás na Ruína.') end
@@ -173,6 +189,7 @@ lib.callback.register('pvp:ruin:crew:clothes:wear', function(src, data)
     local own = ownSkin(src)
     if not id then
         if not Utils.Throttle(src, 'ruin:crew:own', 500) then return fail(Config.Text.TooFast) end
+        if players[src] then players[src].outfit = nil end
         return { ok = true, skin = own, own = true }
     end
     local st, c = guard(src, 'clothes', ROLE.ROOKIE)
@@ -180,8 +197,9 @@ lib.callback.register('pvp:ruin:crew:clothes:wear', function(src, data)
     local o = clothes[c.id] and clothes[c.id][id]
     if not o then return fail('Essa roupa já não existe.') end
     if o.sex ~= own.sex then return fail('Esta roupa é para o outro sexo.') end
-    for _, k in ipairs(CLOTHES) do own[k] = o.skin[k] end
-    return { ok = true, skin = own }
+    local skin = { sex = o.sex }
+    for _, k in ipairs(CLOTHES) do skin[k] = o.skin[k] end
+    return { ok = true, skin = C.Dress(src, skin) }
 end)
 
 --- As últimas mexidas nos stashes (líder e sub-líderes).
