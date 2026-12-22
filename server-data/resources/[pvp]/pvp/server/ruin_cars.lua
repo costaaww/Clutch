@@ -1,4 +1,4 @@
--- Ruína: stand de carros (NPC STAND, só na MAIN) e garagem (NPC GARAGEM de cada safe zone). O servidor decide tudo:
+-- Ruína: stand de carros (NPC STAND, no MOTEL) e garagem (no NPC GERAL das safe zones). O servidor decide tudo:
 -- quem pode abrir (está na Ruína, vivo, na safe zone certa e perto do NPC), o preço, o pagamento e a matrícula.
 -- Os carros comprados ficam em pvp_ruin_vehicles e nunca se perdem: tirar um carro apaga o que estiver no mundo com a
 -- mesma matrícula e o client cria-o outra vez junto do NPC. Ver Config.Ruin.Garage e Config.Ruin.Stand.
@@ -38,28 +38,14 @@ local function now() return GetGameTimer() end
 local function trimPlate(p) return (tostring(p or ''):gsub('%s+', ''):upper()) end
 local function sameHash(a, b) return (a & 0xFFFFFFFF) == (b & 0xFFFFFFFF) end
 
---- Onde está um NPC (x, y) na safe zone: a posição escolhida pela staff ou a de origem (ângulo e distância do centro).
-local function npcXY(zoneId, role)
-    local o = S.npcAt(zoneId, role)
-    if type(o) == 'table' and tonumber(o.x) and tonumber(o.y) then return tonumber(o.x), tonumber(o.y) end
-    local z, def = Ruin.ZoneById(zoneId), Ruin.NpcRoles[role]
-    if not z or not def then return nil end
-    local a = math.rad(def.angle)
-    return z.x + math.cos(a) * def.dist, z.y + math.sin(a) * def.dist
-end
-
 --- O jogador pode usar o NPC role? Devolve o estado da Ruína ou nil e o erro.
 local function atNpc(src, role, range, key, ms)
     local st = S.players[src]
     if not st then return nil, fail('Não estás na Ruína.') end
     if not Utils.Throttle(src, 'ruin:' .. key, ms or 300) then return nil, fail(Config.Text.TooFast) end
     if not ready then return nil, fail('A Ruína ainda está a arrancar. Tenta daqui a uns segundos.') end
-    if st.dead or st.farm or st.testDrive or not st.safe then return nil, fail('Não estás em uma safe zone') end
-    local def = Ruin.NpcRoles[role]
-    if not def or not Ruin.NpcInZone(def, st.safe) then return nil, fail('Algo de errado aconteceu') end
-    local x, y = npcXY(st.safe, role)
-    local pos = GetEntityCoords(GetPlayerPed(src))
-    if not x or (pos.x - x) ^ 2 + (pos.y - y) ^ 2 > (range + 2.0) ^ 2 then return nil, fail('Estás demasiado longe.') end
+    if st.dead or st.testDrive or not st.safe then return nil, fail('Não estás em uma safe zone') end
+    if not S.nearRole(src, role, range + 2.0) then return nil, fail('Estás demasiado longe.') end
     return st
 end
 
@@ -78,7 +64,7 @@ local function deletePlate(plate)
     end
 end
 
---- Tira do mundo todos os carros de src (ao sair da Ruína ou ir para a Farm Zone). Continuam na garagem.
+--- Tira do mundo todos os carros de src (ao sair da Ruína). Continuam na garagem.
 function Ruin.Cars.Clear(src)
     for _, netId in pairs(cars[src] or {}) do deleteNet(netId) end
     cars[src], pending[src] = nil, nil
@@ -157,7 +143,7 @@ lib.callback.register('pvp:ruin:stand:open', function(src)
 end)
 
 lib.callback.register('pvp:ruin:stand:buy', function(src, data)
-    local st, err = atNpc(src, 'stand', ST.Range + 6.0, 'stand:buy', 500) -- na pré-visualização está sentado no carro
+    local st, err = atNpc(src, 'stand', ST.Range + 12.0, 'stand:buy', 500) -- na pré-visualização está sentado no carro
     if not st then return err end
     local car = type(data) == 'table' and Ruin.StandCar(data.category, data.car)
     if not car then return fail('Algo de errado aconteceu') end
@@ -182,7 +168,7 @@ lib.callback.register('pvp:ruin:stand:buy', function(src, data)
             return fail(Config.Text.ServerError)
         end
         print(('[pvp] ruína: %s comprou %s (%s %s, matrícula %s)'):format(st.name, car.model, car.price, car.coin, plate))
-        return { ok = true, message = 'Carro comprado! Está na tua garagem (NPC GARAGEM).', plate = plate, balance = balances(src) }
+        return { ok = true, message = 'Carro comprado! Está na tua garagem (NPC GERAL).', plate = plate, balance = balances(src) }
     end)
     buying[src] = nil
     if not ok then
@@ -196,11 +182,11 @@ end)
 local function endTest(src, st)
     if not st or not st.testDrive then return end
     st.testDrive = nil
-    if S.players[src] == st then SetPlayerRoutingBucket(src, st.farm and R.FarmBucket or R.Bucket) end
+    if S.players[src] == st then SetPlayerRoutingBucket(src, R.Bucket) end
 end
 
 lib.callback.register('pvp:ruin:stand:test', function(src, data)
-    local st, err = atNpc(src, 'stand', ST.Range + 6.0, 'stand:test', 2000)
+    local st, err = atNpc(src, 'stand', ST.Range + 12.0, 'stand:test', 2000)
     if not st then return err end
     local car = type(data) == 'table' and Ruin.StandCar(data.category, data.car)
     if not car then return fail('Algo de errado aconteceu') end
@@ -228,7 +214,7 @@ end
 -- ------------------------------------------------------------------ garagem
 
 lib.callback.register('pvp:ruin:garage:list', function(src)
-    local st, err = atNpc(src, 'carros', G.Range, 'garage:list', 500)
+    local st, err = atNpc(src, 'geral', G.Range, 'garage:list', 500)
     if not st then return err end
     local list = {}
     for _, row in ipairs(MySQL.query.await([[SELECT id, plate, model, alias, favorite FROM pvp_ruin_vehicles
@@ -241,7 +227,7 @@ lib.callback.register('pvp:ruin:garage:list', function(src)
 end)
 
 lib.callback.register('pvp:ruin:garage:take', function(src, data)
-    local st, err = atNpc(src, 'carros', G.Range, 'garage:take', 500)
+    local st, err = atNpc(src, 'geral', G.Range, 'garage:take', 500)
     if not st then return err end
     if GetVehiclePedIsIn(GetPlayerPed(src), false) ~= 0 then return fail('Sai do veículo primeiro.') end
     if (st.garageCooldown or 0) > now() then return fail('Estás em cooldown') end

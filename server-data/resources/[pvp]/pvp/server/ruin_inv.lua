@@ -1,16 +1,15 @@
--- Ruína: ponte com o ox_inventory (o inventário do jogador, o contentor protegido, o stash e as malas são dele).
--- Aqui ficam as contas dos itens e do dinheiro e as regras que o ox não tem: só há inventário dentro da Ruína, o
--- contentor protegido nunca sai do inventário do dono, cada um só abre o seu stash (e ao pé da caixa) e o inventário
--- de outro jogador só se abre a revistar um corpo (server/ruin.lua decide quem pode).
+-- Ruína: ponte com o ox_inventory (o inventário do jogador, os stashes e as malas são dele).
+-- Aqui ficam as contas dos itens e do dinheiro e as regras que o ox não tem: só há inventário dentro da Ruína, cada um só
+-- abre os seus stashes (na caixa ou ao pé do NPC GERAL) e o inventário de outro jogador só se abre a revistar um corpo
+-- (server/ruin.lua decide quem pode).
 -- No pvp as armas são 'weapon_pistol' (Ruin.Items); no ox são 'WEAPON_PISTOL'.
 local R = Config.Ruin
 local ITEMS = Ruin.Items
 local OX = 'ox_inventory'
-local STASH, CONTAINER = 'ruina', 'contentor'
+local OLD_CONTAINER = 'contentor' -- o contentor protegido antigo: já não existe (ver moveContainer)
 
 Ruin.Inv = {}
 local I = Ruin.Inv
-I.Container = CONTAINER
 
 local function oxName(name) return name:sub(1, 7) == 'weapon_' and name:upper() or name end
 
@@ -49,7 +48,7 @@ function I.Money(src) return I.Count(src, 'money') end
 function I.AddMoney(src, n) return I.Add(src, 'money', n) end
 function I.TakeMoney(src, n) return I.Take(src, 'money', n) end
 
---- Itens do ox ({ [slot] = item }) → lista por nome, pela ordem da loja. O dinheiro e o contentor ficam de fora.
+--- Itens do ox ({ [slot] = item }) → lista por nome, pela ordem da loja. O dinheiro fica de fora.
 local function toList(items)
     local counts, out = {}, {}
     for _, item in pairs(type(items) == 'table' and items or {}) do
@@ -66,31 +65,50 @@ end
 
 function I.List(src) return toList(call('GetInventoryItems', src)) end
 
-function I.ProtectedList(src)
-    for _, item in pairs(call('GetInventoryItems', src) or {}) do
-        if type(item) == 'table' and item.name == CONTAINER then return toList(call('GetContainerItems', src, item.slot)) end
+--- O que está nos stashes do jogador, todos juntos.
+function I.StashList(identifier)
+    local all = {}
+    for _, s in ipairs(R.Stashes) do
+        for _, item in pairs(call('GetInventoryItems', s.id, identifier) or {}) do all[#all + 1] = item end
     end
-    return {}
+    return toList(all)
 end
 
-function I.StashList(identifier) return toList(call('GetInventoryItems', STASH, identifier)) end
+--- Dá n de name; o que não couber no inventário vai para o stash de recompensas (também com o jogador já fora da
+--- Ruína: src = nil). Devolve 'inventory', 'stash' ou nil se não coube em lado nenhum.
+function I.Reward(src, identifier, name, n)
+    if src and I.Add(src, name, n) then return 'inventory' end
+    local stash = { id = R.Stashes[#R.Stashes].id, owner = identifier }
+    if call('AddItem', stash, oxName(name), n) == true then return 'stash' end
+    return nil
+end
 
---- Primeira entrada no inventário novo: o dinheiro inicial (uma só vez por jogador, tabela pvp_ruin_start). Todos têm
---- sempre um contentor protegido. Devolve se foi a primeira vez, ou nil se correu mal.
-function I.Prepare(src, identifier)
-    local first = (tonumber(MySQL.update.await('INSERT IGNORE INTO pvp_ruin_start (identifier) VALUES (?)', { identifier })) or 0) == 1
-    if first then
-        call('SetItem', src, 'money', R.StartMoney)
-        if I.Money(src) ~= R.StartMoney then
-            -- Não ficou com o dinheiro: a marca sai para voltar a tentar na próxima entrada.
-            MySQL.update.await('DELETE FROM pvp_ruin_start WHERE identifier = ?', { identifier })
-            return nil
+--- O contentor protegido deixou de existir: o que lá estava passa para o Stash 1 e só depois sai o contentor. Se alguma
+--- coisa não couber, fica tudo o que falta no contentor e tenta-se outra vez na próxima entrada.
+local function moveContainer(src, identifier)
+    for _, bag in pairs(call('GetInventoryItems', src) or {}) do
+        if type(bag) == 'table' and bag.name == OLD_CONTAINER then
+            local id = bag.metadata and bag.metadata.container
+            for slot, item in pairs(call('GetContainerItems', src, bag.slot) or {}) do
+                if type(item) == 'table' and (item.count or 0) > 0 then
+                    local name, count, metadata = item.name, item.count, item.metadata
+                    if call('RemoveItem', id, name, count, metadata, slot) ~= true then return end
+                    if call('AddItem', { id = R.Stashes[1].id, owner = identifier }, name, count, metadata) ~= true then
+                        call('AddItem', id, name, count, metadata)
+                        return
+                    end
+                end
+            end
+            if next(call('GetContainerItems', src, bag.slot) or {}) then return end
+            call('RemoveItem', src, OLD_CONTAINER, 1, nil, bag.slot)
         end
     end
-    if I.Count(src, CONTAINER) < 1 and not I.Add(src, CONTAINER, 1) then
-        Ruin.Server.notify(src, 'Não tens espaço para o contentor protegido. Liberta espaço e volta a entrar.', 'error')
-    end
-    return first
+end
+
+--- Ao entrar na Ruína, com o inventário já carregado.
+function I.Prepare(src, identifier)
+    MySQL.update('INSERT IGNORE INTO pvp_ruin_start (identifier) VALUES (?)', { identifier })
+    moveContainer(src, identifier)
 end
 
 --- Fecha o inventário no ecrã de src (o ox fecha-o também no servidor).
@@ -107,9 +125,9 @@ local function expire(dropId, seconds)
     SetTimeout(seconds * 1000, function() call('RemoveInventory', dropId) end)
 end
 
---- Deixa no chão tudo o que src tem, menos o contentor protegido. Devolve se ficou alguma coisa no chão.
+--- Deixa no chão tudo o que src tem. Devolve se ficou alguma coisa no chão.
 function I.DropAll(src, at)
-    local id = call('CreateDropFromPlayer', src, CONTAINER, at, R.Bucket)
+    local id = call('CreateDropFromPlayer', src, nil, at, R.Bucket)
     if not id then return false end
     expire(id, R.BagSeconds)
     return true
@@ -121,9 +139,12 @@ end)
 
 -- ------------------------------------------------------------------ regras
 
-local function isContainer(slot) return type(slot) == 'table' and slot.name == CONTAINER end
-
-local function ownStash(st, id) return id == ('%s:%s'):format(STASH, st.identifier) end
+--- id é um dos stashes deste jogador?
+local function ownStash(st, id)
+    if type(id) ~= 'string' then return false end
+    for _, s in ipairs(R.Stashes) do if id == ('%s:%s'):format(s.id, st.identifier) then return true end end
+    return false
+end
 
 --- Mexer num item (dentro do inventário, entre inventários, dar a alguém ou largar no chão). false = não deixa.
 local function onSwap(p)
@@ -133,18 +154,10 @@ local function onSwap(p)
     if not st or st.dead then return false end
     local from, to = p.fromInventory, p.toInventory
     if from == to then return p.fromType ~= 'player' or from == src end -- arrumar: só no que é meu, nunca no de um corpo
-    if isContainer(p.fromSlot) or isContainer(p.toSlot) then
-        S.notify(src, 'O contentor protegido não sai do teu inventário.', 'error')
-        return false
-    end
-    if (p.toType == 'container' or (p.action == 'swap' and p.fromType == 'container')) and S.inCombat(st, S.now()) then
-        S.notify(src, 'Estas em combat mode.', 'error')
-        return false
-    end
     if p.toType == 'player' and to ~= src then
         -- Dar a outro jogador da Ruína que esteja vivo. Pôr coisas num corpo não dá.
         local ts = S.players[to]
-        return p.action == 'give' and from == src and ts ~= nil and not ts.dead and ts.farm == st.farm
+        return p.action == 'give' and from == src and ts ~= nil and not ts.dead
     end
     if p.fromType == 'player' and from ~= src then
         if p.action == 'swap' or st.robOpen ~= from or not S.robTarget(src, st, from) then return false end
@@ -167,9 +180,7 @@ local function onOpen(p)
 end
 
 local function setup()
-    local coords = {}
-    for i, s in ipairs(R.Stashes) do coords[i] = vector3(s.x, s.y, s.z) end
-    call('RegisterStash', STASH, 'Stash', R.StashSlots, R.StashMaxWeight * 1000, true, nil, coords)
+    for _, s in ipairs(R.Stashes) do call('RegisterStash', s.id, s.label, R.StashSlots, R.StashMaxWeight * 1000, true) end
     call('registerHook', 'swapItems', onSwap, {})
     call('registerHook', 'openInventory', onOpen, {})
 end

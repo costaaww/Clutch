@@ -57,7 +57,7 @@ const COMMANDS = [{
         { type: 1, name: 'curar', description: 'Encher a vida e o colete', options: [ruinPlayerOption()] },
         { type: 1, name: 'reviver', description: 'Reviver no sítio onde morreu', options: [ruinPlayerOption()] },
         { type: 1, name: 'lobby', description: 'Mandar para o lobby', options: [ruinPlayerOption()] },
-        { type: 1, name: 'inventario', description: 'Ver o inventário, o contentor protegido e o stash', options: [ruinPlayerOption()] },
+        { type: 1, name: 'inventario', description: 'Ver o inventário, o banco e os stashes', options: [ruinPlayerOption()] },
     ],
 }, {
     name: 'staff',
@@ -401,8 +401,8 @@ function inventoryEmbed(view) {
         description: `**$${fmtMoney(view.money)}** · ${view.kills || 0} kills · ${view.deaths || 0} mortes`,
         fields: [
             { name: 'Inventário', value: items(view.inventory), inline: true },
-            { name: 'Contentor protegido', value: items(view.protected), inline: true },
-            { name: 'Stash', value: items(view.stash), inline: true },
+            { name: 'Banco', value: `$${fmtMoney(view.bank || 0)}`, inline: true },
+            { name: 'Stashes', value: items(view.stash), inline: true },
         ],
     };
 }

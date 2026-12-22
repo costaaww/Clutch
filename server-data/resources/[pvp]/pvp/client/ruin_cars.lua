@@ -1,4 +1,4 @@
--- Ruína (client): stand de carros (NPC STAND, só na MAIN) e garagem (NPC GARAGEM de cada safe zone), com os menus do
+-- Ruína (client): stand de carros (NPC STAND, no MOTEL) e garagem (no NPC GERAL), com os menus do
 -- ox_lib. O servidor (server/ruin_cars.lua) decide quem pode, cobra e dá a matrícula; aqui só se mostra e se pede.
 --  - Stand: o jogador fica invisível sentado no carro em pré-visualização (←/→ trocam de carro, ↑/↓ de categoria),
 --    Enter abre Comprar / Test drive. O test drive é num mundo só do jogador, invencível, durante TestSeconds.
@@ -116,7 +116,7 @@ function Ruin.OpenGarage(npc)
         }
     end
     if #options == 0 then
-        options[1] = { title = T('Ainda não tens carros. Compra um no STAND da MAIN.'), disabled = true, icon = 'circle-info' }
+        options[1] = { title = T('Ainda não tens carros. Compra um no STAND do MOTEL.'), disabled = true, icon = 'circle-info' }
     end
     local free = {}
     for _, f in ipairs(res.free or {}) do
@@ -183,7 +183,7 @@ local function testDrive(cat, idx, car)
     testing = true
     local ped = PlayerPedId()
     local hash = loadModel(car.model)
-    local spot = preview.spot
+    local spot = vector4(ST.TestAt.x, ST.TestAt.y, ST.TestAt.z, ST.TestAt.h)
     local veh = hash and CreateVehicle(hash, spot.x, spot.y, spot.z, spot.w, false, false) or 0
     if hash then SetModelAsNoLongerNeeded(hash) end
     if veh ~= 0 then
@@ -315,13 +315,13 @@ openStand = function(cat, idx)
     show(row, pos)
 end
 
-function Ruin.OpenStand(npc)
+function Ruin.OpenStand()
     if preview or #Ruin.Stand == 0 then return end
     local res = PVP.Localize(lib.callback.await('pvp:ruin:stand:open', false))
     if not res.ok then return feed(res.error, 'error') end
     local ped = PlayerPedId()
     local pos = GetEntityCoords(ped)
-    preview = { back = vector4(pos.x, pos.y, pos.z, GetEntityHeading(ped)), spot = frontOf(npc, 6.0),
+    preview = { back = vector4(pos.x, pos.y, pos.z, GetEntityHeading(ped)), spot = vector4(ST.Preview.x, ST.Preview.y, ST.Preview.z, ST.Preview.h),
         balance = res.balance, testSeconds = res.testSeconds }
     Ruin.carsBusy = true
     SetEntityVisible(ped, false, false)

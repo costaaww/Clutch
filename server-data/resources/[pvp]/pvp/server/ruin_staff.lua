@@ -13,7 +13,6 @@ local OK = { ok = true }
 local fail = S.fail
 
 local function zoneLabel(st)
-    if st.farm then return 'Farm Zone' end
     local z = st.safe and Ruin.ZoneById(st.safe)
     return z and z.label or 'Mundo'
 end
@@ -38,12 +37,10 @@ local function countArg(v, default)
     return (n and n >= 1 and n <= 1000) and n or nil
 end
 
-local function bucketOf(st) return st.farm and R.FarmBucket or R.Bucket end
-
 local function stopSpectate(src, st)
     if st.staffHidden ~= 'spectate' then return end
     st.staffHidden, st.spectating = nil, nil
-    SetPlayerRoutingBucket(src, bucketOf(st))
+    SetPlayerRoutingBucket(src, R.Bucket)
 end
 
 --- Lista para o menu: os jogadores da Ruína e os itens (para dar e tirar).
@@ -68,7 +65,6 @@ function Actions.goTo(src, st, data)
     local target, ts = targetOf(data.pid)
     if not target then return fail('Esse jogador não está na Ruína.') end
     if target == src then return fail('Esse és tu.') end
-    if ts.farm ~= st.farm then return fail(ts.farm and 'Esse jogador está na Farm Zone.' or 'Esse jogador não está na Farm Zone.') end
     stopSpectate(src, st)
     local p = GetEntityCoords(GetPlayerPed(target))
     return { ok = true, pos = { x = p.x, y = p.y, z = p.z + 1.0 }, message = ('Foste ter com %s.'):format(ts.name) }
@@ -78,7 +74,6 @@ function Actions.bring(src, st, data)
     local target, ts = targetOf(data.pid)
     if not target then return fail('Esse jogador não está na Ruína.') end
     if target == src then return fail('Esse és tu.') end
-    if ts.farm ~= st.farm then return fail(ts.farm and 'Esse jogador está na Farm Zone.' or 'Esse jogador não está na Farm Zone.') end
     if ts.dead then return fail('Esse jogador está morto.') end
     local ped = GetPlayerPed(src)
     local p, h = GetEntityCoords(ped), GetEntityHeading(ped)
@@ -93,7 +88,7 @@ function Actions.spectate(src, st, data)
     if not target then return fail('Esse jogador não está na Ruína.') end
     if target == src then return fail('Esse és tu.') end
     st.staffHidden, st.spectating = 'spectate', target
-    SetPlayerRoutingBucket(src, bucketOf(ts)) -- também na Farm Zone
+    SetPlayerRoutingBucket(src, R.Bucket)
     local p = GetEntityCoords(GetPlayerPed(target))
     return { ok = true, spectate = target, pos = { x = p.x, y = p.y, z = p.z }, name = ts.name, message = ('A ver %s. Backspace para sair.'):format(ts.name) }
 end
@@ -175,7 +170,7 @@ end
 function Actions.inventory(_, _, data)
     local target, ts = targetOf(data.pid)
     if not target then return fail('Esse jogador não está na Ruína.') end
-    return { ok = true, view = { pid = ts.pid, name = ts.name, money = I.Money(target), inventory = I.List(target), protected = I.ProtectedList(target),
+    return { ok = true, view = { pid = ts.pid, name = ts.name, money = I.Money(target), inventory = I.List(target), bank = Ruin.Bank.Get(ts.identifier),
         stash = I.StashList(ts.identifier), kills = ts.kills, deaths = ts.deaths } }
 end
 

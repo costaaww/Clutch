@@ -1,7 +1,6 @@
 -- Ruína (client): morrer fora de uma safe zone e revistar corpos. Quem morre fica no chão DownSeconds com um texto a
 -- contar (sem câmara da morte) e depois carrega no E para renascer na safe zone mais perto. Os outros, a RobRange do
--- corpo, carregam no E, esperam RobSeconds e o servidor abre-lhes o inventário do morto no ox_inventory (o contentor
--- protegido nunca sai de lá). O servidor (server/ruin.lua e server/ruin_inv.lua) confirma tudo; aqui só se mostra e se pede.
+-- corpo, carregam no E, esperam RobSeconds e o servidor abre-lhes o inventário do morto no ox_inventory. O servidor (server/ruin.lua e server/ruin_inv.lua) confirma tudo; aqui só se mostra e se pede.
 local R = Config.Ruin
 
 local downUntil   -- GetGameTimer() em que o E para renascer aparece (nil = não está no chão)
@@ -56,7 +55,7 @@ local function scan()
     local me = PlayerPedId()
     if IsPedInAnyVehicle(me, false) then return end
     local pos = GetEntityCoords(me)
-    if Ruin.SafeZoneAt(pos.x, pos.y) then return end
+    if Ruin.SafeZoneAt(pos.x, pos.y, pos.z) then return end
     local best = R.RobRange
     for _, p in ipairs(GetActivePlayers()) do
         if p ~= PlayerId() then

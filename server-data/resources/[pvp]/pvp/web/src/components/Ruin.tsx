@@ -51,7 +51,7 @@ export type RuinMap = { minX: number; maxX: number; minY: number; maxY: number; 
 export type StaffPlayer = { id: number; pid: number; name: string; zone: string; money: number; dead: boolean; hidden: boolean }
 export type StaffItem = { name: string; label: string; type: string }
 export type StaffData = { players: StaffPlayer[]; items: StaffItem[]; noclip: boolean; spectating?: number }
-export type StaffView = { pid: number; name: string; money: number; kills: number; deaths: number; inventory: RuinItem[]; protected: RuinItem[]; stash: RuinItem[] }
+export type StaffView = { pid: number; name: string; money: number; kills: number; deaths: number; inventory: RuinItem[]; bank: number; stash: RuinItem[] }
 type Links = { discord?: string; tebex?: string }
 
 // ------------------------------------------------------------------ ligação ao Lua
@@ -116,6 +116,7 @@ export function useRuin() {
   const [staff, setStaff] = useState<StaffData | null>(null)
   const [staffView, setStaffView] = useState<StaffView | null>(null)
   const [spectating, setSpectating] = useState<string | null>(null) // a staff está a ver este jogador
+  const [startTab, setStartTab] = useState<SquadTab>('squad') // aba com que o painel abre (os NPCs abrem-no na deles)
   const progressKey = useRef(0)
   const chatKey = useRef(0)
   useNuiEvent<{ links?: Links; staff?: boolean }>('ruin:start', data => setState({ links: data?.links ?? {}, staff: data?.staff === true }))
@@ -148,7 +149,7 @@ export function useRuin() {
   useNuiEvent<RuinMap>('ruin:map', data => setMap(validMap(data)))
   useNuiEvent<{ players?: SquadMate[] } | false>('ruin:squad', data =>
     setSquad(data && Array.isArray(data.players) ? data.players.filter(m => m && typeof m.name === 'string') : []))
-  useNuiEvent('ruin:squadOpen', () => setScreen('squad'))
+  useNuiEvent<{ page?: SquadTab }>('ruin:squadOpen', data => { setStartTab(data?.page ?? 'squad'); setScreen('squad') })
   useNuiEvent('ruin:chatOpen', () => setScreen('chat'))
   useNuiEvent<ChatMsg>('ruin:chat', data => {
     if (!data || typeof data.text !== 'string' || typeof data.name !== 'string') return
@@ -177,7 +178,7 @@ export function useRuin() {
 
   return {
     state, screen, setPage, market, offers, setOffers, myOffers, sellable, crew, squadInfo,
-    profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, close,
+    profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, startTab, close,
   }
 }
 export type RuinView = ReturnType<typeof useRuin>
@@ -786,7 +787,7 @@ type SquadTab = 'squad' | RuinPage
 /** Painel J: abas Squad (grupo do lobby), Mercado, Crew (gravada) e Perfil. */
 function SquadPanel({ view }: { view: RuinView }) {
   const info = view.squadInfo
-  const [tab, setTabState] = useState<SquadTab>('squad')
+  const [tab, setTabState] = useState<SquadTab>(view.startTab)
   const setTab = (next: SquadTab) => {
     setTabState(next)
     if (next !== 'squad') view.setPage(next)
@@ -1031,14 +1032,14 @@ function StaffPanel({ view }: { view: RuinView }) {
 
                 {inspected && (
                   <div className="rx-staff-inv">
-                    {([['Inventário', inspected.inventory], ['Contentor protegido', inspected.protected], ['Stash', inspected.stash]] as [string, RuinItem[]][]).map(([title, rows]) => (
+                    {([['Inventário', inspected.inventory], ['Stashes', inspected.stash]] as [string, RuinItem[]][]).map(([title, rows]) => (
                       <div key={title}>
                         <h4>{t(title)}</h4>
                         {rows.length ? rows.map(r => <div key={r.name} className="rx-staff-invrow"><ItemImage name={r.name} /><span>{r.label}</span><b>{r.count}x</b></div>)
                           : <div className="rx-muted">-</div>}
                       </div>
                     ))}
-                    <div className="rx-staff-kd">Kills {inspected.kills} · Deaths {inspected.deaths}</div>
+                    <div className="rx-staff-kd">{t('Banco')}: ${inspected.bank.toLocaleString('pt-PT')} · Kills {inspected.kills} · Deaths {inspected.deaths}</div>
                   </div>
                 )}
               </>

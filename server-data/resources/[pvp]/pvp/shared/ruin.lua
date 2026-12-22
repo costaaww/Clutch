@@ -1,18 +1,19 @@
--- Modo Ruína: mundo aberto com a identidade do Clutch. Safe zones com NPCs (armas, garagem, stand de carros na MAIN,
--- teleporte, lobby e Farm Zone), mercado entre jogadores, squads e zombies na Farm Zone. O inventário (TAB, atalhos 1–5),
--- o dinheiro, o contentor protegido, o stash e as malas no chão são do ox_inventory, que só funciona aqui: tamanhos da
--- grelha em ox_inventory/data/grid.lua, itens em data/items.lua e armas em data/weapons.lua; as regras estão em
--- server/ruin_inv.lua. O peso máximo do jogador (40 kg) é o Config.MaxWeight do es_extended.
+-- Modo Ruína: mundo aberto com a identidade do Clutch. Entra-se na MAIN (um interior sem saída a pé) e o teleporte leva
+-- às safe zones do mapa, cada uma com os NPCs GERAL (banco, loja, stashes e garagem), TELEPORTAR e LOBBY. O STAND fica no
+-- MOTEL. O inventário (TAB, atalhos 1–5), o dinheiro da mão, os stashes e as malas no chão são do ox_inventory, que só
+-- funciona aqui: grelha em ox_inventory/data/grid.lua, itens em data/items.lua, armas em data/weapons.lua; as regras
+-- estão em server/ruin_inv.lua. O peso máximo do jogador é o Config.MaxWeight do es_extended.
+-- O dinheiro do banco (server/ruin_bank.lua) não se perde ao morrer; o da mão e o sujo são itens e podem ser roubados.
 -- Quem morre fora de uma safe zone fica no chão DownSeconds e os outros podem revistá-lo (E no corpo).
 -- Os carros não são itens: compram-se no stand e ficam na garagem do jogador (nunca se perdem).
--- Config.Ruin é usado no servidor (que decide tudo) e no client (zonas, NPCs, stashes, zombies e textos).
+-- Config.Ruin é usado no servidor (que decide tudo) e no client (zonas, NPCs, stashes e textos).
 -- Por agora só a staff entra (StaffOnly). Os avisos são sempre os nativos do GTA (feed, ajuda e textos 3D).
 Config.Ruin = {
     Enabled = true,
     StaffOnly = true,       -- só Admin.IsMod entra (o botão do Jogar só aparece à staff)
     Bucket = 7777,          -- routing bucket do mundo da Ruína (todos juntos, sem população do GTA)
-    FarmBucket = 7778,      -- Farm Zone: os zombies e quem está a farmar ficam à parte do PvP
-    StartMoney = 5000,      -- dinheiro da primeira entrada (uma vez por jogador)
+    StartBank = 50000,      -- dinheiro no banco de quem entra pela primeira vez (na mão começa-se com 0)
+    BankSeconds = 2,        -- barra de abrir o banco
     StashSlots = 700,       -- células do stash (7 de largura)
     StashMaxWeight = 5000,  -- kg do stash
     SquadMax = 4,           -- jogadores por squad dentro da Ruína
@@ -20,18 +21,18 @@ Config.Ruin = {
     CrewName = { Min = 3, Max = 20 }, -- caracteres no nome de uma crew
     CrewInviteMinutes = 10, -- um convite para uma crew vale este tempo
     SafeRadius = 100.0,
+    SafeHeight = 20.0,      -- metros acima e abaixo do centro da safe zone que ainda contam
     ExitInvincible = 5,     -- segundos invencível (meio transparente) ao sair de uma safe zone
-    CombatSeconds = 5,      -- depois de disparar fora de uma safe zone: não se guarda nada no contentor protegido
-    RespawnSeconds = 4,     -- morrer numa safe zone ou na Farm Zone: renasce logo a seguir
+    CombatSeconds = 5,      -- depois de disparar fora de uma safe zone: está em combate (não volta ao lobby)
+    RespawnSeconds = 4,     -- morrer numa safe zone: renasce logo a seguir
     DownSeconds = 30,       -- morrer fora de uma safe zone: fica no chão este tempo (sem câmara) e depois E para renascer
     DownMaxSeconds = 180,   -- renasce sozinho se ao fim disto ainda não carregou no E
-    RobSeconds = 5,         -- barra de revistar um corpo (o inventário do morto; o contentor protegido nunca)
+    RobSeconds = 5,         -- barra de revistar um corpo (o inventário do morto)
     RobRange = 3.0,         -- metros até ao corpo para revistar
     BagSeconds = 180,       -- a mala de quem sai do jogo no chão ou em combate fica no chão este tempo
     DropSeconds = 600,      -- o que um jogador larga no chão fica lá este tempo
     Plate = 'CLUTCH',       -- matrícula dos carros grátis da garagem
     Discord = nil,          -- convite do Discord no ícone da barra lateral das lojas (nil = sem ícone)
-    LootPerMinute = 15,     -- zombies vasculhados por minuto, no máximo (aparece 1 a cada 5 s)
     StaffKey = 'F9',        -- menu da staff na Ruína (noclip, spectate, dar dinheiro e itens...)
 
     -- Chat da Ruína (tecla T): só existe aqui; no lobby, no veto e nas partidas não há chat.
@@ -39,42 +40,127 @@ Config.Ruin = {
 
     -- Mapa do teleporte, desenhado no client com a altura do terreno e a água do próprio jogo (sem imagens).
     -- Uma célula a cada Step metros; LevelStep metros por cor de relevo.
-    Map = { MinX = -4200, MaxX = 4600, MinY = -4400, MaxY = 8600, Step = 40, LevelStep = 13 },
+    Map = { MinX = -4200, MaxX = 5800, MinY = -6200, MaxY = 8600, Step = 50, LevelStep = 13 },
 
-    -- Safe zones (raio SafeRadius): invencível, sem dano entre jogadores, com NPCs e stash. A primeira é o spawn.
+    -- Safe zones (raio SafeRadius): invencível, sem dano entre jogadores. A primeira é o spawn (interior: não aparece no
+    -- mapa e só se sai pelo teleporte). npcs = { papel = { x, y, z, h } } com as coordenadas de um jogador nesse sítio.
+    -- A staff muda um NPC com /ruina npc <papel> [reset] (fica em data/ruin_npcs.json).
     SafeZones = {
-        { id = 'main', label = 'MAIN', x = -599.0378, y = -1121.6660, z = 22.3242, h = 270.4838 },
-        { id = 'paleto', label = 'PALETO', x = 122.5950, y = 6628.3989, z = 31.9234, h = 0.0 },
-        { id = 'ikea', label = 'IKEA', x = 2749.2141, y = 3472.3035, z = 55.6794, h = 0.0 },
-        { id = 'rancho', label = 'RANCHO', x = 368.3007, y = -2124.2732, z = 16.2249, h = 0.0 },
+        { id = 'main', label = 'MAIN', x = -1267.0273, y = -3013.1592, z = -48.4902, h = 184.83, interior = true, npcs = {
+            loja = { -1273.2686, -3017.6392, -48.4902, 309.83 },
+            banco = { -1274.6104, -3013.3145, -48.4902, 270.0 },
+            mercado = { -1260.4955, -3017.2732, -48.4902, 65.0 },
+            crew = { -1263.178, -3020.0344, -48.4903, 26.0 },
+            teleportar = { -1266.8358, -3020.7073, -48.4903, 1.31 },
+            lobby = { -1270.3762, -3020.1199, -48.4902, 333.78 },
+        } },
+        { id = 'motel', label = 'MOTEL', x = 328.6525, y = -201.6891, z = 54.2265, h = 160.13, npcs = {
+            geral = { 321.046, -222.7186, 54.0716, 338.0 },
+            teleportar = { 317.8211, -218.581, 54.0863, 297.19 },
+            lobby = { 326.0217, -221.7288, 54.0863, 21.65 },
+            stand = { 301.7015, -190.8505, 61.5704, 68.39 },
+        } },
+        { id = 'sandy', label = 'SANDY SHORES', x = 346.0067, y = 3407.6204, z = 36.5758, h = 17.48, npcs = {
+            geral = { 342.6344, 3415.1794, 36.5357, 203.52 },
+            teleportar = { 338.4379, 3413.1897, 36.6039, 248.7 },
+            lobby = { 346.2586, 3416.3069, 36.475, 166.38 },
+        } },
+        { id = 'litoral', label = 'LITORAL', x = -2538.6274, y = 2325.8718, z = 33.0599, h = 267.29, npcs = {
+            geral = { -2523.541, 2326.5396, 33.0599, 79.13 },
+            teleportar = { -2525.6272, 2322.7566, 33.0599, 62.4 },
+            lobby = { -2525.0459, 2330.0747, 33.0599, 122.0 },
+        } },
+        { id = 'paleto', label = 'PALETO', x = -690.6952, y = 5773.3154, z = 17.3309, h = 60.74, npcs = {
+            geral = { -704.2804, 5787.0645, 17.3309, 155.06 },
+            teleportar = { -696.9474, 5783.6548, 17.331, 159.95 },
+            lobby = { -705.0535, 5769.2793, 17.331, 344.86 },
+        } },
+        { id = 'campos', label = 'CAMPOS', x = 1976.1659, y = 5176.2412, z = 47.754, h = 37.44, npcs = {
+            geral = { 1966.4978, 5185.3101, 47.8822, 184.29 },
+            teleportar = { 1961.4707, 5178.6133, 47.9204, 277.7 },
+            lobby = { 1980.9934, 5180.1274, 47.7103, 40.52 },
+        } },
+        { id = 'praia', label = 'PRAIA', x = -1533.5668, y = -422.892, z = 35.5919, h = 228.41, npcs = {
+            geral = { -1522.1897, -432.0693, 35.4421, 48.93 },
+            teleportar = { -1529.7137, -432.9248, 35.4421, 16.2 },
+            lobby = { -1522.8625, -424.6507, 35.4421, 93.69 },
+        } },
+        { id = 'hookies', label = 'HOOKIES', x = -2198.1631, y = 4257.1279, z = 47.9188, h = 122.65, npcs = {
+            geral = { -2205.9375, 4252.0454, 47.4789, 304.89 },
+            teleportar = { -2201.418, 4249.0, 47.7525, 358.4 },
+            lobby = { -2208.8809, 4257.4258, 47.4288, 283.23 },
+        } },
+        { id = 'arena', label = 'ARENA', x = -230.6922, y = -1997.4927, z = 30.0062, h = 259.89, npcs = {
+            geral = { -212.3784, -1999.6514, 27.7554, 82.89 },
+            teleportar = { -218.4838, -2007.6906, 27.7554, 30.2 },
+            lobby = { -216.3623, -1990.3486, 27.7554, 132.66 },
+        } },
+        { id = 'teatro', label = 'TEATRO', x = 226.4028, y = 1172.1919, z = 225.4602, h = 281.98, npcs = {
+            geral = { 234.0062, 1174.4282, 225.4597, 101.45 },
+            teleportar = { 233.5719, 1169.6659, 225.4601, 76.37 },
+            lobby = { 231.1445, 1178.5177, 225.4601, 133.07 },
+        } },
+        { id = 'ikea', label = 'IKEA', x = 2749.1868, y = 3472.2644, z = 55.6795, h = 245.02, npcs = {
+            geral = { 2766.9624, 3463.5403, 55.6427, 68.32 },
+            teleportar = { 2762.6021, 3452.7012, 55.8243, 27.39 },
+            lobby = { 2771.6172, 3474.1958, 55.4638, 115.17 },
+        } },
+        { id = 'petroleo', label = 'PETRÓLEO', x = 1449.0543, y = -2617.7864, z = 48.4671, h = 344.27, npcs = {
+            geral = { 1452.0295, -2607.4463, 48.4588, 161.41 },
+            teleportar = { 1456.4241, -2611.1597, 48.5708, 127.64 },
+            lobby = { 1445.8611, -2608.4307, 48.3441, 210.81 },
+        } },
+        { id = 'estrada', label = 'ESTRADA', x = 2422.9849, y = -212.2563, z = 86.2823, h = 151.67, npcs = {
+            geral = { 2417.6897, -222.2137, 85.886, 332.83 },
+            teleportar = { 2423.3706, -222.8676, 86.1173, 353.12 },
+            lobby = { 2413.2935, -217.6712, 86.125, 301.05 },
+        } },
+        { id = 'ilha1', label = 'CAYO PERICO 1', x = 4897.9121, y = -5464.6626, z = 30.498, h = 198.77, npcs = {
+            geral = { 4905.9854, -5465.9668, 30.3853, 111.74 },
+            teleportar = { 4889.0757, -5469.5786, 30.3541, 277.68 },
+            lobby = { 4888.8193, -5459.2739, 30.7434, 181.89 },
+        } },
+        { id = 'ilha2', label = 'CAYO PERICO 2', x = 5173.9321, y = -4986.4985, z = 13.9142, h = 354.56, npcs = {
+            geral = { 5177.5947, -4991.1631, 14.0957, 341.19 },
+            teleportar = { 5171.9526, -4989.7861, 13.7249, 349.6 },
+            lobby = { 5169.1235, -4987.5908, 13.6673, 291.79 },
+        } },
     },
-    RespawnZones = { 'main', 'paleto' }, -- quem morre renasce na mais perto destas
-    -- Stashes (caixa de munições no chão): cada jogador tem o seu, igual em todas.
+    -- Interior da MAIN (hangar do GTA): pede-se ao entrar na Ruína e larga-se ao sair.
+    Interior = {
+        ipl = 'sm_smugdlc_interior_placement_interior_0_smugdlc_int_01_milo_',
+        x = -1267.0, y = -3013.0, z = -49.5,
+        sets = { { 'set_tint_shell', 7 }, { 'set_floor_1' }, { 'set_floor_decal_1', 7 }, { 'set_crane_tint', 7 }, { 'set_modarea', 7 },
+            { 'set_lighting_hangar_a' }, { 'set_lighting_wall_neutral' }, { 'set_lighting_tint_props', 7 },
+            { 'set_office_modern' }, { 'set_bedroom_modern' }, { 'set_bedroom_tint', 7 }, { 'set_bedroom_blinds_open' } },
+    },
+    -- Ilha de Cayo Perico: só fica carregada com o jogador a menos de Radius do centro.
+    Island = { x = 4840.571, y = -5174.425, radius = 2000.0 },
+
+    -- Stashes: três por jogador, iguais em todo o lado. Abrem-se na caixa da MAIN ou no NPC GERAL.
+    -- id = nome no ox_inventory (o primeiro é o stash antigo). O das recompensas recebe os prémios que não couberem.
     Stashes = {
-        { x = -577.6533, y = -1126.619, z = 22.3725 },
-        { x = 367.5218, y = -2146.0977, z = 16.3451 },
-        { x = 2764.9680, y = 3456.5742, z = 55.7468 },
-        { x = 139.7254, y = 6608.9062, z = 31.8385 },
+        { id = 'ruina', label = 'Stash 1' },
+        { id = 'ruina2', label = 'Stash 2' },
+        { id = 'ruinapremios', label = 'Stash de recompensas' },
     },
-    -- Farm Zone: entra-se pelo NPC de cada safe zone. Lá é-se invencível e aparecem zombies à volta.
-    Farm = { x = -1282.9550, y = -1617.3717, z = 4.0928, h = 16.2585 },
+    StashBoxes = { { x = -1267.6206, y = -3005.2598, z = -48.4901, h = 1.31, model = 'hei_prop_carrier_crate_01a' } },
 
-    -- NPCs de cada safe zone. A posição por defeito é um ângulo e uma distância a partir do centro (o client procura
-    -- chão livre ali perto). A staff muda-a com /ruina npc <papel> [reset] (fica em data/ruin_npcs.json).
-    -- zones = só nessas safe zones (sem zones = em todas).
+    -- Papéis dos NPCs (onde ficam: SafeZones[].npcs).
     Npcs = {
-        { role = 'armas', label = 'ARMAS', model = 's_m_y_ammucity_01', angle = 20, dist = 7 },
-        { role = 'stand', label = 'STAND', model = 'cs_fbisuit_01', angle = 50, dist = 9, zones = { 'main' } },
-        { role = 'carros', label = 'GARAGEM', model = 's_m_m_autoshop_01', angle = 80, dist = 7 },
-        { role = 'teleportar', label = 'TELEPORTAR', model = 's_m_y_pilot_01', angle = 140, dist = 7 },
-        { role = 'enterzone', label = 'FARM ZONE', model = 's_m_y_blackops_01', angle = 200, dist = 7 },
-        { role = 'lobby', label = 'LOBBY', model = 's_m_m_ciasec_01', angle = 300, dist = 7 },
+        { role = 'loja', label = 'LOJA', model = 'mp_m_shopkeep_01' },
+        { role = 'banco', label = 'BANCO', model = 'cs_bankman' },
+        { role = 'mercado', label = 'MARKETPLACE', model = 'cs_milton' },
+        { role = 'crew', label = 'CREW', model = 'cs_prolsec_02' },
+        { role = 'geral', label = 'GERAL', model = 'u_m_m_jesus_01' },
+        { role = 'stand', label = 'STAND', model = 'cs_fbisuit_01' },
+        { role = 'teleportar', label = 'TELEPORTAR', model = 's_m_m_movspace_01' },
+        { role = 'lobby', label = 'LOBBY', model = 'u_m_y_imporage' },
     },
-    FarmNpc = { role = 'leavezone', label = 'SAIR DA FARM ZONE', model = 's_m_y_blackops_01', angle = 196, dist = 4 },
 
-    -- Garagem (NPC GARAGEM de cada safe zone): os carros comprados no stand ficam gravados em pvp_ruin_vehicles e
+    -- Garagem (no NPC GERAL): os carros comprados no stand ficam gravados em pvp_ruin_vehicles e
     -- nunca se perdem. Tirar um carro apaga o que estiver no mundo com a mesma matrícula e cria-o junto do NPC, de graça.
-    -- Os carros grátis aparecem sempre (só um de cada vez por jogador). Ao sair da Ruína ou ir para a Farm Zone, os
+    -- Os carros grátis aparecem sempre (só um de cada vez por jogador). Ao sair da Ruína os
     -- carros do jogador desaparecem do mundo (continuam na garagem).
     Garage = {
         Cooldown = 10,      -- segundos entre carros tirados da garagem
@@ -82,16 +168,16 @@ Config.Ruin = {
         Free = { { 'revolter', 'Revolter' }, { 'bf400', 'BF400' } },
     },
 
-    -- Stand (NPC STAND, só na MAIN): pré-visualização sentado no carro (setas para trocar), test drive num mundo só
-    -- do jogador e compra. Carros a dinheiro (preço base / MoneyDivisor, a conta 'money' do ESX) e VIP a Coins do Clutch.
+    -- Stand (NPC STAND, no MOTEL): pré-visualização sentado no carro (setas para trocar), test drive num mundo só
+    -- do jogador e compra. Carros a dinheiro (da mão, a conta 'money' do ESX) e VIP a Coins do Clutch.
     -- Só modelos do GTA normal que existem no sv_enforceGameBuild (3258), sem armas, sem voar e sem mais blindagem que o
     -- Kuruma Blindado. O client esconde qualquer modelo que o jogo não tenha (nunca aparece um carro invisível).
     Stand = {
-        Zone = 'main',
         Range = 4.0,
-        MoneyDivisor = 1000,
+        Preview = { x = 299.7593, y = -183.3025, z = 61.1512, h = 69.39 }, -- onde aparece o carro da pré-visualização
+        TestAt = { x = 271.701, y = -171.6019, z = 60.1139, h = 70.4 },    -- onde começa o test drive
         Cooldown = 5,       -- segundos entre compras
-        TestSeconds = 60,   -- duração do test drive
+        TestSeconds = 30,   -- duração do test drive
         Categories = {
             { label = 'CARROS A DINHEIRO', coin = 'money', cars = {
                 { 'riata', 'Riata', 1000000 }, { 'manchez', 'Manchez', 1500000 }, { 'cypher', 'Cypher', 2500000 },
@@ -117,25 +203,6 @@ Config.Ruin = {
                 { 'ignus', 'Ignus', 1000000 }, { 'zeno', 'Zeno', 1000000 },
             } },
         },
-    },
-
-    -- Zombies (só na Farm Zone, criados em cada client).
-    Zombies = {
-        SpawnWait = 5000, Max = 29, MinDst = 3, MaxDst = 5, Ahead = 40.0, Despawn = 100.0,
-        Damage = 5, AttackEvery = 2000, AttackDist = 1.5, AttackDistVehicle = 3.5, LootDist = 7.0,
-        Classes = {
-            { id = 'normal', rate = 1.40, health = 200, headshot = true, clipset = 'move_m@drunk@verydrunk',
-                models = { 'a_m_y_downtown_01', 'a_m_y_acult_02', 'a_m_m_skidrow_01', 'a_m_y_genstreet_01' } },
-            { id = 'armored', rate = 0.35, health = 200, headshot = false, clipset = 'move_m@drunk@verydrunk',
-                models = { 's_m_y_cop_01', 's_m_y_swat_01', 's_m_m_armoured_01' } },
-            { id = 'infected', rate = 0.15, health = 100, headshot = true, fast = true, clipset = 'move_characters@orleans@core@',
-                models = { 'a_m_m_hillbilly_02', 'a_m_o_acult_02' },
-                object = { model = 'p_gasmask_s', bone = 31086, offset = { 0.0, 0.0, 0.0 }, rotation = { 0.0, -90.0, 180.0 } } },
-            { id = 'grenadier', rate = 0.10, health = 200, headshot = true, clipset = 'move_m@drunk@verydrunk',
-                models = { 's_m_m_doctor_01', 's_m_m_scientist_01' },
-                object = { model = 'prop_gascyl_01a', bone = 24816, offset = { 0.15, -0.22, 0.0 }, rotation = { 0.0, 88.0, 6.0 } } },
-        },
-        Blood = { 'BigRunOverByVehicle', 'BigHitByVehicle', 'SCR_Dumpster', 'SCR_Torture', 'TD_SHOTGUN_FRONT_KILL', 'Burnt_Ped_Head_Torso' },
     },
 
     -- Armas da loja (nome do item = nome da arma em minúsculas): label, preço em dinheiro, peso em kg.
@@ -173,18 +240,6 @@ Config.Ruin = {
         { 'weapon_gusenberg', 3000000 }, { 'weapon_revolver', 3500000 }, { 'weapon_revolver_mk2', 3500000 },
     },
 
-    -- Vasculhar um zombie: 2 em 3 vezes dá dinheiro (LootMoney), senão um item sorteado por estas hipóteses.
-    LootMoney = { 50, 500 },
-    Loot = {
-        { 'weapon_pistol', 10.0 }, { 'weapon_pistol_mk2', 10.0 }, { 'weapon_pistol50', 10.0 }, { 'weapon_revolver', 10.0 },
-        { 'weapon_revolver_mk2', 7.0 }, { 'weapon_minismg', 7.205 }, { 'weapon_microsmg', 7.5 }, { 'weapon_tecpistol', 7.48 },
-        { 'weapon_combatpdw', 7.0 }, { 'weapon_smg', 7.0 }, { 'weapon_smg_mk2', 7.0 }, { 'weapon_assaultsmg', 5.0 },
-        { 'weapon_compactrifle', 0.2 }, { 'weapon_assaultrifle', 0.2 }, { 'weapon_advancedrifle', 0.2 }, { 'weapon_gusenberg', 0.2 },
-        { 'weapon_carbinerifle', 0.2 }, { 'weapon_bullpuprifle', 0.2 }, { 'weapon_specialcarbine', 0.15 },
-        { 'weapon_carbinerifle_mk2', 0.15 }, { 'weapon_specialcarbine_mk2', 0.1 }, { 'weapon_bullpuprifle_mk2', 0.1 },
-        { 'weapon_heavyrifle', 0.1 }, { 'weapon_tacticalrifle', 0.1 },
-        { 'weapon_mg', 0.005 }, { 'weapon_combatmg', 0.005 }, { 'weapon_combatmg_mk2', 0.005 },
-    },
 }
 
 Ruin = Ruin or {}
@@ -206,12 +261,6 @@ for _, m in ipairs(R.Market) do
     it.maxPrice = m[2]
     Ruin.MarketList[#Ruin.MarketList + 1] = it
 end
-Ruin.LootTotal = 0
-for _, l in ipairs(R.Loot) do
-    assert(Ruin.Items[l[1]], 'saque: item desconhecido ' .. l[1])
-    Ruin.LootTotal = Ruin.LootTotal + l[2]
-end
-
 --- Loja de armas: os itens com preço, pela ordem da lista.
 function Ruin.ShopItems(shopType)
     local kind = shopType == 'vehicles' and 'vehicle' or 'weapon'
@@ -222,12 +271,12 @@ function Ruin.ShopItems(shopType)
     return out
 end
 
---- Safe zone em (x, y), ou nil.
-function Ruin.SafeZoneAt(x, y)
+--- Safe zone em (x, y, z), ou nil. Conta a altura: por cima da MAIN (um interior debaixo do aeroporto) já não é.
+function Ruin.SafeZoneAt(x, y, z)
     local r2 = R.SafeRadius * R.SafeRadius
-    for _, z in ipairs(R.SafeZones) do
-        local dx, dy = x - z.x, y - z.y
-        if dx * dx + dy * dy <= r2 then return z end
+    for _, zone in ipairs(R.SafeZones) do
+        local dx, dy = x - zone.x, y - zone.y
+        if dx * dx + dy * dy <= r2 and math.abs(z - zone.z) <= R.SafeHeight then return zone end
     end
     return nil
 end
@@ -237,47 +286,47 @@ function Ruin.ZoneById(id)
     return nil
 end
 
---- Ponto de renascer (MAIN ou PALETO) mais perto de (x, y).
-function Ruin.RespawnFor(x, y)
+--- Onde renasce quem morre em (x, y, z): a safe zone do mapa mais perto (ou a MAIN, se morreu lá dentro).
+function Ruin.RespawnFor(x, y, z)
+    local inside = Ruin.SafeZoneAt(x, y, z)
+    if inside then return inside end
     local best, bestD
-    for _, id in ipairs(R.RespawnZones) do
-        local z = Ruin.ZoneById(id)
-        local d = (x - z.x) ^ 2 + (y - z.y) ^ 2
-        if not bestD or d < bestD then best, bestD = z, d end
+    for _, zone in ipairs(R.SafeZones) do
+        local d = (x - zone.x) ^ 2 + (y - zone.y) ^ 2
+        if not zone.interior and (not bestD or d < bestD) then best, bestD = zone, d end
     end
     return best
-end
-
---- Item sorteado pelas hipóteses de Config.Ruin.Loot. roll ∈ [0, 1) (math.random() no servidor).
-function Ruin.LootItem(roll)
-    local target, acc = roll * Ruin.LootTotal, 0
-    for _, l in ipairs(R.Loot) do
-        acc = acc + l[2]
-        if target <= acc then return l[1] end
-    end
-    return R.Loot[#R.Loot][1]
 end
 
 Ruin.NpcRoles = {}
 for _, n in ipairs(R.Npcs) do Ruin.NpcRoles[n.role] = n end
 
---- O NPC def existe na safe zone zoneId? (sem zones = em todas)
-function Ruin.NpcInZone(def, zoneId)
-    if type(def.zones) ~= 'table' then return true end
-    for _, id in ipairs(def.zones) do if id == zoneId then return true end end
-    return false
+--- Onde está o NPC role na safe zone zoneId: x, y, z (o chão) e h, ou nil se não existe lá. o = posição escolhida pela
+--- staff (só conta se ainda for dentro desta safe zone).
+function Ruin.NpcSpot(zoneId, role, o)
+    local zone = Ruin.ZoneById(zoneId)
+    local p = zone and zone.npcs[role]
+    if not p then return nil end
+    if type(o) == 'table' then
+        local x, y, z = tonumber(o.x), tonumber(o.y), tonumber(o.z)
+        if x and y and z and Ruin.SafeZoneAt(x, y, z) == zone then return x, y, z, tonumber(o.h) or 0.0 end
+    end
+    return p[1], p[2], p[3] - 1.0, p[4]
 end
 
--- Stand: Ruin.Stand[i] = { label, coin, cars = { { model, label, price, coin } } }. Os preços a dinheiro já vêm
--- divididos por MoneyDivisor.
+function Ruin.StashById(id)
+    for _, s in ipairs(R.Stashes) do if s.id == id then return s end end
+    return nil
+end
+
+-- Stand: Ruin.Stand[i] = { label, coin, cars = { { model, label, price, coin } } }.
 Ruin.Stand = {}
 do
     local S = R.Stand
     for _, c in ipairs(S.Categories) do
         local cars = {}
         for _, v in ipairs(c.cars) do
-            local price = c.coin == 'money' and math.max(1, math.floor(v[3] / S.MoneyDivisor)) or v[3]
-            cars[#cars + 1] = { model = v[1], label = v[2], price = price, coin = c.coin }
+            cars[#cars + 1] = { model = v[1], label = v[2], price = v[3], coin = c.coin }
         end
         if #cars > 0 then Ruin.Stand[#Ruin.Stand + 1] = { label = c.label, coin = c.coin, cars = cars } end
     end
@@ -298,9 +347,15 @@ end
 -- Auto-testes
 assert(#Ruin.ShopItems('weapons') == 34 and #Ruin.ShopItems('vehicles') == 0 and #Ruin.MarketList == 30)
 assert(Ruin.Items.weapon_sniperrifle.maxPrice == 300000 and Ruin.Items.weapon_sniperrifle.price == nil and Ruin.Items.weapon_rpg.maxPrice == 1250000)
-assert(Ruin.SafeZoneAt(-599.0, -1121.0).id == 'main' and Ruin.SafeZoneAt(0.0, 0.0) == nil and Ruin.SafeZoneAt(-599.0 + 99.0, -1121.67).id == 'main')
-assert(Ruin.RespawnFor(2749.0, 3472.0).id == 'paleto' and Ruin.RespawnFor(368.0, -2124.0).id == 'main')
-assert(Ruin.StandCar(1, 1).model == 'riata' and Ruin.StandCar(1, 1).price == 1000 and Ruin.StandCar(1, 19).price == 20000)
+assert(#R.SafeZones == 15 and Ruin.SafeZoneAt(-1267.0, -3013.0, -48.5).id == 'main' and Ruin.SafeZoneAt(-1267.0, -3013.0, 14.0) == nil)
+assert(Ruin.SafeZoneAt(328.0 + 90.0, -201.0, 54.0).id == 'motel' and Ruin.SafeZoneAt(0.0, 0.0, 30.0) == nil)
+assert(Ruin.RespawnFor(2700.0, 3000.0, 50.0).id == 'ikea' and Ruin.RespawnFor(-1267.0, -3013.0, 14.0).id ~= 'main')
+for _, zone in ipairs(R.SafeZones) do -- todas têm teleporte e lobby, e os NPCs estão dentro da zona
+    assert(zone.npcs.teleportar and zone.npcs.lobby, zone.id)
+    for role, p in pairs(zone.npcs) do assert(Ruin.NpcRoles[role] and Ruin.SafeZoneAt(p[1], p[2], p[3]) == zone, zone.id .. ' ' .. role) end
+end
+assert(Ruin.NpcSpot('motel', 'stand') and not Ruin.NpcSpot('main', 'stand') and Ruin.NpcSpot('main', 'loja', { x = 0, y = 0, z = 0 }) == -1273.2686)
+assert(Ruin.StandCar(1, 1).model == 'riata' and Ruin.StandCar(1, 1).price == 1000000 and Ruin.StandCar(1, 19).price == 20000000)
 assert(#Ruin.Stand == 5 and Ruin.StandCar(2, 1).model == 'bati' and Ruin.StandCar(2, 1).price == 1000 and Ruin.StandCar(5, 2).price == 1000000)
 do -- nenhum carro repetido no stand
     local seen = {}
@@ -312,5 +367,3 @@ do -- nenhum carro repetido no stand
     end
 end
 assert(Ruin.StandCar(1, 20) == nil and Ruin.StandCar('x', 1) == nil and Ruin.FreeCar('bf400') and not Ruin.FreeCar('riata'))
-assert(Ruin.NpcInZone(Ruin.NpcRoles.stand, 'main') and not Ruin.NpcInZone(Ruin.NpcRoles.stand, 'paleto') and Ruin.NpcInZone(Ruin.NpcRoles.carros, 'ikea'))
-assert(Ruin.LootItem(0) == 'weapon_pistol' and Ruin.LootItem(0.999999) == 'weapon_combatmg_mk2')

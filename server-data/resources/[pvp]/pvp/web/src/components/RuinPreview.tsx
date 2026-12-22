@@ -84,10 +84,14 @@ function setCrew(players: CrewMember[], name = crew.name ?? 'Lobos') {
   send('ruin:crew', crew)
 }
 const PLACES: Place[] = [
-  { id: 'main', label: 'MAIN', x: -599.04, y: -1121.67 },
-  { id: 'paleto', label: 'PALETO', x: 122.6, y: 6628.4 },
-  { id: 'ikea', label: 'IKEA', x: 2749.21, y: 3472.3 },
-  { id: 'rancho', label: 'RANCHO', x: 368.3, y: -2124.27 },
+  { id: 'main', label: 'MAIN', x: -1267.03, y: -3013.16 }, { id: 'motel', label: 'MOTEL', x: 328.65, y: -201.69 },
+  { id: 'sandy', label: 'SANDY SHORES', x: 346.01, y: 3407.62 }, { id: 'litoral', label: 'LITORAL', x: -2538.63, y: 2325.87 },
+  { id: 'paleto', label: 'PALETO', x: -690.7, y: 5773.32 }, { id: 'campos', label: 'CAMPOS', x: 1976.17, y: 5176.24 },
+  { id: 'praia', label: 'PRAIA', x: -1533.57, y: -422.89 }, { id: 'hookies', label: 'HOOKIES', x: -2198.16, y: 4257.13 },
+  { id: 'arena', label: 'ARENA', x: -230.69, y: -1997.49 }, { id: 'teatro', label: 'TEATRO', x: 226.4, y: 1172.19 },
+  { id: 'ikea', label: 'IKEA', x: 2749.19, y: 3472.26 }, { id: 'petroleo', label: 'PETRÓLEO', x: 1449.05, y: -2617.79 },
+  { id: 'estrada', label: 'ESTRADA', x: 2422.98, y: -212.26 }, { id: 'ilha1', label: 'CAYO PERICO 1', x: 4897.91, y: -5464.66 },
+  { id: 'ilha2', label: 'CAYO PERICO 2', x: 5173.93, y: -4986.5 },
 ]
 
 // ------------------------------------------------------------------ "Lua" simulado
@@ -148,7 +152,7 @@ function handle(event: string, data: Record<string, unknown>) {
       if (!target) return { ok: false, error: 'Esse jogador não está na Ruína.' }
       if (data.action === 'inventory') {
         send('ruin:staffView', { pid: target.pid, name: target.name, money: target.money, kills: 9, deaths: 4,
-          inventory: inv.inventory, protected: inv.protected, stash })
+          inventory: inv.inventory, bank: 50000, stash })
         return { ok: true }
       }
       if (data.action === 'points') {
@@ -270,13 +274,13 @@ const STAFF: StaffData = {
   players: [
     { id: 1, pid: 12, name: 'Nox', zone: 'MAIN', money: 15250, dead: false, hidden: false },
     { id: 2, pid: 31, name: 'Kira', zone: 'Mundo', money: 48200, dead: false, hidden: false },
-    { id: 4, pid: 47, name: 'Vasco', zone: 'Farm Zone', money: 3100, dead: true, hidden: false },
+    { id: 4, pid: 47, name: 'Vasco', zone: 'MOTEL', money: 3100, dead: true, hidden: false },
     { id: 7, pid: 58, name: 'Duarte', zone: 'PALETO', money: 920, dead: false, hidden: false },
   ],
   items: [...WEAPONS.map(w => ({ name: w[0], label: w[1], type: 'weapon' })), ...VEHICLES.map(v => ({ name: v[0], label: v[1], type: 'vehicle' }))],
 }
 const CHAT = [
-  { id: 2, pid: 31, name: 'Kira', text: 'alguém para farmar na Farm Zone?' },
+  { id: 2, pid: 31, name: 'Kira', text: 'alguém para farmar?' },
   { id: 7, pid: 58, name: 'Duarte', text: 'vendo Deluxo no mercado, barato' },
   { id: 1, pid: 12, name: 'Nox', text: 'cuidado no IKEA, está lá uma squad de 4', staff: true },
 ]
