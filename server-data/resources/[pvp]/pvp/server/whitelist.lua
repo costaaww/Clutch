@@ -2,6 +2,8 @@
 -- Até Whitelist.OpenAt só entram os Owners; a partir daí entra quem tem o cargo de verificado (ou de Owner).
 -- Precisa das convars do servidor "discord:botToken" (token do bot que está no Discord) e "discord:guildId".
 -- Com a convar pvp_whitelist_staffonly 1 (servidor de testes) só entram Owner e Staff (EarlyRoles).
+-- Com a convar pvp_whitelist_off 1 (só no PC de desenvolvimento, em server-data/local.cfg, que não vai para o git) entra
+-- quem quiser, sem cargos; os bans continuam a valer. Por defeito 0. Lê-se a cada ligação.
 -- Os Owners ficam com os IDs 1 a 100; os restantes jogadores começam no 101 (ver DB.LoadPlayer).
 Whitelist = {
     OwnerRole = '1582440647976288366',
@@ -38,6 +40,12 @@ end
 --- Verifica quem se está a ligar. Devolve nil se pode entrar, ou a mensagem a mostrar.
 function Whitelist.Check(src, identifier)
     local discordId = (GetPlayerIdentifierByType(src, 'discord') or ''):match('^discord:(%d+)$')
+    if GetConvarInt('pvp_whitelist_off', 0) == 1 then
+        -- Os cargos só se leem para um Owner novo ficar com um ID de Owner; se falhar, entra na mesma.
+        local roles = discordId and fetchRoles(discordId)
+        if identifier then Whitelist.Owners[identifier] = hasRole(roles or {}, Whitelist.OwnerRole) or nil end
+        return nil
+    end
     if not discordId then
         return 'Tens de ligar o Discord à FiveM e verificar-te no nosso Discord para entrar no Clutch PvP.'
     end
@@ -83,4 +91,5 @@ MySQL.ready(function()
     if GetConvar('discord:botToken', '') == '' or GetConvar('discord:guildId', '') == '' then
         print('^1[pvp] whitelist: faltam as convars discord:botToken e/ou discord:guildId, ninguém consegue entrar^7')
     end
+    if GetConvarInt('pvp_whitelist_off', 0) == 1 then print('^3[pvp] whitelist: desligada (pvp_whitelist_off 1), entra quem quiser^7') end
 end)
