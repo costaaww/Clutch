@@ -107,6 +107,10 @@ end
 --- Stash partilhado (sem dono): os das crews. Quem o pode abrir decide-se em onOpen e onSwap.
 function I.RegisterStash(id, label) call('RegisterStash', id, label, R.StashSlots, R.StashMaxWeight * 1000) end
 function I.StashAdd(id, name, n) return call('AddItem', id, oxName(name), n) == true end
+--- Mala de um carro que não é de ninguém: não se grava e desaparece com ele. Devolve o id.
+function I.TempStash(label, slots, kg) return call('CreateTemporaryStash', { label = label, slots = slots, maxWeight = kg * 1000, items = {} }) end
+function I.CarStash(id, label, slots, kg) call('RegisterStash', id, label, slots, kg * 1000) end
+function I.RemoveStash(id) call('RemoveInventory', id) end
 --- Está vazio? false também quando não se consegue ver.
 function I.StashEmpty(id)
     local items = call('GetInventoryItems', id)
@@ -209,7 +213,14 @@ local function onSwap(p)
         if p.action == 'swap' or st.robOpen ~= from or not S.robTarget(src, st, from) then return false end
     end
     for _, side in ipairs({ { p.fromType, from }, { p.toType, to } }) do
-        if side[1] == 'stash' and not (ownStash(st, side[2]) and S.nearStash(src, 6.0)) then return false end
+        if side[1] == 'stash' or side[1] == 'temp' then
+            local car = Ruin.Vehicles.TrunkOf(side[2])
+            if car then
+                if not Ruin.Vehicles.CanTrunk(src, st, car) then return false end
+            elseif not (ownStash(st, side[2]) and S.nearStash(src, 6.0)) then
+                return false
+            end
+        end
     end
     logCrewStash(st, p)
     return true
@@ -221,10 +232,21 @@ local function onOpen(p)
     local S = Ruin.Server
     local st = S.players[p.source]
     if not st or st.dead then return false end
+    local car = Ruin.Vehicles.TrunkOf(p.inventoryId)
+    if car then
+        if not Ruin.Vehicles.CanTrunk(p.source, st, car) then return false end
+        st.trunkOpen = car
+        return true
+    end
     if p.inventoryType == 'stash' then return ownStash(st, p.inventoryId) and S.nearStash(p.source, 6.0) end
     if p.inventoryType == 'player' then return p.inventoryId == p.source or st.robOpen == p.inventoryId end
     return OPEN[p.inventoryType] == true
 end
+
+AddEventHandler('ox_inventory:closedInventory', function(src)
+    local st = Ruin.Server.players[src]
+    if st then st.trunkOpen = nil end
+end)
 
 local function setup()
     for _, s in ipairs(R.Stashes) do call('RegisterStash', s.id, s.label, R.StashSlots, R.StashMaxWeight * 1000, true) end

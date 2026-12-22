@@ -2,7 +2,8 @@
 -- ox_lib. O servidor (server/ruin_cars.lua) decide quem pode, cobra e dá a matrícula; aqui só se mostra e se pede.
 --  - Stand: o jogador fica invisível sentado no carro em pré-visualização (←/→ trocam de carro, ↑/↓ de categoria),
 --    Enter abre Comprar / Test drive. O test drive é num mundo só do jogador, invencível, durante TestSeconds.
---  - Garagem: os carros do jogador e os grátis. Tirar um cria-o na estrada mais perto do NPC, com o jogador lá dentro.
+--  - Garagem: os carros do jogador e os grátis (ou os de aluguer, nas garagens do mapa). Tirar um cria-o no lugar da
+--    garagem ou na estrada mais perto do NPC, com o jogador lá dentro.
 local R = Config.Ruin
 local ST = R.Stand
 
@@ -46,6 +47,8 @@ end
 
 --- Estrada livre mais perto do NPC para criar um carro da garagem (ou à frente dele, se não houver estrada perto).
 local function spawnSpot(npc)
+    local s = npc.spot -- garagem de aluguer: tem lugar próprio
+    if s and not IsPositionOccupied(s.x, s.y, s.z, 2.0, false, true, false, false, false, 0, false) then return s end
     local base = vector3(npc.x, npc.y, npc.z)
     for n = 1, 10 do
         local ok, pos, heading = GetNthClosestVehicleNodeWithHeading(npc.x, npc.y, npc.z, n, 1, 3.0, 0)
@@ -101,8 +104,9 @@ local function take(data, npc)
     spawnOwned(res, npc)
 end
 
+--- npc = o NPC GERAL ou uma garagem de aluguer (npc.rental = o número dela em Ruin.Rentals).
 function Ruin.OpenGarage(npc)
-    local res = PVP.Localize(lib.callback.await('pvp:ruin:garage:list', false))
+    local res = PVP.Localize(lib.callback.await('pvp:ruin:garage:list', false, { rental = npc.rental }))
     if not res.ok then return feed(res.error, 'error') end
     local options = {}
     for _, c in ipairs(res.cars or {}) do
@@ -112,21 +116,21 @@ function Ruin.OpenGarage(npc)
             title = (c.alias and c.alias ~= '' and c.alias or label) .. '  ·  ' .. c.plate,
             description = T('Tirar da garagem (grátis)'),
             icon = c.favorite and 'star' or 'car-side',
-            onSelect = function() CreateThread(function() take({ id = c.id }, npc) end) end,
+            onSelect = function() CreateThread(function() take({ id = c.id, rental = npc.rental }, npc) end) end,
         }
     end
     if #options == 0 then
         options[1] = { title = T('Ainda não tens carros. Compra um no STAND do MOTEL.'), disabled = true, icon = 'circle-info' }
     end
-    local free = {}
+    local free, freeTitle = {}, T(res.price and 'Alugar um carro' or 'Carros grátis')
     for _, f in ipairs(res.free or {}) do
         free[#free + 1] = {
-            title = f.label, icon = 'motorcycle', description = T('Carro grátis'),
-            onSelect = function() CreateThread(function() take({ free = f.model }, npc) end) end,
+            title = f.label, icon = 'motorcycle', description = res.price and ('$%d'):format(res.price) or T('Carro grátis'),
+            onSelect = function() CreateThread(function() take({ free = f.model, rental = npc.rental }, npc) end) end,
         }
     end
-    lib.registerContext({ id = 'ruin_garage_free', title = T('Carros grátis'), menu = 'ruin_garage', options = free })
-    table.insert(options, 1, { title = T('Carros grátis'), icon = 'gift', menu = 'ruin_garage_free' })
+    lib.registerContext({ id = 'ruin_garage_free', title = freeTitle, menu = 'ruin_garage', options = free })
+    table.insert(options, 1, { title = freeTitle, icon = res.price and 'key' or 'gift', menu = 'ruin_garage_free' })
     lib.registerContext({ id = 'ruin_garage', title = T('Garagem pessoal'), options = options })
     lib.showContext('ruin_garage')
 end
@@ -330,6 +334,7 @@ end
 
 --- Sai do stand sem perguntar (ao sair da Ruína, morrer...).
 function Ruin.CloseCars()
+    Ruin.CloseTuning()
     if preview then
         lib.hideMenu(false)
         closeStand()

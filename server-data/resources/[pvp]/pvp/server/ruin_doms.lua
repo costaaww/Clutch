@@ -50,6 +50,9 @@ lib.callback.register('pvp:ruin:doms:get', function(src)
     return { ok = true, doms = mapData() }
 end)
 
+--- Este ponto está dentro da dominação de crews que está a decorrer?
+function D.InCrew(pos) return crew ~= nil and inside(pos, crew) end
+
 --- O sítio onde está um jogador: 'crew', o índice de um solo, ou nil.
 local function placeOf(st)
     if st.staffHidden or not st.lastPos then return nil end

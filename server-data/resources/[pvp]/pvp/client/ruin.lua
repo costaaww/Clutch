@@ -580,7 +580,8 @@ local function nearTick(pos)
             if d <= stashDist then stash, stashDist = v, d end
         end
     end
-    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash, work = Ruin.WorkNear(pos, labels), solo = Ruin.DomsNear(pos, labels) }
+    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash, work = Ruin.WorkNear(pos, labels), solo = Ruin.DomsNear(pos, labels),
+        rental = Ruin.RentalNear(pos, labels), broken = Ruin.RepairNear(pos) }
 end
 
 -- ------------------------------------------------------------------ energético
@@ -883,6 +884,19 @@ local function frameLoop()
                     local index = near.solo
                     CreateThread(function() Ruin.StartSolo(index); busy = false end)
                 end
+            elseif near.rental and not Ruin.carsBusy and not Ruin.BodyNear() then
+                help('Pressione ~INPUT_PICKUP~ para interagir')
+                if IsControlJustReleased(0, 38) and not busy then
+                    busy = true
+                    local garage = near.rental
+                    CreateThread(function() Ruin.OpenGarage(garage); busy = false end)
+                end
+            elseif near.broken and not Ruin.IsWorking() and not Ruin.BodyNear() then
+                help('Pressione ~INPUT_DETONATE~ para reparar o veículo')
+                if IsControlJustReleased(0, 47) then
+                    local veh = near.broken
+                    CreateThread(function() Ruin.Repair(veh) end)
+                end
             end
         end
         Wait(0)
@@ -918,6 +932,7 @@ local function slowLoop()
         if not dead then Ruin.IslandTick(pos) end
         npcTick(pos)
         Ruin.WorkTick(pos)
+        Ruin.VehiclesTick(pos)
         nearTick(pos)
         squadTick(pos)
         statTick(ped)
@@ -950,6 +965,7 @@ local function start(res)
     createZoneBlips()
     createStashes()
     Ruin.WorkStart()
+    Ruin.VehiclesStart()
     Ruin.ZonesStart()
     Ruin.DomsStart()
     streak, statSig = 0, nil
@@ -977,6 +993,7 @@ function Ruin.Stop()
     removeZoneNpcs()
     removeStashes()
     Ruin.WorkStop()
+    Ruin.VehiclesStop()
     Ruin.ZonesStop()
     Ruin.DomsStop()
     removeZoneBlips()
@@ -1030,6 +1047,7 @@ AddEventHandler('onResourceStop', function(resource)
     removeZoneNpcs()
     removeStashes()
     Ruin.WorkStop()
+    Ruin.VehiclesStop()
     Ruin.ZonesStop()
     Ruin.DomsStop()
     removeZoneBlips()

@@ -38,7 +38,7 @@ Config.Ruin = {
     -- Dano de cada arma (1.0 = o do GTA). Os socos não tiram vida.
     WeaponDamage = { weapon_pistol50 = 0.39, weapon_sawnoffshotgun = 0.6, weapon_unarmed = 0.0 },
     DropSeconds = 600,      -- o que um jogador larga no chão fica lá este tempo
-    Plate = 'CLUTCH',       -- matrícula dos carros grátis da garagem
+    Plate = 'CL',           -- início da matrícula dos carros grátis e alugados (CL e 5 números)
     Discord = nil,          -- convite do Discord no ícone da barra lateral das lojas (nil = sem ícone)
     StaffKey = 'F9',        -- menu da staff na Ruína (noclip, spectate, dar dinheiro e itens...)
 
@@ -175,6 +175,88 @@ Config.Ruin = {
         Cooldown = 10,      -- segundos entre carros tirados da garagem
         Range = 4.0,        -- metros até ao NPC para abrir a garagem
         Free = { { 'revolter', 'Revolter' }, { 'bf400', 'BF400' } },
+        RentPrice = 500,    -- os mesmos carros numa garagem de aluguer (da mão ou, se não chegar, do banco)
+        RentModel = 'a_m_m_hillbilly_01',
+        -- Garagens de aluguer pelo mapa: { NPC x, y, z, h, carro x, y, z, h }. Também dão os carros do jogador.
+        Rentals = {
+            { 955.9, -137.07, 74.48, 334.02, 961.37, -137.92, 74.02, 148.02 },
+            { 1271.81, -1732.81, 51.68, 200.68, 1266.6, -1739.88, 50.01, 118.07 },
+            { 2323.11, 2591.87, 46.64, 89.25, 2317.84, 2596.27, 46.26, 0.55 },
+            { 2224.57, 5604.76, 54.92, 105.91, 2207.15, 5605.61, 53.24, 170.77 },
+            { 2438.54, 4985.19, 46.05, 39.33, 2426.21, 4979.84, 45.44, 138.67 },
+            { 1407.92, 3619.29, 34.89, 288.08, 1417.89, 3614.14, 34.51, 203.5 },
+            { 145.01, -2185.94, 5.95, 180.44, 143.43, -2190.92, 6.0, 271.26 },
+            { 614.6, -3058.77, 6.07, 359.28, 609.1, -3045.29, 5.65, 358.63 },
+            { -42.82, -1108.18, 26.44, 158.9, -52.76, -1108.85, 26.01, 68.95 },
+            { -575.31, -287.22, 35.15, 301.71, -571.72, -280.93, 34.73, 209.74 },
+            { 212.83, -807.48, 30.83, 74.05, 212.66, -797.42, 30.87, 157.84 },
+            { 1034.52, -763.46, 58.14, 63.73, 1023.92, -763.23, 57.97, 319.04 },
+            { 476.77, -1885.98, 26.09, 216.87, 481.8, -1890.66, 26.09, 302.14 },
+            { -34.91, -1676.31, 29.49, 230.01, -31.91, -1682.96, 29.4, 117.61 },
+            { -1083.26, -1262.1, 5.59, 305.15, -1074.18, -1254.87, 5.62, 235.12 },
+            { -1667.97, -981.69, 7.36, 49.41, -1675.6, -969.59, 7.73, 62.97 },
+            { -1551.44, 209.86, 58.86, 293.94, -1538.39, 213.2, 59.19, 184.6 },
+            { -1092.12, -490.63, 36.21, 317.0, -1086.43, -484.24, 36.62, 205.82 },
+            { -121.32, -360.15, 36.13, 167.8, -130.63, -361.44, 34.87, 71.63 },
+            { -591.5, -892.62, 25.94, 88.75, -606.26, -890.33, 25.1, 84.68 },
+            { 452.6, 209.97, 103.11, 344.18, 456.01, 222.79, 103.12, 329.43 },
+            { 805.81, -2117.11, 29.42, 184.91, 810.38, -2126.24, 29.32, 79.13 },
+            { 2351.68, 3151.9, 48.22, 352.99, 2345.13, 3156.58, 48.17, 109.75 },
+            { 131.7, 6638.49, 31.84, 222.08, 140.98, 6628.24, 31.69, 135.76 },
+            { 1366.06, 4358.27, 44.5, 356.26, 1368.8, 4371.71, 43.92, 271.3 },
+            { -601.76, -1590.54, 26.75, 0.07, -594.98, -1586.22, 26.75, 95.63 },
+            { 431.83, -1308.87, 31.1, 338.61, 442.96, -1300.99, 30.27, 353.5 },
+            { 732.82, 2523.49, 73.22, 274.25, 743.44, 2524.34, 73.14, 187.6 },
+            { 1520.81, -2114.51, 76.87, 272.76, 1531.77, -2112.35, 76.81, 354.2 },
+            { -132.98, 6355.52, 31.49, 133.28, -138.61, 6352.59, 31.49, 40.78 },
+            { 252.56, 283.88, 105.53, 75.88, 243.21, 284.61, 105.5, 163.05 },
+            { -850.56, 167.32, 67.06, 86.73, -853.45, 159.54, 65.4, 91.03 },
+            { 947.19, -2199.92, 30.55, 357.13, 945.72, -2186.43, 30.56, 36.89 },
+            { 55.5, 3742.45, 39.68, 187.69, 52.65, 3733.97, 39.27, 110.7 },
+            { -1058.79, 4915.24, 211.82, 186.87, -1054.71, 4906.97, 210.35, 287.34 },
+            { 3439.5, 3754.94, 30.64, 309.1, 3446.61, 3754.72, 30.54, 27.39 },
+            { 2670.23, 1626.26, 24.53, 268.91, 2677.01, 1625.68, 24.06, 256.52 },
+            { -1081.86, -309.13, 37.82, 100.63, -1093.88, -302.45, 37.65, 32.59 },
+            { 1759.1, 3867.02, 34.51, 309.37, 1771.24, 3873.24, 34.49, 205.81 },
+            { 2798.63, -637.39, 4.09, 288.72, 2814.25, -637.61, 2.8, 142.79 },
+            { -568.78, 5248.55, 70.47, 78.32, -579.11, 5246.77, 70.47, 146.8 },
+            { -3060.0, 3324.77, 9.86, 188.3, -3078.33, 3316.99, 8.1, 348.05 },
+            { 841.04, 1287.39, 359.77, 228.88, 856.01, 1289.64, 358.77, 350.49 },
+            { -1925.31, 2048.21, 140.83, 258.36, -1910.86, 2047.18, 140.74, 182.49 },
+            { 472.21, -1072.39, 29.21, 20.04, 461.1, -1066.93, 29.21, 93.61 },
+            { 4818.65, -4309.42, 5.53, 342.8, 4824.94, -4307.11, 5.36, 220.54 },
+            { 5482.96, -5850.94, 20.25, 210.18, 5492.2, -5857.39, 19.89, 126.81 },
+            { 4977.56, -5715.56, 19.89, 53.14, 4978.15, -5706.42, 19.89, 47.86 },
+        },
+    },
+
+    -- Carros no mundo (server/ruin_vehicles.lua). Distâncias em metros até ao centro do carro.
+    Vehicles = {
+        KeysRange = 4.0,
+        RepairRange = 4.0, RepairSeconds = 3,
+        TrunkRange = 5.0, TrunkSlots = 70, -- células da mala (7 de largura)
+        TrunkWeight = 50,   -- kg; os modelos de Trunks levam mais
+        Trunks = { kuruma = 100, kuruma2 = 100, baller7 = 200, baller8 = 200, jubilee = 250, rebla = 250 },
+        -- Segundos que um carro vazio dura, conforme o sítio. Desaparece logo se quem saiu se afastar Distance metros.
+        Empty = { Default = 20, Farm = 15, Red = 10, Blue = 5, Domination = 0, Distance = 7.5 },
+    },
+
+    -- /tunning no próprio carro (grátis). Mods = { propriedade do ox_lib, tipo no GTA, nome }; Colours = { nome, cor do GTA }.
+    Tuning = {
+        Mods = {
+            { 'modEngine', 11, 'Motor' }, { 'modBrakes', 12, 'Travões' }, { 'modTransmission', 13, 'Transmissão' },
+            { 'modSuspension', 15, 'Suspensão' }, { 'modArmor', 16, 'Blindagem' }, { 'modFrontWheels', 23, 'Jantes' },
+            { 'modSpoilers', 0, 'Spoiler' }, { 'modFrontBumper', 1, 'Para-choques da frente' }, { 'modRearBumper', 2, 'Para-choques de trás' },
+            { 'modSideSkirt', 3, 'Saias laterais' }, { 'modExhaust', 4, 'Escape' }, { 'modGrille', 6, 'Grelha' }, { 'modHood', 7, 'Capô' },
+        },
+        Colours = {
+            { 'Preto', 0 }, { 'Branco', 111 }, { 'Vermelho', 27 }, { 'Azul', 64 }, { 'Verde', 53 }, { 'Amarelo', 88 },
+            { 'Laranja', 38 }, { 'Rosa', 135 }, { 'Roxo', 145 }, { 'Cinzento', 4 },
+        },
+        Neons = {
+            { 'Branco', 255, 255, 255 }, { 'Vermelho', 255, 0, 0 }, { 'Azul', 0, 0, 255 }, { 'Verde', 0, 255, 0 },
+            { 'Amarelo', 255, 255, 0 }, { 'Rosa', 255, 0, 255 }, { 'Laranja', 255, 165, 0 }, { 'Roxo', 128, 0, 128 },
+        },
     },
 
     -- Stand (NPC STAND, no MOTEL): pré-visualização sentado no carro (setas para trocar), test drive num mundo só
@@ -498,6 +580,12 @@ end
 function Ruin.StandCar(cat, idx)
     local c = Ruin.Stand[math.tointeger(tonumber(cat)) or 0]
     return c and c.cars[math.tointeger(tonumber(idx)) or 0] or nil
+end
+
+-- Garagens de aluguer: Ruin.Rentals[i] = { x, y, z, h, spot = { x, y, z, w } } (z = o de um jogador nesse sítio).
+Ruin.Rentals = {}
+for i, g in ipairs(R.Garage.Rentals) do
+    Ruin.Rentals[i] = { x = g[1], y = g[2], z = g[3], h = g[4], spot = { x = g[5], y = g[6], z = g[7], w = g[8] } }
 end
 
 --- Carro grátis da garagem pelo modelo, ou nil.

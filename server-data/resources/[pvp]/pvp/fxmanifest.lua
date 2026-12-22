@@ -63,7 +63,8 @@ server_scripts {
     'server/ruin_doms.lua', -- dominações de crews e solo da Ruína
     'server/ruin_bank.lua', -- banco da Ruína
     'server/ruin_work.lua', -- farms, lavagem, fabrico e venda de armas da Ruína
-    'server/ruin_cars.lua', -- stand e garagem dos carros da Ruína
+    'server/ruin_vehicles.lua', -- carros da Ruína no mundo (chaves, malas, reparar, tuning, carros vazios)
+    'server/ruin_cars.lua', -- stand e garagens dos carros da Ruína
     'server/ruin_staff.lua',
     'server/admin.lua',
     'server/restart.lua',
@@ -97,7 +98,8 @@ client_scripts {
     'client/ruin.lua',
     'client/ruin_npcs.lua', -- menus dos NPCs, interior da MAIN e Cayo Perico
     'client/ruin_work.lua', -- sítios de trabalho da Ruína (farms, lavagem, fabrico, venda)
-    'client/ruin_cars.lua', -- stand e garagem dos carros da Ruína
+    'client/ruin_cars.lua', -- stand e garagens dos carros da Ruína
+    'client/ruin_vehicles.lua', -- garagens de aluguer, chaves, malas, reparar e tuning da Ruína
     'client/ruin_body.lua', -- Ruína: ficar no chão ao morrer, revistar, reviver e carregar
     'client/ruin_zones.lua', -- zona vermelha e zona azul da Ruína
     'client/ruin_crew.lua', -- menu da crew da Ruína (stashes, roupas, registo)
