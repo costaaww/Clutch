@@ -3,7 +3,7 @@
 -- atalhos 1–5 e as malas no chão são do ox_inventory, ligado aqui ao entrar e desligado ao sair (exports setActive).
 -- Squads, mercado, crew e perfil no painel J (ping no Z, nomes e barras de vida por cima, blips e HUD) e o chat (T), que
 -- só existe aqui. Dentro de veículos não se dispara. O menu da staff está em client/ruin_staff.lua, o stand e a garagem
--- em client/ruin_cars.lua, as farms e o fabrico em client/ruin_work.lua e morrer no chão e revistar corpos em client/ruin_body.lua.
+-- em client/ruin_cars.lua, as farms e o fabrico em client/ruin_work.lua e morrer no chão, revistar, reviver e carregar em client/ruin_body.lua.
 -- Os avisos são sempre os nativos do GTA (feed, ajuda no canto e textos 3D); a NUI (web/src/components/Ruin.tsx) só
 -- desenha os ecrãs. O servidor (server/ruin.lua) decide tudo o que vale: aqui só se mostra e se pede.
 local R = Config.Ruin
@@ -17,6 +17,8 @@ local dead = false
 local falseDeadAt = nil -- desde quando está marcado como morto com o ped vivo (ver slowLoop)
 local diedAt, diedSent = 0, 0 -- quando morri e quando avisei o servidor (o aviso repete-se até renascer)
 local busy = false
+local streak = 0          -- mortes seguidas sem morrer (conta o servidor)
+local statSig            -- o que o HUD mostra agora
 local npcOverrides = {}  -- [zona] = { [papel] = { x, y, z, h } } posições mudadas pela staff (/ruina npc)
 local zoneNpcs = {}      -- [zona] = { { role, label, ped, x, y, z } }
 local stashProps, zoneBlips = {}, {}
@@ -727,7 +729,7 @@ end
 local function onDeath(attacker, weaponHash)
     if dead then return end
     if Ruin.CloseCars then Ruin.CloseCars() end
-    dead = true
+    dead, streak = true, 0
     diedAt, diedSent = GetGameTimer(), GetGameTimer()
     TriggerServerEvent('pvp:ruin:died') -- o servidor confirma pela vida do ped e manda renascer
     PVP.SendUI('ruin:progress', false)
@@ -744,7 +746,15 @@ end)
 
 RegisterNetEvent('pvp:ruin:respawn', function(spawn)
     if not Ruin.active or type(spawn) ~= 'table' then return end
-    local ped = moveTo(spawn, true)
+    Ruin.GetUp()
+    local ped
+    if spawn.here then -- reviveram-no: levanta-se onde está
+        ped = isDead(PlayerPedId()) and resurrect(spawn) or PlayerPedId()
+        ClearPedTasksImmediately(ped)
+        TriggerEvent('esx:onPlayerSpawn')
+    else
+        ped = moveTo(spawn, true)
+    end
     setupPed(ped)
     RemoveAllPedWeapons(ped, true)
     setInventory(true)
@@ -752,8 +762,9 @@ RegisterNetEvent('pvp:ruin:respawn', function(spawn)
 end)
 
 -- Matou um jogador: vida cheia e o som de kill das definições.
-RegisterNetEvent('pvp:ruin:killReward', function()
+RegisterNetEvent('pvp:ruin:killReward', function(count)
     if not Ruin.active or dead then return end
+    streak = tonumber(count) or 0
     local ped = PlayerPedId()
     SetEntityHealth(ped, 200)
     if PVP.Setting and PVP.PlayKillSound and PVP.Setting('killSound') then PVP.PlayKillSound(PVP.Setting('killSoundId')) end
@@ -805,6 +816,22 @@ RegisterNetEvent('pvp:ruin:notify', function(text, kind)
     if Ruin.active then feed(text, kind) end
 end)
 
+-- ------------------------------------------------------------------ HUD e dano das armas
+
+--- A vida, o colete e as mortes seguidas, por baixo ao centro. Só manda quando muda.
+local function statTick(ped)
+    local hp = dead and 0 or math.max(0, math.min(100, GetEntityHealth(ped) - 100))
+    local armour = math.min(100, GetPedArmour(ped))
+    local sig = hp .. ':' .. armour .. ':' .. streak
+    if sig == statSig then return end
+    statSig = sig
+    PVP.SendUI('ruin:stats', { health = hp, armour = armour, streak = streak })
+end
+
+local function setDamage(on)
+    for name, v in pairs(R.WeaponDamage) do SetWeaponDamageModifier(GetHashKey(name), on and v or 1.0) end
+end
+
 -- ------------------------------------------------------------------ ciclos
 
 local function frameLoop()
@@ -842,7 +869,7 @@ local function frameLoop()
                     busy = true
                     CreateThread(function() Ruin.OpenStashes(); busy = false end)
                 end
-            elseif near.work and not Ruin.IsWorking() then
+            elseif near.work and not Ruin.IsWorking() and not Ruin.BodyNear() then
                 help('Pressione ~INPUT_PICKUP~ para interagir')
                 if IsControlJustReleased(0, 38) and not busy then
                     busy = true
@@ -862,7 +889,7 @@ local function slowLoop()
         if not dead and isDead(ped) then onDeath(nil, 0) end
         -- Dano de fogo ou de explosão (bombas de gasolina) às vezes chega com o bit de morte sem o jogador morrer: ficava
         -- marcado como morto para sempre (sem interações). Vivo há 3 s = não morreu.
-        if dead and not isDead(ped) and GetEntityHealth(ped) > 100 then
+        if dead and not Ruin.IsDown() and not isDead(ped) and GetEntityHealth(ped) > 100 then
             falseDeadAt = falseDeadAt or GetGameTimer()
             if GetGameTimer() - falseDeadAt > 3000 then
                 dead, falseDeadAt = false, nil
@@ -886,6 +913,7 @@ local function slowLoop()
         Ruin.WorkTick(pos)
         nearTick(pos)
         squadTick(pos)
+        statTick(ped)
         Wait(250)
     end
 end
@@ -914,6 +942,8 @@ local function start(res)
     createZoneBlips()
     createStashes()
     Ruin.WorkStart()
+    streak, statSig = 0, nil
+    setDamage(true)
     CreateThread(frameLoop)
     CreateThread(slowLoop)
     if mapData then
@@ -924,8 +954,10 @@ local function start(res)
 end
 
 function Ruin.Stop()
-    if Ruin.active then stopEnergy() end
     if not Ruin.active then return end
+    stopEnergy()
+    setDamage(false)
+    Ruin.GetUp()
     Ruin.active = false
     if Ruin.StaffStop then Ruin.StaffStop() end -- noclip e espectar da staff (client/ruin_staff.lua)
     if Ruin.CloseCars then Ruin.CloseCars() end -- stand e test drive (client/ruin_cars.lua)

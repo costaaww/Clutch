@@ -1699,7 +1699,7 @@ exports('CustomDrop', CustomDrop)
 
 ---Deixa no chão o inventário do jogador.
 ---@param playerId number
----@param keep? string item que fica com o jogador
+---@param keep? string[] itens que ficam com o jogador
 ---@param coords? vector3 onde fica a mala (por defeito, aos pés dele)
 ---@param instance? string | number
 exports('CreateDropFromPlayer', function(playerId, keep, coords, instance)
@@ -1710,7 +1710,7 @@ exports('CreateDropFromPlayer', function(playerId, keep, coords, instance)
 	local items = {}
 
 	for slot, item in pairs(playerInventory.items) do
-		if item.name ~= keep then items[slot] = item end
+		if not (keep and lib.table.contains(keep, item.name)) then items[slot] = item end
 	end
 
 	if not next(items) then return end

@@ -138,6 +138,7 @@ end
 --- Acabou de estar no chão (renasceu, a staff reviveu-o, saiu): deixa de se poder revistar e fecha a quem o tinha aberto.
 local function endDown(src, st)
     st.down, st.downUntil = nil, nil
+    if Ruin.Body then Ruin.Body.StopCarry(src, st) end
     for other, o in pairs(players) do
         if o.robOpen == src then
             o.robOpen = nil
@@ -447,19 +448,21 @@ end
 lib.callback.register('pvp:ruin:leave', function(src)
     local st = players[src]
     if not st then return OK end
-    if not st.dead and not st.safe and inCombat(st, now()) then return fail('Estás em combat mode.') end
+    if not st.safe and not st.staffHidden then return fail('Só podes voltar ao lobby numa safe zone.') end
     leave(src, st)
     return OK
 end)
 
--- Sair do jogo no chão ou a meio de um combate fora de uma safe zone: o inventário fica numa mala no chão, para ninguém fugir de ser revistado. O ox avisa antes de gravar e fechar o inventário dele.
+-- Sair do jogo fora de uma safe zone: o inventário fica numa mala no chão (menos KeepOnQuit), para ninguém fugir de ser
+-- revistado. O ox avisa antes de gravar e fechar o inventário dele. Com o servidor a desligar-se ninguém perde nada.
+local shuttingDown = false
+AddEventHandler('txAdmin:events:serverShuttingDown', function() shuttingDown = true end)
 AddEventHandler('ox_inventory:playerLeaving', function(src)
     local st = players[src]
     if not st then return end
-    local fled = (st.dead and st.down) or (not st.dead and not st.safe and inCombat(st, now()))
     local at = st.dead and st.deathPos or st.lastPos
-    if fled and at and I.DropAll(src, at) then
-        print(('[pvp] ruína: %s saiu do jogo no chão ou em combate (o inventário ficou numa mala)'):format(st.name))
+    if not st.safe and not st.staffHidden and not shuttingDown and at and I.DropAll(src, at) then
+        print(('[pvp] ruína: %s saiu do jogo fora de uma safe zone (o inventário ficou numa mala)'):format(st.name))
     end
 end)
 
@@ -982,7 +985,7 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     local target = NetworkGetEntityOwner(victim)
     local vt = players[target]
     if not vt or target == sender then return end
-    if vt.staffHidden then CancelEvent() return end
+    if vt.staffHidden or vt.dead then CancelEvent() return end -- quem está no chão já não leva dano
     local t = now()
     -- Safe zones e os 5 s à saída delas: sem dano entre jogadores. Na mesma squad também não.
     if st.safe or vt.safe or (st.protectUntil or 0) > t or (vt.protectUntil or 0) > t or sameSquad(sender, target) then
@@ -991,6 +994,7 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     end
     st.combatUntil = t + R.CombatSeconds * 1000
     vt.lastAttacker, vt.lastAttackerAt = sender, t
+    vt.lastWeapon, vt.lastHead = weapon, data.hitComponent == 20
 end)
 
 --- Renasce na safe zone mais perto de onde morreu.
@@ -1013,6 +1017,7 @@ local function died(src, st, ped)
     if (not killer or killer == src) and st.lastAttacker and now() - (st.lastAttackerAt or 0) < 10000 then killer = st.lastAttacker end
     local ks = killer and killer ~= src and players[killer] or nil
 
+    st.streak = 0
     local down = not st.safe -- fora de uma safe zone: fica no chão e pode ser revistado
     st.combatUntil, st.lastAttacker, st.lastAttackerAt, st.robOpen = 0, nil, nil, nil
     I.Close(src)
@@ -1022,8 +1027,11 @@ local function died(src, st, ped)
         st.deaths = st.deaths + 1
         ks.kills = ks.kills + 1
         ks.dirty = true
-        TriggerClientEvent('pvp:ruin:killReward', killer)
+        ks.streak = (ks.streak or 0) + 1
+        TriggerClientEvent('pvp:ruin:killReward', killer, ks.streak)
+        Ruin.Body.Killed(st, killer, ks, pos, st.lastWeapon or GetPedCauseOfDeath(ped), st.lastHead)
     end
+    st.lastWeapon, st.lastHead = nil, nil
     st.dirty = true
     st.deathPos, st.respawnAt = pos, nil
     if down then
@@ -1056,7 +1064,7 @@ end)
 -- tira (server/ruin_inv.lua). O inventário aberto é o do próprio morto no ox.
 local function robTarget(src, st, target)
     local vt = target and players[target]
-    if not vt or target == src or not vt.dead or not vt.down or not vt.deathPos then return nil end
+    if not vt or target == src or not vt.dead or not vt.down or not vt.deathPos or vt.carriedBy and vt.carriedBy ~= src then return nil end
     if st.dead or st.safe or inVehicle(src) then return nil end
     local a, b = GetEntityCoords(GetPlayerPed(src)), GetEntityCoords(GetPlayerPed(target))
     local ax, ay = a.x - vt.deathPos.x, a.y - vt.deathPos.y
@@ -1068,7 +1076,7 @@ lib.callback.register('pvp:ruin:rob:start', function(src, data)
     local st, err = guard(src, 'rob', 1000)
     if not st then return err end
     local target = math.tointeger(tonumber(type(data) == 'table' and data.target))
-    if not robTarget(src, st, target) then return fail('Não podes revistar este jogador.') end
+    if st.work or st.reviving or st.carrying or not robTarget(src, st, target) then return fail('Não podes revistar este jogador.') end
     st.robbing = { target = target, at = now() }
     return { ok = true, seconds = R.RobSeconds }
 end)
@@ -1115,11 +1123,16 @@ CreateThread(function()
                 if hp > 100 then st.seenAlive = true end
                 if not st.dead and hp <= 100 and (hp > 0 or st.seenAlive or (st.diedReport or -1e9) > t - 5000) then
                     died(src, st, ped)
-                elseif st.dead and st.respawnAt and t - st.respawnAt > 1000 and hp > 100 then
+                elseif st.dead and st.respawnAt and t - st.respawnAt > 1000 and hp > 101 then -- 101 = ainda deitado (client/ruin_body.lua)
                     st.dead, st.respawnAt = false, nil
                 elseif st.dead and st.respawnAt and t - st.respawnAt > 8000 then
                     respawn(src, st) -- o client não renasceu (perdeu o aviso?): manda outra vez
-                elseif not st.dead and not st.staffHidden then -- a staff em noclip ou spectate não muda de zona
+                elseif st.dead then
+                    -- O corpo pode ser carregado: conta onde está agora (atrelado, a posição é a de quem o leva).
+                    if st.down and not st.respawnAt then
+                        st.deathPos = GetEntityCoords(st.carriedBy and GetPlayerPed(st.carriedBy) or ped)
+                    end
+                elseif not st.staffHidden then -- a staff em noclip ou spectate não muda de zona
                     local pos = GetEntityCoords(ped)
                     st.lastPos = pos
                     local z = Ruin.SafeZoneAt(pos.x, pos.y, pos.z)

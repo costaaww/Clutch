@@ -2808,6 +2808,21 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .rx-progress-fill { position: absolute; left: 0; top: 0; height: 100%; width: 0; background: linear-gradient(90deg, rgba(255, 79, 94, .45), rgba(255, 79, 94, .8)); transition-property: width; transition-timing-function: linear; }
 .rx-progress-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 
+/* A minha vida, o colete e as mortes seguidas, e o killfeed. */
+.rx-stats { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+.rx-stat { position: relative; width: 170px; height: 20px; overflow: hidden; background: rgba(13, 16, 21, .75); border: 1px solid var(--line); border-radius: 2px; }
+.rx-stat i { position: absolute; inset: 0 auto 0 0; transition: width .2s linear; }
+.rx-stat.hp i { background: #3fc4d8; }
+.rx-stat.armour i { background: #8f98a8; }
+.rx-stat span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .9); font-variant-numeric: tabular-nums; }
+.rx-streak { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 3px 10px; white-space: nowrap; font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: var(--accent); color: #fff; border-radius: 2px; }
+.rx-kills { position: absolute; top: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.rx-kill { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 12px; background: rgba(13, 16, 21, .8); border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; font-weight: 700; }
+.rx-kill b { color: var(--accent); }
+.rx-kill img { width: 66px; height: 26px; object-fit: cover; filter: brightness(0) invert(1); }
+.rx-kill em { font-style: normal; color: var(--muted); }
+.rx-kill small { padding: 1px 5px; font-size: 11px; font-weight: 800; background: var(--accent); color: #fff; border-radius: 2px; }
+
 /* Squad (J): um cartão por colega (NOME #ID, vida e colete), com as cores do Clutch.
    À esquerda, abaixo da ajuda do GTA no canto de cima. */
 .rx-squad { position: absolute; top: 12vh; left: 32px; width: 12vw; min-width: 190px; max-width: 260px; display: flex; flex-direction: column; gap: 8px; }

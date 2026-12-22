@@ -4,7 +4,7 @@
 -- funciona aqui: grelha em ox_inventory/data/grid.lua, itens em data/items.lua, armas em data/weapons.lua; as regras
 -- estão em server/ruin_inv.lua. O peso máximo do jogador é o Config.MaxWeight do es_extended.
 -- O dinheiro do banco (server/ruin_bank.lua) não se perde ao morrer; o da mão e o sujo são itens e podem ser roubados.
--- Quem morre fora de uma safe zone fica no chão DownSeconds e os outros podem revistá-lo (E no corpo).
+-- Quem morre fora de uma safe zone fica no chão DownSeconds e os outros podem revistá-lo, revivê-lo ou carregá-lo.
 -- Os carros não são itens: compram-se no stand e ficam na garagem do jogador (nunca se perdem).
 -- Config.Ruin é usado no servidor (que decide tudo) e no client (zonas, NPCs, stashes e textos).
 -- Por agora só a staff entra (StaffOnly). Os avisos são sempre os nativos do GTA (feed, ajuda e textos 3D).
@@ -28,8 +28,14 @@ Config.Ruin = {
     DownSeconds = 30,       -- morrer fora de uma safe zone: fica no chão este tempo (sem câmara) e depois E para renascer
     DownMaxSeconds = 180,   -- renasce sozinho se ao fim disto ainda não carregou no E
     RobSeconds = 5,         -- barra de revistar um corpo (o inventário do morto)
-    RobRange = 3.0,         -- metros até ao corpo para revistar
-    BagSeconds = 180,       -- a mala de quem sai do jogo no chão ou em combate fica no chão este tempo
+    RobRange = 3.0,         -- metros até ao corpo para revistar, reviver ou carregar
+    ReviveSeconds = 10,     -- barra de reviver quem está no chão (levanta-se ali, com a vida cheia e sem colete)
+    KillfeedRange = 500.0,  -- metros a que se vê uma morte no killfeed
+    RecentKillers = 5,      -- quantos mostra o /mortes
+    BagSeconds = 180,       -- quem sai do jogo fora de uma safe zone deixa as coisas numa mala, que fica lá este tempo
+    KeepOnQuit = { 'armour', 'bandage', 'medkit', 'energetico' }, -- menos isto, que fica com ele
+    -- Dano de cada arma (1.0 = o do GTA). Os socos não tiram vida.
+    WeaponDamage = { weapon_pistol50 = 0.39, weapon_sawnoffshotgun = 0.6, weapon_unarmed = 0.0 },
     DropSeconds = 600,      -- o que um jogador larga no chão fica lá este tempo
     Plate = 'CLUTCH',       -- matrícula dos carros grátis da garagem
     Discord = nil,          -- convite do Discord no ícone da barra lateral das lojas (nil = sem ícone)

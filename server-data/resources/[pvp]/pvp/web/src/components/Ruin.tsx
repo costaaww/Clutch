@@ -120,11 +120,15 @@ export function useRuin() {
   const [staffView, setStaffView] = useState<StaffView | null>(null)
   const [spectating, setSpectating] = useState<string | null>(null) // a staff está a ver este jogador
   const [startTab, setStartTab] = useState<SquadTab>('squad') // aba com que o painel abre (os NPCs abrem-no na deles)
+  const [stats, setStats] = useState<Stats | null>(null)
+  const [kills, setKills] = useState<Kill[]>([])
+  const killKey = useRef(0)
   const progressKey = useRef(0)
   const chatKey = useRef(0)
   useNuiEvent<{ links?: Links; staff?: boolean }>('ruin:start', data => setState({ links: data?.links ?? {}, staff: data?.staff === true }))
   useNuiEvent('ruin:stop', () => {
     setState(null); setScreen(null); setOffers(null); setShop(null)
+    setStats(null); setKills([])
     setProgress(null); setSquad([]); setChat([]); setStaff(null); setStaffView(null); setSpectating(null)
   })
   useNuiEvent('ruin:close', () => { setScreen(null); setOffers(null) })
@@ -152,6 +156,13 @@ export function useRuin() {
   useNuiEvent<{ players?: SquadMate[] } | false>('ruin:squad', data =>
     setSquad(data && Array.isArray(data.players) ? data.players.filter(m => m && typeof m.name === 'string') : []))
   useNuiEvent<{ page?: SquadTab }>('ruin:squadOpen', data => { setStartTab(data?.page ?? 'squad'); setScreen('squad') })
+  useNuiEvent<Stats>('ruin:stats', data => setStats(data ?? null))
+  useNuiEvent<Omit<Kill, 'key'>>('ruin:kill', data => {
+    if (!data || typeof data.killer !== 'string' || typeof data.victim !== 'string') return
+    const key = ++killKey.current
+    setKills(list => [...list.slice(-4), { ...data, key }])
+    window.setTimeout(() => setKills(list => list.filter(k => k.key !== key)), 7000)
+  })
   useNuiEvent('ruin:chatOpen', () => setScreen('chat'))
   useNuiEvent<ChatMsg>('ruin:chat', data => {
     if (!data || typeof data.text !== 'string' || typeof data.name !== 'string') return
@@ -180,18 +191,23 @@ export function useRuin() {
 
   return {
     state, screen, setPage, market, offers, setOffers, myOffers, sellable, crew, squadInfo,
-    profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, startTab, close,
+    stats, kills, profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, startTab, close,
   }
 }
 export type RuinView = ReturnType<typeof useRuin>
 
+export type Stats = { health: number; armour: number; streak: number }
+export type Kill = { key: number; killer: string; victim: string; weapon?: string; head?: boolean }
+
 // ------------------------------------------------------------------ HUD (por cima do jogo)
 
-/** Squad, chat e barra de progresso (revistar). Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
+/** Vida e colete, killfeed, squad, chat e barra de progresso. Os avisos são os do GTA (feed, ajuda, textos 3D) e vêm do Lua. */
 export function RuinHud({ view }: { view: RuinView }) {
   return (
     <div className="rx-overlay">
       {view.squad.length > 0 && <SquadHud squad={view.squad} />}
+      {view.stats && !view.screen && <StatHud stats={view.stats} />}
+      <KillFeed kills={view.kills} />
       <ChatFeed messages={view.chat} open={view.screen === 'chat'} />
       {view.spectating !== null && (
         <div className="rx-spec">{t('A ver {0}', view.spectating)} <kbd>Backspace</kbd> {t('para sair')}</div>
@@ -202,6 +218,32 @@ export function RuinHud({ view }: { view: RuinView }) {
 }
 
 const pct = (v?: number) => Math.max(0, Math.min(100, Number(v) || 0))
+
+/** A minha vida, o colete e as mortes seguidas. */
+function StatHud({ stats }: { stats: Stats }) {
+  return (
+    <div className="rx-stats">
+      <div className="rx-stat hp"><i style={{ width: `${pct(stats.health)}%` }} /><span>{Math.round(pct(stats.health))}</span></div>
+      <div className="rx-stat armour"><i style={{ width: `${pct(stats.armour)}%` }} /><span>{Math.round(pct(stats.armour))}</span></div>
+      {stats.streak > 0 && <div className="rx-streak">{t('{0} seguidas', stats.streak)}</div>}
+    </div>
+  )
+}
+
+function KillFeed({ kills }: { kills: Kill[] }) {
+  return (
+    <div className="rx-kills">
+      {kills.map(k => (
+        <div key={k.key} className="rx-kill">
+          <b>{k.killer}</b>
+          {k.weapon ? <img src={itemImage(k.weapon)} onError={onImageError} alt="" draggable={false} /> : <em>×</em>}
+          {k.head && <small>HS</small>}
+          <span>{k.victim}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /** A squad (menu J): um cartão por jogador com NOME #ID, a vida e o colete. Fica à
  *  esquerda, abaixo da ajuda do GTA (canto de cima), para não a tapar. */

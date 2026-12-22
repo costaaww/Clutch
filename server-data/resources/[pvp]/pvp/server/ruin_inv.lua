@@ -146,9 +146,9 @@ local function expire(dropId, seconds)
     SetTimeout(seconds * 1000, function() call('RemoveInventory', dropId) end)
 end
 
---- Deixa no chão tudo o que src tem. Devolve se ficou alguma coisa no chão.
+--- Deixa no chão o que src tem, menos os KeepOnQuit. Devolve se ficou alguma coisa no chão.
 function I.DropAll(src, at)
-    local id = call('CreateDropFromPlayer', src, nil, at, R.Bucket)
+    local id = call('CreateDropFromPlayer', src, R.KeepOnQuit, at, R.Bucket)
     if not id then return false end
     expire(id, R.BagSeconds)
     return true

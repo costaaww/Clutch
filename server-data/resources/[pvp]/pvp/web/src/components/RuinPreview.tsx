@@ -289,6 +289,8 @@ const BUTTONS: [string, () => void][] = [
     squadOn = !squadOn
     send('ruin:squad', squadOn ? { players: SQUAD } : false)
   }],
+  ['HUD', () => { send('ruin:stats', { health: 72, armour: 45, streak: 3 }) }],
+  ['Kill', () => send('ruin:kill', { killer: 'Nox', victim: 'Miguel', weapon: 'weapon_carbinerifle_mk2', head: Math.random() < .5 })],
   ['Painel squad (J)', openSquad],
   ['Sem crew', () => { crew = noCrew(); send('ruin:crew', crew); openSquad() }],
   ['Chat (T)', () => { send('ruin:chatOpen') }],
