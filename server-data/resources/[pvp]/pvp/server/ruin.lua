@@ -988,7 +988,8 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     if vt.staffHidden or vt.dead then CancelEvent() return end -- quem está no chão já não leva dano
     local t = now()
     -- Safe zones e os 5 s à saída delas: sem dano entre jogadores. Na mesma squad também não.
-    if st.safe or vt.safe or (st.protectUntil or 0) > t or (vt.protectUntil or 0) > t or sameSquad(sender, target) then
+    if st.safe or vt.safe or (st.protectUntil or 0) > t or (vt.protectUntil or 0) > t or sameSquad(sender, target)
+        or (not VEHICLE_HITS[weapon] and Ruin.Zones.WeaponBlocked(GetEntityCoords(GetPlayerPed(sender)), GetEntityCoords(victim), weapon)) then -- zona azul
         CancelEvent()
         return
     end
@@ -1030,6 +1031,7 @@ local function died(src, st, ped)
         ks.streak = (ks.streak or 0) + 1
         TriggerClientEvent('pvp:ruin:killReward', killer, ks.streak)
         Ruin.Body.Killed(st, killer, ks, pos, st.lastWeapon or GetPedCauseOfDeath(ped), st.lastHead)
+        Ruin.Zones.Killed(killer, ks, pos)
     end
     st.lastWeapon, st.lastHead = nil, nil
     st.dirty = true
@@ -1037,8 +1039,9 @@ local function died(src, st, ped)
     if down then
         st.down = true
         Player(src).state:set('ruinDown', true, true)
-        st.downUntil = now() + R.DownSeconds * 1000
-        TriggerClientEvent('pvp:ruin:down', src, R.DownSeconds)
+        local seconds = Ruin.Zones.DownSeconds(pos)
+        st.downUntil = now() + seconds * 1000
+        TriggerClientEvent('pvp:ruin:down', src, seconds)
         SetTimeout(R.DownMaxSeconds * 1000, function()
             if players[src] ~= st or st.deathId ~= deathId or not st.dead or st.respawnAt then return end
             respawn(src, st) -- nunca carregou no E
@@ -1077,6 +1080,7 @@ lib.callback.register('pvp:ruin:rob:start', function(src, data)
     if not st then return err end
     local target = math.tointeger(tonumber(type(data) == 'table' and data.target))
     if st.work or st.reviving or st.carrying or not robTarget(src, st, target) then return fail('Não podes revistar este jogador.') end
+    if Ruin.Zones.At(players[target].deathPos) == 'blue' then return fail('Na zona azul não se revista nem se carrega ninguém.') end
     st.robbing = { target = target, at = now() }
     return { ok = true, seconds = R.RobSeconds }
 end)

@@ -48,6 +48,7 @@ lib.callback.register('pvp:ruin:carry', function(src, data)
     local st, target, ts = onBody(src, data, 'carry')
     if not st then return target end
     if bodyBusy(target) then return fail('Alguém já está a mexer neste corpo.') end
+    if Ruin.Zones.At(ts.deathPos) == 'blue' then return fail('Na zona azul não se revista nem se carrega ninguém.') end
     st.carrying, ts.carriedBy = target, src
     TriggerClientEvent('pvp:ruin:carry', src, { role = 'carrying', other = target })
     TriggerClientEvent('pvp:ruin:carry', target, { role = 'carried', other = src })

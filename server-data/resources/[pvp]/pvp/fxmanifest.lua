@@ -58,6 +58,7 @@ server_scripts {
     'server/ruin_inv.lua', -- ponte da Ruína com o ox_inventory (antes do ruin.lua)
     'server/ruin.lua',
     'server/ruin_body.lua', -- reviver, carregar e registo das mortes da Ruína
+    'server/ruin_zones.lua', -- zona vermelha e zona azul da Ruína
     'server/ruin_bank.lua', -- banco da Ruína
     'server/ruin_work.lua', -- farms, lavagem, fabrico e venda de armas da Ruína
     'server/ruin_cars.lua', -- stand e garagem dos carros da Ruína
@@ -96,6 +97,7 @@ client_scripts {
     'client/ruin_work.lua', -- sítios de trabalho da Ruína (farms, lavagem, fabrico, venda)
     'client/ruin_cars.lua', -- stand e garagem dos carros da Ruína
     'client/ruin_body.lua', -- Ruína: ficar no chão ao morrer, revistar, reviver e carregar
+    'client/ruin_zones.lua', -- zona vermelha e zona azul da Ruína
     'client/ruin_staff.lua',
     'client/weaponskins.lua',
     'client/tracers.lua', -- rastros das balas a condizer com a skin da arma (desligados)

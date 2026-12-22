@@ -290,6 +290,7 @@ const BUTTONS: [string, () => void][] = [
     send('ruin:squad', squadOn ? { players: SQUAD } : false)
   }],
   ['HUD', () => { send('ruin:stats', { health: 72, armour: 45, streak: 3 }) }],
+  ['Zona', () => send('ruin:zone', { kind: Math.random() < .5 ? 'red' : 'blue', name: 'Praça', left: 754000, kills: 3, place: 2, leader: { name: 'Nox', pid: 12, kills: 7 } })],
   ['Kill', () => send('ruin:kill', { killer: 'Nox', victim: 'Miguel', weapon: 'weapon_carbinerifle_mk2', head: Math.random() < .5 })],
   ['Painel squad (J)', openSquad],
   ['Sem crew', () => { crew = noCrew(); send('ruin:crew', crew); openSquad() }],

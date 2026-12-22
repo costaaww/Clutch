@@ -2823,6 +2823,17 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .rx-kill em { font-style: normal; color: var(--muted); }
 .rx-kill small { padding: 1px 5px; font-size: 11px; font-weight: 800; background: var(--accent); color: #fff; border-radius: 2px; }
 
+/* Zona vermelha ou azul onde estou: à direita, por baixo do killfeed. */
+.rx-zone { position: absolute; top: 34vh; right: 24px; width: 260px; padding: 10px 12px; background: rgba(13, 16, 21, .8); border: 1px solid var(--line); border-radius: var(--radius); --zone: #ff4f5e; }
+.rx-zone.blue { --zone: #5b9dff; }
+.rx-zone-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rx-zone-head b { color: var(--zone); }
+.rx-zone-head span { font-variant-numeric: tabular-nums; }
+.rx-zone-row { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 24px; }
+.rx-zone-row span { width: 44px; color: var(--muted); }
+.rx-zone-row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rx-zone-row em { font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; }
+
 /* Squad (J): um cartão por colega (NOME #ID, vida e colete), com as cores do Clutch.
    À esquerda, abaixo da ajuda do GTA no canto de cima. */
 .rx-squad { position: absolute; top: 12vh; left: 32px; width: 12vw; min-width: 190px; max-width: 260px; display: flex; flex-direction: column; gap: 8px; }

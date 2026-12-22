@@ -246,10 +246,12 @@ end)
 CreateThread(function()
     while true do
         if target and Ruin.active and not busy and not Ruin.Screen() then
-            AddTextEntry('ruinRob', T('~INPUT_PICKUP~ revistar~n~~INPUT_DETONATE~ reviver~n~~INPUT_VEH_HEADLIGHT~ carregar'))
+            local blue = Ruin.ZoneKind() == 'blue' -- na zona azul só se revive
+            AddTextEntry('ruinRob', T(blue and '~INPUT_DETONATE~ reviver' or '~INPUT_PICKUP~ revistar~n~~INPUT_DETONATE~ reviver~n~~INPUT_VEH_HEADLIGHT~ carregar'))
             DisplayHelpTextThisFrame('ruinRob', false)
-            if IsControlJustReleased(0, 38) then act(rob)
-            elseif IsControlJustReleased(0, 47) then act(revive)
+            if IsControlJustReleased(0, 47) then act(revive)
+            elseif blue then -- nada
+            elseif IsControlJustReleased(0, 38) then act(rob)
             elseif IsControlJustReleased(0, 74) then act(lift) end
             Wait(0)
         else

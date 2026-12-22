@@ -123,12 +123,13 @@ export function useRuin() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [kills, setKills] = useState<Kill[]>([])
   const killKey = useRef(0)
+  const [zone, setZone] = useState<Zone | null>(null)
   const progressKey = useRef(0)
   const chatKey = useRef(0)
   useNuiEvent<{ links?: Links; staff?: boolean }>('ruin:start', data => setState({ links: data?.links ?? {}, staff: data?.staff === true }))
   useNuiEvent('ruin:stop', () => {
     setState(null); setScreen(null); setOffers(null); setShop(null)
-    setStats(null); setKills([])
+    setStats(null); setKills([]); setZone(null)
     setProgress(null); setSquad([]); setChat([]); setStaff(null); setStaffView(null); setSpectating(null)
   })
   useNuiEvent('ruin:close', () => { setScreen(null); setOffers(null) })
@@ -157,6 +158,8 @@ export function useRuin() {
     setSquad(data && Array.isArray(data.players) ? data.players.filter(m => m && typeof m.name === 'string') : []))
   useNuiEvent<{ page?: SquadTab }>('ruin:squadOpen', data => { setStartTab(data?.page ?? 'squad'); setScreen('squad') })
   useNuiEvent<Stats>('ruin:stats', data => setStats(data ?? null))
+  useNuiEvent<(Omit<Zone, 'ends'> & { left: number }) | false>('ruin:zone', data =>
+    setZone(data ? { ...data, ends: Date.now() + (Number(data.left) || 0) } : null))
   useNuiEvent<Omit<Kill, 'key'>>('ruin:kill', data => {
     if (!data || typeof data.killer !== 'string' || typeof data.victim !== 'string') return
     const key = ++killKey.current
@@ -191,12 +194,14 @@ export function useRuin() {
 
   return {
     state, screen, setPage, market, offers, setOffers, myOffers, sellable, crew, squadInfo,
-    stats, kills, profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, startTab, close,
+    stats, kills, zone, profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, startTab, close,
   }
 }
 export type RuinView = ReturnType<typeof useRuin>
 
 export type Stats = { health: number; armour: number; streak: number }
+/** Zona vermelha ou azul onde estou. ends = Date.now() em que mudam de sítio. */
+export type Zone = { kind: 'red' | 'blue'; name: string; ends: number; kills: number; place: number; leader?: { name: string; pid?: number; kills: number } }
 export type Kill = { key: number; killer: string; victim: string; weapon?: string; head?: boolean }
 
 // ------------------------------------------------------------------ HUD (por cima do jogo)
@@ -207,6 +212,7 @@ export function RuinHud({ view }: { view: RuinView }) {
     <div className="rx-overlay">
       {view.squad.length > 0 && <SquadHud squad={view.squad} />}
       {view.stats && !view.screen && <StatHud stats={view.stats} />}
+      {view.zone && <ZoneHud zone={view.zone} />}
       <KillFeed kills={view.kills} />
       <ChatFeed messages={view.chat} open={view.screen === 'chat'} />
       {view.spectating !== null && (
@@ -226,6 +232,22 @@ function StatHud({ stats }: { stats: Stats }) {
       <div className="rx-stat hp"><i style={{ width: `${pct(stats.health)}%` }} /><span>{Math.round(pct(stats.health))}</span></div>
       <div className="rx-stat armour"><i style={{ width: `${pct(stats.armour)}%` }} /><span>{Math.round(pct(stats.armour))}</span></div>
       {stats.streak > 0 && <div className="rx-streak">{t('{0} seguidas', stats.streak)}</div>}
+    </div>
+  )
+}
+
+function ZoneHud({ zone }: { zone: Zone }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(id)
+  }, [])
+  const left = Math.max(0, Math.round((zone.ends - now) / 1000))
+  return (
+    <div className={`rx-zone ${zone.kind}`}>
+      <div className="rx-zone-head"><b>{t(zone.kind === 'red' ? 'Zona vermelha' : 'Zona azul')}</b><span>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span></div>
+      <div className="rx-zone-row"><span>{t('Líder')}</span><b>{zone.leader ? `${zone.leader.name} #${zone.leader.pid ?? '?'}` : t('Ninguém')}</b><em>{zone.leader?.kills ?? 0}</em></div>
+      <div className="rx-zone-row"><span>{t('Tu')}</span><b>{zone.place > 0 ? `${zone.place}º` : '–'}</b><em>{zone.kills}</em></div>
     </div>
   )
 }

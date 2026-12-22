@@ -266,6 +266,27 @@ Config.Ruin = {
     MarketMaxPrice = 100000000,
     MarketMaxOffers = 15, -- ofertas por vender ao mesmo tempo, por jogador
 
+    -- Zona vermelha e zona azul (server/ruin_zones.lua): sítios de raio Radius que mudam a cada Minutes.
+    Zones = {
+        Minutes = 15, Warn = { 5, 1 },  -- minutos entre mudanças e quando se avisa
+        BothFrom = 60,                  -- com menos jogadores na Ruína só há uma das duas
+        Radius = 200.0,
+        Kill = 1000,                    -- dinheiro sujo por cada kill lá dentro
+        Red = { prize = { 'money', 300000 } },  -- para quem matou mais
+        Blue = { prize = { 'weapon_pistol50', 2 }, weapon = 'weapon_pistol50', downSeconds = 5 }, -- só se usa esta arma
+        Places = {
+            { name = 'Redline', x = -649.8141, y = -890.8467, z = 24.7171 },
+            { name = 'Forum Drive', x = -183.5634, y = -1616.7775, z = 33.7226 },
+            { name = 'Praia', x = -1104.9393, y = -1393.8213, z = 4.631 },
+            { name = 'Pier', x = -1598.1511, y = -963.0269, z = 13.0132 },
+            { name = 'Mirror Park', x = 1003.8005, y = -523.683, z = 60.6972 },
+            { name = 'Playboy House', x = -1553.9619, y = 115.6081, z = 56.7802 },
+            { name = 'Praça', x = 149.6298, y = -890.3719, z = 30.4769 },
+            { name = 'Sandy', x = 1888.2029, y = 3837.8191, z = 32.4437 },
+            { name = 'Paleto', x = -14.9676, y = 6502.4878, z = 31.6157 },
+        },
+    },
+
     -- Trabalhos no mapa (server/ruin_work.lua). kind:
     --   'farm'  repete a cada seconds: tira take e dá give { item, quantidade } ('bank' = vai direto para o banco)
     --   'wash'  lava todo o dinheiro sujo da mão (Wash)
