@@ -232,7 +232,8 @@ end)
 -- ------------------------------------------------------------------ comandos
 
 local USAGE = '/ruina (menu) | noclip | tpm | tp <id> | bring <id> | spec [id] | heal <id> | revive <id> | lobby <id> | '
-    .. 'givemoney <id> <quantia> | giveitem <id> <item> [n] | takeitem <id> <item> [n] | npc <papel> [reset]'
+    .. 'givemoney <id> <quantia> | giveitem <id> <item> [n] | takeitem <id> <item> [n] | npc <papel> [reset] | '
+    .. 'dominar crew/solo/parar'
 
 local COMMAND = {
     tp = function(a) return 'goTo', { pid = a[2] } end,
@@ -260,6 +261,10 @@ RegisterCommand('ruina', function(src, args)
         return TriggerClientEvent('pvp:ruin:staff:' .. sub, src)
     elseif sub == 'npc' then
         local ok, message = S.setNpc(src, args[2], args[3] == 'reset')
+        return S.notify(src, message, ok and 'success' or 'error')
+    end
+    if sub == 'dominar' then
+        local ok, message = Ruin.Doms.Force(args[2])
         return S.notify(src, message, ok and 'success' or 'error')
     end
     local make = COMMAND[sub]

@@ -580,7 +580,7 @@ local function nearTick(pos)
             if d <= stashDist then stash, stashDist = v, d end
         end
     end
-    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash, work = Ruin.WorkNear(pos, labels) }
+    near = { labels = labels, npc = npcRole, npcObj = npcObj, stash = stash, work = Ruin.WorkNear(pos, labels), solo = Ruin.DomsNear(pos, labels) }
 end
 
 -- ------------------------------------------------------------------ energético
@@ -876,6 +876,13 @@ local function frameLoop()
                     local place = near.work
                     CreateThread(function() Ruin.WorkAction(place); busy = false end)
                 end
+            elseif near.solo and not Ruin.BodyNear() then
+                help('Pressione ~INPUT_PICKUP~ para dominar')
+                if IsControlJustReleased(0, 38) and not busy then
+                    busy = true
+                    local index = near.solo
+                    CreateThread(function() Ruin.StartSolo(index); busy = false end)
+                end
             end
         end
         Wait(0)
@@ -944,6 +951,7 @@ local function start(res)
     createStashes()
     Ruin.WorkStart()
     Ruin.ZonesStart()
+    Ruin.DomsStart()
     streak, statSig = 0, nil
     setDamage(true)
     CreateThread(frameLoop)
@@ -965,10 +973,12 @@ function Ruin.Stop()
     if Ruin.CloseCars then Ruin.CloseCars() end -- stand e test drive (client/ruin_cars.lua)
     closeScreen()
     setInventory(false)
+    Ruin.CrewStop()
     removeZoneNpcs()
     removeStashes()
     Ruin.WorkStop()
     Ruin.ZonesStop()
+    Ruin.DomsStop()
     removeZoneBlips()
     clearSquad()
     Ping.Clear()
@@ -1021,6 +1031,7 @@ AddEventHandler('onResourceStop', function(resource)
     removeStashes()
     Ruin.WorkStop()
     Ruin.ZonesStop()
+    Ruin.DomsStop()
     removeZoneBlips()
     clearSquad()
     Ping.Clear()

@@ -89,7 +89,7 @@ CreateThread(function()
         end
     end
     -- Crews (aba Crew): o nome não se repete (a comparação ignora maiúsculas) e cada jogador só está numa.
-    -- role: 0 Membro, 1 Sub-Líder, 2 Líder.
+    -- role: -1 Recruta, 0 Membro, 1 Sub-Líder, 2 Líder.
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS pvp_ruin_crews (
         id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
         `name` VARCHAR(32) NOT NULL,
@@ -117,6 +117,7 @@ CreateThread(function()
             crewOf[row.identifier] = c.id
         end
     end
+    if Ruin.Crew then Ruin.Crew.RegisterAll() end -- os stashes delas
     ready = true
 end)
 
@@ -233,11 +234,11 @@ end
 
 -- ------------------------------------------------------------------ crews (gravadas, até R.CrewMax membros)
 -- Não são as squads: na mesma crew há fogo amigo e os membros não aparecem no mapa uns dos outros (isso é das squads).
--- O líder e os sub-líderes convidam e expulsam quem tem cargo abaixo do seu; só o líder muda cargos e passa a
--- liderança. A personalização (níveis, baú, nomes dos cargos, país) fica para mais tarde.
+-- O líder e os sub-líderes convidam, expulsam e mudam o cargo de quem está abaixo deles (até ao cargo abaixo do seu); só o
+-- líder passa a liderança. Stashes, roupas, kills e registo: server/ruin_crew.lua.
 
-local MEMBER, SUBLEADER, LEADER = 0, 1, 2
-local CREW_RANK = { [MEMBER] = 'Membro', [SUBLEADER] = 'Sub-Líder', [LEADER] = 'Líder' }
+local ROOKIE, MEMBER, SUBLEADER, LEADER = -1, 0, 1, 2 -- o Recruta (acabado de entrar) não abre os stashes da crew
+local CREW_RANK = { [ROOKIE] = 'Recruta', [MEMBER] = 'Membro', [SUBLEADER] = 'Sub-Líder', [LEADER] = 'Líder' }
 local STATUS_ORDER = { ruin = 0, lobby = 1, offline = 2 }
 local NAME_MARKS = { [32] = true, [33] = true, [38] = true, [39] = true, [45] = true, [46] = true, [63] = true, [95] = true } -- espaço ! & ' - . ? _
 
@@ -317,7 +318,7 @@ local function crewInvitesOf(identifier)
 end
 
 --- A aba Crew: a minha crew (nome, o meu cargo, os membros com o estado), quem posso convidar e os convites que recebi.
---- Os membros vão pelo ID permanente (pid), nunca pelo identifier. role = -1: não estou numa crew.
+--- Os membros vão pelo ID permanente (pid), nunca pelo identifier. Sem name: não estou numa crew.
 local function crewPayload(st)
     local c, me = crewMember(st.identifier)
     local out = { max = R.CrewMax, role = me and me.role or -1, members = 0, players = {}, candidates = {},
@@ -335,7 +336,7 @@ local function crewPayload(st)
         if a.status ~= b.status then return STATUS_ORDER[a.status] < STATUS_ORDER[b.status] end
         return a.name:lower() < b.name:lower()
     end)
-    out.name, out.members = c.name, #out.players
+    out.name, out.members, out.stats = c.name, #out.players, Ruin.Crew.Stats(c.id)
     if me.role >= SUBLEADER then
         for _, o in pairs(players) do
             if not crewOf[o.identifier] then out.candidates[#out.candidates + 1] = { pid = o.pid, name = o.name } end
@@ -791,6 +792,7 @@ lib.callback.register('pvp:ruin:crew:create', function(src, data)
     MySQL.insert([[INSERT INTO pvp_ruin_crew_members (identifier, crew_id, pid, `name`, role) VALUES (?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE crew_id = VALUES(crew_id), pid = VALUES(pid), `name` = VALUES(`name`), role = VALUES(role)]],
         { st.identifier, id, st.pid, st.name, LEADER })
+    Ruin.Crew.Register(c)
     print(('[pvp] ruína: %s criou a crew %s'):format(st.name, name))
     return { ok = true, message = ('Criaste a crew %s.'):format(name) }
 end)
@@ -828,11 +830,11 @@ lib.callback.register('pvp:ruin:crew:respond', function(src, data)
     if data.accept ~= true then return { ok = true, message = 'Convite recusado', kind = 'info' } end
     if crewOf[st.identifier] then return fail('Já estás numa crew.') end
     if crewSize(c) >= R.CrewMax then return fail(('A crew está cheia (%d membros).'):format(R.CrewMax)) end
-    c.members[st.identifier] = { pid = st.pid, name = st.name, role = MEMBER }
+    c.members[st.identifier] = { pid = st.pid, name = st.name, role = ROOKIE }
     crewOf[st.identifier], crewInvites[st.identifier] = c.id, nil
     MySQL.insert([[INSERT INTO pvp_ruin_crew_members (identifier, crew_id, pid, `name`, role) VALUES (?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE crew_id = VALUES(crew_id), pid = VALUES(pid), `name` = VALUES(`name`), role = VALUES(role)]],
-        { st.identifier, c.id, st.pid, st.name, MEMBER })
+        { st.identifier, c.id, st.pid, st.name, ROOKIE })
     crewNotify(c, ('%s entrou na crew.'):format(st.name), st.identifier)
     crewChanged(c)
     return { ok = true, message = ('Entraste na crew %s.'):format(c.name) }
@@ -846,6 +848,8 @@ lib.callback.register('pvp:ruin:crew:leave', function(src)
     if not c then return fail('Não estás numa crew.') end
     local size = crewSize(c)
     if me.role == LEADER and size > 1 then return fail('Passa a liderança a outro membro antes de saíres da crew.') end
+    if size == 1 and not Ruin.Crew.Empty(c) then return fail('Esvazia os stashes da crew antes de a desfazeres.') end
+    if crews[c.id] ~= c or c.members[st.identifier] ~= me or crewSize(c) ~= size then return fail(T.TooFast) end -- mudou entretanto
     c.members[st.identifier], crewOf[st.identifier] = nil, nil
     MySQL.update('DELETE FROM pvp_ruin_crew_members WHERE identifier = ?', { st.identifier })
     if size == 1 then
@@ -881,22 +885,23 @@ lib.callback.register('pvp:ruin:crew:kick', function(src, data)
     return { ok = true, message = ('%s foi expulso da crew.'):format(m.name), kind = 'info' }
 end)
 
---- Mudar o cargo de um membro (só o líder): Membro ou Sub-Líder.
+--- Mudar o cargo de quem está abaixo de mim, até ao cargo abaixo do meu.
 lib.callback.register('pvp:ruin:crew:rank', function(src, data)
     local st, err = guard(src, 'crew:rank', 500)
     if not st then return err end
     data = type(data) == 'table' and data or {}
     local c, me = crewMember(st.identifier)
     if not c then return fail('Não estás numa crew.') end
-    if me.role ~= LEADER then return fail('Só o líder pode mudar os cargos.') end
+    if me.role < SUBLEADER then return fail('O teu cargo na crew não deixa fazer isto.') end
     local role = math.tointeger(tonumber(data.role))
-    if role ~= MEMBER and role ~= SUBLEADER then return fail('Cargo inválido.') end
+    if not role or role < ROOKIE or role >= me.role then return fail('Cargo inválido.') end
     local identifier, m = crewByPid(c, math.tointeger(tonumber(data.pid)))
     if not m or identifier == st.identifier then return fail('Esse jogador não está na tua crew.') end
+    if m.role >= me.role then return fail('O teu cargo na crew não deixa fazer isto.') end
     if m.role == role then return OK end
     m.role = role
     MySQL.update('UPDATE pvp_ruin_crew_members SET role = ? WHERE identifier = ?', { role, identifier })
-    crewNotify(c, (role == SUBLEADER and '%s passou a Sub-Líder da crew.' or '%s passou a Membro da crew.'):format(m.name))
+    crewNotify(c, ('%s passou a ' .. CREW_RANK[role] .. ' da crew.'):format(m.name))
     crewChanged(c)
     return OK
 end)
@@ -1032,6 +1037,8 @@ local function died(src, st, ped)
         TriggerClientEvent('pvp:ruin:killReward', killer, ks.streak)
         Ruin.Body.Killed(st, killer, ks, pos, st.lastWeapon or GetPedCauseOfDeath(ped), st.lastHead)
         Ruin.Zones.Killed(killer, ks, pos)
+        Ruin.Crew.Killed(ks, st)
+        Ruin.Doms.Killed(killer, ks, st, pos)
     end
     st.lastWeapon, st.lastHead = nil, nil
     st.dirty = true
@@ -1197,6 +1204,7 @@ end
 Ruin.Server = {
     players = players, save = save, leave = leave, notify = notify, fmt = fmt, fail = fail, now = now, setNpc = setNpc,
     pushSquads = pushSquads, returnVehicles = returnVehicles, endDown = endDown,
+    crews = crews, crewMember = crewMember, CREW_ROLE = { ROOKIE = ROOKIE, MEMBER = MEMBER, SUBLEADER = SUBLEADER, LEADER = LEADER },
     inCombat = inCombat, nearStash = nearStash, nearRole = nearRole, robTarget = robTarget, -- para as regras do inventário (server/ruin_inv.lua)
     npcAt = function(zone, role) return npcPos[zone] and npcPos[zone][role] end, -- posição mudada pela staff, ou nil
 }

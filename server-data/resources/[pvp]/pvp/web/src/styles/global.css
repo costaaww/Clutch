@@ -2711,6 +2711,8 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 }
 .rx-crew-name, .rx-crew-members { font-size: 40px; letter-spacing: .06em; color: var(--accent); }
 .rx-crew-members { display: flex; align-items: center; gap: 10px; }
+.rx-crew-stats { display: flex; gap: 24px; font-size: 14px; color: var(--muted); }
+.rx-crew-stats b { color: #fff; font-weight: 600; }
 /* Convites recebidos: no meio da barra da crew, entre Convidar e Sair */
 .rx-crew-invites { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; }
 .rx-crew-invite { display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 6px 0 14px; background: var(--accent-dim); border: 1px solid rgba(255, 79, 94, .35); border-radius: var(--radius); }
@@ -2824,8 +2826,12 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .rx-kill small { padding: 1px 5px; font-size: 11px; font-weight: 800; background: var(--accent); color: #fff; border-radius: 2px; }
 
 /* Zona vermelha ou azul onde estou: à direita, por baixo do killfeed. */
-.rx-zone { position: absolute; top: 34vh; right: 24px; width: 260px; padding: 10px 12px; background: rgba(13, 16, 21, .8); border: 1px solid var(--line); border-radius: var(--radius); --zone: #ff4f5e; }
+.rx-zones { position: absolute; top: 34vh; right: 24px; width: 260px; display: flex; flex-direction: column; gap: 8px; }
+.rx-zone { padding: 10px 12px; background: rgba(13, 16, 21, .8); border: 1px solid var(--line); border-radius: var(--radius); --zone: #ff4f5e; }
 .rx-zone.blue { --zone: #5b9dff; }
+.rx-zone.dom { --zone: #f0b84a; }
+.rx-zone-bar { height: 4px; margin-bottom: 8px; background: rgba(255, 255, 255, .12); border-radius: 2px; overflow: hidden; }
+.rx-zone-bar i { display: block; height: 100%; background: var(--zone); transition: width .3s var(--ease); }
 .rx-zone-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .rx-zone-head b { color: var(--zone); }
 .rx-zone-head span { font-variant-numeric: tabular-nums; }

@@ -17,8 +17,9 @@ Config.Ruin = {
     StashSlots = 700,       -- células do stash (7 de largura)
     StashMaxWeight = 5000,  -- kg do stash
     SquadMax = 4,           -- jogadores por squad dentro da Ruína
-    CrewMax = 15,           -- membros por crew (as crews ficam gravadas; na mesma crew há fogo amigo e não há blips)
+    CrewMax = 25,           -- membros por crew (as crews ficam gravadas; na mesma crew há fogo amigo e não há blips)
     CrewName = { Min = 3, Max = 20 }, -- caracteres no nome de uma crew
+    CrewClothes = 10,       -- roupas guardadas por crew
     CrewInviteMinutes = 10, -- um convite para uma crew vale este tempo
     SafeRadius = 100.0,
     SafeHeight = 20.0,      -- metros acima e abaixo do centro da safe zone que ainda contam
@@ -284,6 +285,56 @@ Config.Ruin = {
             { name = 'Praça', x = 149.6298, y = -890.3719, z = 30.4769 },
             { name = 'Sandy', x = 1888.2029, y = 3837.8191, z = 32.4437 },
             { name = 'Paleto', x = -14.9676, y = 6502.4878, z = 31.6157 },
+        },
+    },
+
+    -- Dominações (server/ruin_doms.lua). Prizes = { item, mínimo, máximo, peso }.
+    Domination = {
+        Crew = {
+            Weekday = { 15, 22 }, Weekend = { 13, 22 }, -- horário (hora do servidor): da primeira até antes da segunda
+            Step = 5,           -- segundos entre cada 1%
+            MinAlive = 4,       -- membros vivos lá dentro para a percentagem mexer
+            Kill = 1000,        -- dinheiro sujo por matar alguém de outra crew lá dentro
+            PrizeSeconds = 60,  -- a crew que lidera recebe um prémio no stash da liderança
+            Places = {
+                { name = 'Stab City', x = 39.4071, y = 3665.1311, z = 39.5894, radius = 180.0 },
+                { name = '450', x = 2671.8999, y = -721.0949, z = 38.7849, radius = 180.0 },
+                { name = 'Caçadores', x = -1093.3944, y = 4917.0083, z = 215.4065, radius = 120.0 },
+                { name = 'Zancudo', x = -3048.282, y = 3331.324, z = 11.8977, radius = 180.0 },
+                { name = '2008', x = 1340.2074, y = 4377.7974, z = 44.3544, radius = 120.0 },
+                { name = 'Vinewood', x = 754.2391, y = 1283.8372, z = 360.2933, radius = 120.0 },
+                { name = 'Areia', x = 5441.6504, y = -5808.1719, z = 25.8613, radius = 120.0 },
+                { name = 'Barco', x = 4798.3848, y = -4394.002, z = 20.9521, radius = 120.0 },
+            },
+            Prizes = {
+                { 'black_money', 25000, 50000, 0.3975 }, { 'black_money', 50000, 75000, 0.075 }, { 'black_money', 75000, 100000, 0.025 },
+                { 'black_money', 100000, 150000, 0.0025 }, { 'weapon_pistol50', 2, 4, 0.1779 }, { 'weapon_machinepistol', 2, 4, 0.0445 },
+                { 'weapon_microsmg', 1, 3, 0.0395 }, { 'weapon_smg', 1, 3, 0.0356 }, { 'weapon_combatpdw', 1, 3, 0.0356 },
+                { 'weapon_assaultsmg', 1, 3, 0.0318 }, { 'weapon_sawnoffshotgun', 1, 3, 0.0254 }, { 'weapon_mg', 1, 3, 0.0198 },
+                { 'weapon_compactrifle', 1, 2, 0.0162 }, { 'weapon_bullpuprifle', 1, 2, 0.0119 }, { 'weapon_specialcarbine', 1, 2, 0.0111 },
+                { 'weapon_militaryrifle', 1, 1, 0.0111 }, { 'weapon_bullpuprifle_mk2', 1, 1, 0.0105 }, { 'weapon_carbinerifle_mk2', 1, 1, 0.0105 },
+                { 'weapon_specialcarbine_mk2', 1, 1, 0.0099 }, { 'weapon_advancedrifle', 1, 1, 0.0089 },
+            },
+        },
+        Solo = {
+            PerPlayers = 50,    -- um sítio ativo por cada 50 jogadores
+            Check = 150,        -- segundos entre cada contagem dos jogadores
+            PrizeSeconds = 30,
+            StashChance = 0.25, -- probabilidade de o prémio ir direto para o stash de recompensas
+            Model = 'a_m_m_farmer_01',
+            Places = {
+                { name = 'Banco', x = 255.1909, y = 228.5123, z = 106.2869, radius = 27.5, h = 158.2057 },
+                { name = 'Lenhadores', x = -552.2354, y = 5328.0322, z = 73.6391, radius = 33.0, h = 180.0536 },
+                { name = 'Life Invader', x = -1075.2103, y = -247.2475, z = 44.0213, radius = 33.0, h = 69.9335 },
+                { name = 'Esquadra', x = 452.1831, y = -988.5888, z = 26.6742, radius = 25.0, h = 1.5548 },
+                { name = 'Vinha', x = -1864.7635, y = 2064.1672, z = 140.9771, radius = 15.0, h = 89.5204 },
+            },
+            Prizes = {
+                { 'black_money', 12500, 25000, 0.2 }, { 'black_money', 25000, 37500, 0.08 }, { 'black_money', 37500, 50000, 0.05 },
+                { 'black_money', 50000, 75000, 0.02 }, { 'weapon_pistol', 1, 1, 0.14 }, { 'weapon_snspistol', 1, 1, 0.14 },
+                { 'weapon_pistol_mk2', 1, 1, 0.14 }, { 'weapon_pistol50', 1, 1, 0.08 }, { 'weapon_machinepistol', 1, 1, 0.04 },
+                { 'weapon_microsmg', 1, 1, 0.04 }, { 'weapon_smg', 1, 1, 0.04 }, { 'weapon_smg_mk2', 1, 1, 0.03 },
+            },
         },
     },
 

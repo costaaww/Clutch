@@ -49,6 +49,8 @@ function Ruin.OpenStashes(menu)
             if Ruin.active and not Ruin.IsDead() then exports.ox_inventory:openInventory('stash', s.id) end
         end }
     end
+    options[#options + 1] = { title = T('Crew'), description = T('Stashes e roupas da crew'), icon = 'users',
+        onSelect = function() CreateThread(function() Ruin.OpenCrew('ruin_stashes') end) end }
     lib.registerContext({ id = 'ruin_stashes', title = T('Stashes'), menu = menu, options = options })
     lib.showContext('ruin_stashes')
 end

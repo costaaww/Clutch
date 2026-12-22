@@ -59,6 +59,8 @@ server_scripts {
     'server/ruin.lua',
     'server/ruin_body.lua', -- reviver, carregar e registo das mortes da Ruína
     'server/ruin_zones.lua', -- zona vermelha e zona azul da Ruína
+    'server/ruin_crew.lua', -- stashes, roupas, kills e registo das crews da Ruína
+    'server/ruin_doms.lua', -- dominações de crews e solo da Ruína
     'server/ruin_bank.lua', -- banco da Ruína
     'server/ruin_work.lua', -- farms, lavagem, fabrico e venda de armas da Ruína
     'server/ruin_cars.lua', -- stand e garagem dos carros da Ruína
@@ -98,6 +100,8 @@ client_scripts {
     'client/ruin_cars.lua', -- stand e garagem dos carros da Ruína
     'client/ruin_body.lua', -- Ruína: ficar no chão ao morrer, revistar, reviver e carregar
     'client/ruin_zones.lua', -- zona vermelha e zona azul da Ruína
+    'client/ruin_crew.lua', -- menu da crew da Ruína (stashes, roupas, registo)
+    'client/ruin_doms.lua', -- dominações de crews e solo da Ruína
     'client/ruin_staff.lua',
     'client/weaponskins.lua',
     'client/tracers.lua', -- rastros das balas a condizer com a skin da arma (desligados)

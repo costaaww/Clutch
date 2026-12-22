@@ -104,6 +104,15 @@ function I.Reward(src, identifier, name, n)
     return nil
 end
 
+--- Stash partilhado (sem dono): os das crews. Quem o pode abrir decide-se em onOpen e onSwap.
+function I.RegisterStash(id, label) call('RegisterStash', id, label, R.StashSlots, R.StashMaxWeight * 1000) end
+function I.StashAdd(id, name, n) return call('AddItem', id, oxName(name), n) == true end
+--- Está vazio? false também quando não se consegue ver.
+function I.StashEmpty(id)
+    local items = call('GetInventoryItems', id)
+    return type(items) == 'table' and next(items) == nil
+end
+
 --- O contentor protegido deixou de existir: o que lá estava passa para o Stash 1 e só depois sai o contentor. Se alguma
 --- coisa não couber, fica tudo o que falta no contentor e tenta-se outra vez na próxima entrada.
 local function moveContainer(src, identifier)
@@ -164,7 +173,23 @@ end)
 local function ownStash(st, id)
     if type(id) ~= 'string' then return false end
     for _, s in ipairs(R.Stashes) do if id == ('%s:%s'):format(s.id, st.identifier) then return true end end
-    return false
+    return Ruin.Crew.CanStash(st, id) -- os da crew, conforme o cargo
+end
+
+--- O que mudou de sítio num stash da crew fica no registo dela.
+local function logCrewStash(st, p)
+    local function log(id, taken, item, n)
+        if type(item) == 'table' and item.name then Ruin.Crew.Log(st, id, taken, item.name:lower(), n or item.count or 1) end
+    end
+    local swap = p.action == 'swap' and p.toSlot -- troca de dois itens: o outro faz o caminho contrário
+    if p.fromType == 'stash' and Ruin.Crew.CanStash(st, p.fromInventory) then
+        log(p.fromInventory, true, p.fromSlot, not swap and p.count or nil)
+        log(p.fromInventory, false, swap)
+    end
+    if p.toType == 'stash' and Ruin.Crew.CanStash(st, p.toInventory) then
+        log(p.toInventory, false, p.fromSlot, not swap and p.count or nil)
+        log(p.toInventory, true, swap)
+    end
 end
 
 --- Mexer num item (dentro do inventário, entre inventários, dar a alguém ou largar no chão). false = não deixa.
@@ -186,6 +211,7 @@ local function onSwap(p)
     for _, side in ipairs({ { p.fromType, from }, { p.toType, to } }) do
         if side[1] == 'stash' and not (ownStash(st, side[2]) and S.nearStash(src, 6.0)) then return false end
     end
+    logCrewStash(st, p)
     return true
 end
 
@@ -202,6 +228,7 @@ end
 
 local function setup()
     for _, s in ipairs(R.Stashes) do call('RegisterStash', s.id, s.label, R.StashSlots, R.StashMaxWeight * 1000, true) end
+    Ruin.Crew.RegisterAll()
     call('registerHook', 'swapItems', onSwap, {})
     call('registerHook', 'openInventory', onOpen, {})
 end

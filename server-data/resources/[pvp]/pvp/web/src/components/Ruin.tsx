@@ -26,7 +26,7 @@ export type SquadInfo = {
 }
 /** Membro de uma crew, pelo ID permanente. role: 0 Membro, 1 Sub-Líder, 2 Líder. */
 export type CrewMember = { pid: number; name: string; role: number; rank: string; status: 'ruin' | 'lobby' | 'offline'; me?: boolean }
-/** Aba Crew (role -1 = sem crew). As crews ficam gravadas, até 15 membros; na mesma crew há fogo amigo e não há blips. */
+/** Aba Crew (sem name = sem crew; role: -1 Recruta, 0 Membro, 1 Sub-Líder, 2 Líder). As crews ficam gravadas; na mesma crew há fogo amigo e não há blips. */
 export type Crew = {
   name?: string
   role: number
@@ -35,6 +35,7 @@ export type Crew = {
   players: CrewMember[]
   candidates: { pid: number; name: string }[]
   invites: { crewId: number; name: string; from: string }[]
+  stats?: { kills: number; deaths: number; monthKills: number; monthDeaths: number }
 }
 export type Profile = { money: number; kills: number; deaths: number; kd: string }
 export type ShopItem = { name: string; label: string; price: number; coin?: 'money' | 'coins'; max?: number }
@@ -124,12 +125,13 @@ export function useRuin() {
   const [kills, setKills] = useState<Kill[]>([])
   const killKey = useRef(0)
   const [zone, setZone] = useState<Zone | null>(null)
+  const [dom, setDom] = useState<Domination | null>(null)
   const progressKey = useRef(0)
   const chatKey = useRef(0)
   useNuiEvent<{ links?: Links; staff?: boolean }>('ruin:start', data => setState({ links: data?.links ?? {}, staff: data?.staff === true }))
   useNuiEvent('ruin:stop', () => {
     setState(null); setScreen(null); setOffers(null); setShop(null)
-    setStats(null); setKills([]); setZone(null)
+    setStats(null); setKills([]); setZone(null); setDom(null)
     setProgress(null); setSquad([]); setChat([]); setStaff(null); setStaffView(null); setSpectating(null)
   })
   useNuiEvent('ruin:close', () => { setScreen(null); setOffers(null) })
@@ -160,6 +162,8 @@ export function useRuin() {
   useNuiEvent<Stats>('ruin:stats', data => setStats(data ?? null))
   useNuiEvent<(Omit<Zone, 'ends'> & { left: number }) | false>('ruin:zone', data =>
     setZone(data ? { ...data, ends: Date.now() + (Number(data.left) || 0) } : null))
+  useNuiEvent<(Omit<Domination, 'next'> & { left?: number }) | false>('ruin:dom', data =>
+    setDom(data ? { ...data, next: data.left ? Date.now() + data.left : undefined } : null))
   useNuiEvent<Omit<Kill, 'key'>>('ruin:kill', data => {
     if (!data || typeof data.killer !== 'string' || typeof data.victim !== 'string') return
     const key = ++killKey.current
@@ -194,7 +198,7 @@ export function useRuin() {
 
   return {
     state, screen, setPage, market, offers, setOffers, myOffers, sellable, crew, squadInfo,
-    stats, kills, zone, profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, startTab, close,
+    stats, kills, zone, dom, profile, shop, places, map, progress, squad, chat, staff, staffView, spectating, startTab, close,
   }
 }
 export type RuinView = ReturnType<typeof useRuin>
@@ -202,6 +206,8 @@ export type RuinView = ReturnType<typeof useRuin>
 export type Stats = { health: number; armour: number; streak: number }
 /** Zona vermelha ou azul onde estou. ends = Date.now() em que mudam de sítio. */
 export type Zone = { kind: 'red' | 'blue'; name: string; ends: number; kills: number; place: number; leader?: { name: string; pid?: number; kills: number } }
+/** Dominação onde estou. percent: só na de crews; next = Date.now() do próximo prémio (só para quem domina a solo). */
+export type Domination = { kind: 'crew' | 'solo'; name: string; leader?: string; percent?: number; next?: number }
 export type Kill = { key: number; killer: string; victim: string; weapon?: string; head?: boolean }
 
 // ------------------------------------------------------------------ HUD (por cima do jogo)
@@ -212,7 +218,12 @@ export function RuinHud({ view }: { view: RuinView }) {
     <div className="rx-overlay">
       {view.squad.length > 0 && <SquadHud squad={view.squad} />}
       {view.stats && !view.screen && <StatHud stats={view.stats} />}
-      {view.zone && <ZoneHud zone={view.zone} />}
+      {(view.zone || view.dom) && (
+        <div className="rx-zones">
+          {view.zone && <ZoneHud zone={view.zone} />}
+          {view.dom && <DomHud dom={view.dom} />}
+        </div>
+      )}
       <KillFeed kills={view.kills} />
       <ChatFeed messages={view.chat} open={view.screen === 'chat'} />
       {view.spectating !== null && (
@@ -236,12 +247,32 @@ function StatHud({ stats }: { stats: Stats }) {
   )
 }
 
-function ZoneHud({ zone }: { zone: Zone }) {
+/** Date.now(), atualizado duas vezes por segundo (contagens decrescentes). */
+function useNow() {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 500)
     return () => window.clearInterval(id)
   }, [])
+  return now
+}
+
+function DomHud({ dom }: { dom: Domination }) {
+  const now = useNow()
+  return (
+    <div className="rx-zone dom">
+      <div className="rx-zone-head">
+        <b>{t('Dominação')}: {dom.name}</b>
+        <span>{dom.kind === 'crew' ? `${pct(dom.percent)}%` : dom.next ? `${Math.max(0, Math.round((dom.next - now) / 1000))}s` : ''}</span>
+      </div>
+      {dom.kind === 'crew' && <div className="rx-zone-bar"><i style={{ width: `${pct(dom.percent)}%` }} /></div>}
+      <div className="rx-zone-row"><span>{t('Líder')}</span><b>{dom.leader ?? t('Ninguém')}</b></div>
+    </div>
+  )
+}
+
+function ZoneHud({ zone }: { zone: Zone }) {
+  const now = useNow()
   const left = Math.max(0, Math.round((zone.ends - now) / 1000))
   return (
     <div className={`rx-zone ${zone.kind}`}>
@@ -495,8 +526,10 @@ const CREW_STATUS: Record<CrewMember['status'], [string, string]> = {
   ruin: ['Na Ruína', 'rx-on'], lobby: ['Lobby', 'rx-off'], offline: ['Offline', 'rx-muted'],
 }
 
-/** Aba Crew: sem crew, criar uma ou aceitar um convite; o líder e os sub-líderes convidam e expulsam (quem tem cargo
- *  abaixo do seu); o líder muda os cargos e passa a liderança. */
+const CREW_RANKS = [{ role: 1, text: 'Passar a Sub-Líder' }, { role: 0, text: 'Passar a Membro' }, { role: -1, text: 'Passar a Recruta' }]
+
+/** Aba Crew: sem crew, criar uma ou aceitar um convite; o líder e os sub-líderes convidam, expulsam e mudam o cargo de
+ *  quem está abaixo deles; só o líder passa a liderança. */
 function CrewPage({ crew }: { crew: Crew | null }) {
   const [menu, setMenu] = useState<'invite' | 'create' | null>(null)
   const [actionsFor, setActionsFor] = useState<number | null>(null)
@@ -508,7 +541,7 @@ function CrewPage({ crew }: { crew: Crew | null }) {
   }, [])
 
   const role = crew?.role ?? -1
-  const inCrew = role >= 0
+  const inCrew = !!crew?.name
   const players = crew?.players ?? []
   const create = async () => {
     if (!name.trim()) return
@@ -565,6 +598,12 @@ function CrewPage({ crew }: { crew: Crew | null }) {
 
       <div className="rx-crew-info">
         <div className="rx-crew-name">{inCrew ? crew?.name : t('Sem crew')}</div>
+        {inCrew && crew?.stats && (
+          <div className="rx-crew-stats">
+            <span>{t('Este mês')}: <b>{t('{0} kills, {1} mortes', points(crew.stats.monthKills), points(crew.stats.monthDeaths))}</b></span>
+            <span>{t('Total')}: <b>{t('{0} kills, {1} mortes', points(crew.stats.kills), points(crew.stats.deaths))}</b></span>
+          </div>
+        )}
         <div className="rx-crew-members">{inCrew && crew ? `${crew.members}/${crew.max}` : ''}<UsersIcon /></div>
       </div>
 
@@ -579,6 +618,7 @@ function CrewPage({ crew }: { crew: Crew | null }) {
               {players.map(p => {
                 const kick = role >= 1 && !p.me && p.role < role
                 const lead = role === 2 && !p.me
+                const ranks = kick ? CREW_RANKS.filter(r => r.role < role && r.role !== p.role) : []
                 const [status, cls] = CREW_STATUS[p.status] ?? CREW_STATUS.offline
                 return (
                   <tr key={p.pid}>
@@ -591,8 +631,7 @@ function CrewPage({ crew }: { crew: Crew | null }) {
                           <div className="rx-btn" onClick={e => { e.stopPropagation(); setActionsFor(actionsFor === p.pid ? null : p.pid) }}>{t('Ações')}</div>
                           {actionsFor === p.pid && (
                             <div className="rx-dropdown inline" onClick={e => e.stopPropagation()}>
-                              {lead && p.role === 0 && <a onClick={() => act('ruin:crew:rank', { pid: p.pid, role: 1 })}><SwapIcon /> {t('Passar a Sub-Líder')}</a>}
-                              {lead && p.role === 1 && <a onClick={() => act('ruin:crew:rank', { pid: p.pid, role: 0 })}><SwapIcon /> {t('Passar a Membro')}</a>}
+                              {ranks.map(r => <a key={r.role} onClick={() => act('ruin:crew:rank', { pid: p.pid, role: r.role })}><SwapIcon /> {t(r.text)}</a>)}
                               {lead && <a onClick={() => act('ruin:crew:owner', { pid: p.pid })}><CrownIcon /> {t('Passar a líder')}</a>}
                               {kick && <a onClick={() => act('ruin:crew:kick', { pid: p.pid })}><UserIcon /> {t('Expulsar')}</a>}
                             </div>

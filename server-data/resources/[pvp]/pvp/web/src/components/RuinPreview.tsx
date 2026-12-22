@@ -66,19 +66,20 @@ const squadInfo: SquadInfo = {
   invites: [{ partyId: 55, from: 'Duarte' }],
 }
 // Crew (aba Crew): o Nox é o líder. O botão "Sem crew" mostra o ecrã de criar com um convite.
-const RANKS = ['Membro', 'Sub-Líder', 'Líder']
+const RANKS: Record<number, string> = { [-1]: 'Recruta', 0: 'Membro', 1: 'Sub-Líder', 2: 'Líder' }
+const CREW_STATS = { kills: 1284, deaths: 903, monthKills: 212, monthDeaths: 148 }
 const CREW_PLAYERS: CrewMember[] = [
   { pid: 12, name: 'Nox', role: 2, rank: 'Líder', status: 'ruin', me: true },
   { pid: 31, name: 'Kira', role: 1, rank: 'Sub-Líder', status: 'ruin' },
   { pid: 47, name: 'Vasco', role: 0, rank: 'Membro', status: 'lobby' },
-  { pid: 52, name: 'Rita', role: 0, rank: 'Membro', status: 'offline' },
+  { pid: 52, name: 'Rita', role: -1, rank: 'Recruta', status: 'offline' },
 ]
 const CREW_CANDIDATES = [{ pid: 58, name: 'Duarte' }, { pid: 63, name: 'Miguel' }]
-let crew: Crew = { name: 'Lobos', role: 2, members: 4, max: 15, players: CREW_PLAYERS, candidates: CREW_CANDIDATES, invites: [] }
-const noCrew = (): Crew => ({ role: -1, members: 0, max: 15, players: [], candidates: [], invites: [{ crewId: 3, name: 'Os Corvos', from: 'Duarte' }] })
+let crew: Crew = { name: 'Lobos', role: 2, members: 4, max: 25, stats: CREW_STATS, players: CREW_PLAYERS, candidates: CREW_CANDIDATES, invites: [] }
+const noCrew = (): Crew => ({ role: -1, members: 0, max: 25, players: [], candidates: [], invites: [{ crewId: 3, name: 'Os Corvos', from: 'Duarte' }] })
 function setCrew(players: CrewMember[], name = crew.name ?? 'Lobos') {
   const me = players.find(p => p.me)
-  crew = { name, role: me?.role ?? -1, members: players.length, max: 15, players, candidates: CREW_CANDIDATES, invites: [] }
+  crew = { name, role: me?.role ?? -1, members: players.length, max: 25, stats: CREW_STATS, players, candidates: CREW_CANDIDATES, invites: [] }
   send('ruin:crew', crew)
 }
 const PLACES: Place[] = [
@@ -290,6 +291,7 @@ const BUTTONS: [string, () => void][] = [
     send('ruin:squad', squadOn ? { players: SQUAD } : false)
   }],
   ['HUD', () => { send('ruin:stats', { health: 72, armour: 45, streak: 3 }) }],
+  ['Dominação', () => send('ruin:dom', Math.random() < .5 ? { kind: 'crew', name: 'Stab City', leader: 'Lobos', percent: 42 } : { kind: 'solo', name: 'Banco', leader: 'Nox', left: 30000 })],
   ['Zona', () => send('ruin:zone', { kind: Math.random() < .5 ? 'red' : 'blue', name: 'Praça', left: 754000, kills: 3, place: 2, leader: { name: 'Nox', pid: 12, kills: 7 } })],
   ['Kill', () => send('ruin:kill', { killer: 'Nox', victim: 'Miguel', weapon: 'weapon_carbinerifle_mk2', head: Math.random() < .5 })],
   ['Painel squad (J)', openSquad],
