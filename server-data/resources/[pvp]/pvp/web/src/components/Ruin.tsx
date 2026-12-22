@@ -172,16 +172,8 @@ function StatHud({ stats }: { stats: Stats }) {
   return (
     <div className="rx-stats">
       {stats.streak > 0 && <div className="rx-streak">{t('{0} seguidas', stats.streak)}</div>}
-      <div className={`rx-stat armour ${armour > 0 ? '' : 'none'}`}>
-        <svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5.2 3.4 9.4 8 11 4.6-1.6 8-5.8 8-11V5l-8-3z" /></svg>
-        <div><i style={{ width: `${armour}%` }} /></div>
-        <b>{Math.round(armour)}</b>
-      </div>
-      <div className={`rx-stat hp ${hp <= 25 ? 'low' : hp <= 50 ? 'mid' : ''}`}>
-        <svg viewBox="0 0 24 24"><path d="M12 21S3 14.8 3 8.6C3 5.500 5.400 3.500 7.900 3.500c1.700 0 3.200.9 4.100 2.400.9-1.500 2.400-2.400 4.100-2.400C18.600 3.500 21 5.500 21 8.600 21 14.800 12 21 12 21z" /></svg>
-        <div><i style={{ width: `${hp}%` }} /></div>
-        <b>{Math.round(hp)}</b>
-      </div>
+      <div className={`rx-stat armour ${armour > 0 ? '' : 'none'}`}><i style={{ width: `${armour}%` }} /></div>
+      <div className={`rx-stat hp ${hp <= 25 ? 'low' : hp <= 50 ? 'mid' : ''}`}><i style={{ width: `${hp}%` }} /></div>
     </div>
   )
 }

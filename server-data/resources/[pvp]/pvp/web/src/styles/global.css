@@ -2670,19 +2670,15 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .rx-progress-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 
 /* A minha vida, o colete e as mortes seguidas, e o killfeed. */
-/* Mesmo desenho do HUD das partidas (.vitals): fundo escuro, barras inclinadas, colete por cima da vida. */
-.rx-stats { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); width: 300px; padding: 9px 12px; display: flex; flex-direction: column; gap: 6px; background: rgba(10, 12, 16, .6); border: 1px solid var(--line); }
-.rx-stat { display: flex; align-items: center; gap: 9px; height: 14px; --bar: #f2f4f7; }
-.rx-stat svg { flex: none; width: 13px; height: 13px; fill: var(--bar); }
-.rx-stat > div { position: relative; flex: 1; height: 8px; overflow: hidden; transform: skewX(-14deg); background: rgba(255, 255, 255, .1); }
+/* Só as barras, em baixo e um pouco à direita do centro: colete por cima da vida, inclinadas como no HUD das partidas. */
+.rx-stats { position: absolute; left: 60%; bottom: 32px; width: 280px; }
+.rx-stat { position: relative; height: 10px; overflow: hidden; transform: skewX(-14deg); background: rgba(0, 0, 0, .35); box-shadow: 0 1px 4px rgba(0, 0, 0, .45); --bar: #f2f4f7; }
 .rx-stat i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar); transition: width .15s linear; }
-.rx-stat b { flex: none; width: 24px; text-align: right; font-size: 12px; font-weight: 700; line-height: 14px; font-variant-numeric: tabular-nums; color: rgba(236, 232, 225, .85); }
-.rx-stat.armour { --bar: #3fc4d8; }
-.rx-stat.armour > div { height: 5px; }
-.rx-stat.armour.none { opacity: .35; }
+.rx-stat.armour { height: 6px; margin-bottom: 6px; --bar: #3fc4d8; }
+.rx-stat.armour.none { opacity: .4; }
 .rx-stat.hp.mid { --bar: var(--warn); }
 .rx-stat.hp.low { --bar: var(--accent); }
-.rx-streak { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 6px; padding: 3px 10px; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text); background: rgba(10, 12, 16, .6); border: 1px solid var(--line); border-bottom: 2px solid var(--accent); }
+.rx-streak { margin-bottom: 8px; text-align: right; white-space: nowrap; font-size: 14px; line-height: 18px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text); text-shadow: 0 1px 4px rgba(0, 0, 0, .8); }
 /* à esquerda das notificações (.toasts), que ficam encostadas à direita */
 .rx-kills { position: absolute; top: 24px; right: 400px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .rx-kill { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 12px; background: rgba(13, 16, 21, .8); border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; font-weight: 700; }
