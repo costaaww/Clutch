@@ -131,6 +131,65 @@ lib.callback.register('pvp:vip:get', function(src)
     return { ok = true, vip = Vip.Payload(p) }
 end)
 
+-- ---------------------------------------------------------------------------- oferta do inventário
+-- Ao abrir o Inventário a NUI mostra a oferta do Acesso All com miniaturas de roupa e skins a rolar.
+-- As peças de roupa saem das listas da loja (Config.Clothing.List, sexo do jogador) e só entram as que têm foto.
+local hasPhoto = {} -- [id] = true/false (cache de LoadResourceFile)
+local function photoOf(id)
+    if hasPhoto[id] == nil then
+        local _, sex, key, n = id:match('^(cloth):(%a):([%w_]+):(%d+)$')
+        local raw = sex and LoadResourceFile(GetCurrentResourceName(), ('clothes/%s_%s_%s.webp'):format(sex, key, n))
+        hasPhoto[id] = raw ~= nil and raw ~= ''
+    end
+    return hasPhoto[id]
+end
+
+local function shuffled(list)
+    for i = #list, 2, -1 do
+        local j = math.random(i)
+        list[i], list[j] = list[j], list[i]
+    end
+    return list
+end
+
+--- { clothes = { { id, color } }, skins = { { icon, color } } }: amostra nova a cada pedido, as raras primeiro.
+function Vip.Showcase(p, max)
+    max = max or 24
+    local sex = Clothing.Sex(type(p.skin) == 'table' and p.skin.sex)
+    local pool = {}
+    for _, s in ipairs(Clothing.Slots) do
+        for _, n in ipairs((Config.Clothing.List[sex] or {})[s.key] or {}) do
+            if not Clothing.IsFree(s.key, n, sex) then
+                local id = Clothing.Id(sex, s.key, n)
+                if not Shop.Vip.Excluded[id] then pool[#pool + 1] = id end
+            end
+        end
+    end
+    shuffled(pool)
+    table.sort(pool, function(a, b) return Clothing.RarityOf(a).rank > Clothing.RarityOf(b).rank end)
+    local clothes, tries = {}, 0
+    for _, id in ipairs(pool) do
+        if #clothes >= max or tries >= max * 6 then break end
+        tries = tries + 1
+        if photoOf(id) then clothes[#clothes + 1] = { id = id, color = Clothing.RarityOf(id).color } end
+    end
+    shuffled(clothes)
+    local skins = {}
+    for _, item in ipairs(Shop.List) do
+        if item.category == 'weapon_skin' and not Shop.Vip.Excluded[item.id] then skins[#skins + 1] = { icon = item.icon, color = item.color } end
+    end
+    shuffled(skins)
+    for i = #skins, max + 1, -1 do skins[i] = nil end
+    return { clothes = clothes, skins = skins }
+end
+
+lib.callback.register('pvp:vip:offer', function(src)
+    local p = PVP.Players[src]
+    if not p then return { ok = false, error = T.NotLoaded } end
+    if not Utils.Throttle(src, 'vip:offer', 500) then return { ok = false } end
+    return { ok = true, vip = Vip.Payload(p), showcase = Vip.Showcase(p) }
+end)
+
 -- data = { tier = 'clothes' | 'weapons' | 'all' }
 lib.callback.register('pvp:vip:buy', function(src, data)
     local p = PVP.Players[src]

@@ -499,6 +499,7 @@ function Lobby.Enter(members)
     -- O topo da Maze Bank (z 326) tem o vento forte de altitude do GTA, que a cena acima não cortava: vento a 0 m/s
     -- e ambiente do mundo mudo enquanto se está no lobby. Lobby.Leave repõe os dois antes da partida.
     StartAudioScene('FBI_HEIST_H5_MUTE_AMBIENCE_SCENE')
+    StartAudioScene('MP_LEADERBOARD_SCENE') -- a cena dos ecrãs de resultados do GTA Online: mundo quase mudo
     SetWind(0.0)
 
     if not IsScreenFadedOut() then
@@ -508,15 +509,22 @@ function Lobby.Enter(members)
 
     local ped, o = PlayerPedId(), cfg.Origin
     returnCoords = returnCoords or GetEntityCoords(ped)
-    SetEntityCoords(ped, o.x, o.y, o.z, false, false, false, false)
+    -- O jogador (invisível) fica de pé no telhado, 4 m atrás dos lugares e com colisão: antes ficava no lugar 1 sem
+    -- colisão, e o GTA tratava-o como se estivesse no ar (som do ar/vento de queda no lobby). Assim também não empurra
+    -- o PED do lugar 1.
+    local stand = GetOffsetFromCoordAndHeadingInWorldCoords(o.x, o.y, o.z, o.w, 0.0, -4.0, 0.0)
+    SetEntityCoords(ped, stand.x, stand.y, o.z + 1.0, false, false, false, false) -- a posição de um PED é a da anca
+    SetEntityHeading(ped, o.w)
     FreezeEntityPosition(ped, true)
     SetEntityVisible(ped, false, false)
-    SetEntityCollision(ped, false, false) -- o jogador invisível está no lugar 1 e empurrava o PED que lá aparece
+    SetEntityCollision(ped, true, true)
     SetEntityInvincible(ped, true)
 
     RequestCollisionAtCoord(o.x, o.y, o.z)
     -- Texturas do topo da Maze Bank: às vezes o telhado aparecia liso/branco (modelos e texturas ainda em LOD).
     -- Força a área em alta definição e carrega a cena à volta antes de tirar o ecrã preto.
+    -- O filtro do Boost FPS (sem luz direta) deixava a cena lisa; no lobby fica desligado (volta em Lobby.Leave).
+    if PVP.Setting('boostFps') then PVP.BoostSceneFilter(false) end
     SetHdArea(o.x, o.y, o.z, 80.0)
     SetFocusPosAndVel(o.x, o.y, o.z, 0.0, 0.0, 0.0)
     NewLoadSceneStartSphere(o.x, o.y, o.z, 80.0, 0)
@@ -544,6 +552,7 @@ function Lobby.Leave()
     Lobby.open = false
     StopAudioScene('CHARACTER_CHANGE_IN_SKY_SCENE')
     StopAudioScene('FBI_HEIST_H5_MUTE_AMBIENCE_SCENE')
+    StopAudioScene('MP_LEADERBOARD_SCENE')
     -- SetWind(-1) devolve o vento ao jogo; com o Boost FPS ligado fica a 0 (como em PVP.ApplyBoostFps).
     if PVP.Setting('boostFps') then SetWindSpeed(0.0) else SetWind(-1.0) end
     Lobby.ClearWeapon()
@@ -563,6 +572,7 @@ function Lobby.Leave()
     ClearOverrideWeather()
     NetworkClearClockTimeOverride()
     ClearHdArea()
+    if PVP.Setting('boostFps') then PVP.BoostSceneFilter(true) end
 
     local ped = PlayerPedId()
     if returnCoords then

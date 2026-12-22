@@ -9,8 +9,6 @@ export interface Rank {
   mmr: number
   min: number
   max?: number
-  division?: number
-  divisionLabel: string
   progress: number
   toNext?: number
 }
@@ -186,6 +184,8 @@ export interface GamePlayer {
   mvp?: boolean
   /** Colegas: dinheiro atual. Adversários: dinheiro no início da ronda. */
   money?: number
+  /** Rank do jogador (pelo MMR atual); mostrado no TAB. */
+  rank?: Rank
 }
 
 export type WeaponCategory = 'primary' | 'pistol'
@@ -740,6 +740,8 @@ export interface TournamentInfo {
   /** Todas as partidas a decorrer (várias ao mesmo tempo). */
   lives?: TournamentLive[]
   queue?: TournamentQueue | false
+  /** Staff: vê a sub-aba Estatísticas (o callback dos dados volta a confirmar no servidor). */
+  canStats?: boolean
   /** Caster do torneio ou staff: mostra o botão "Assistir". */
   canWatch?: boolean
 }

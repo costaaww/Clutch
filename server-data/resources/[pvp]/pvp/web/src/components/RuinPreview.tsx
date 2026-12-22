@@ -4,9 +4,9 @@
 // NUI: aqui só aparecem na consola do browser.
 import { createRoot } from 'react-dom/client'
 import { emitNui } from '../hooks/useNui'
-import { setRuinMock, type Crew, type CrewMember, type SquadInfo, type MarketRow, type MyOfferRow, type OfferRow, type Other, type Place, type RuinInv, type RuinItem, type ShopItem, type StaffData } from './Ruin'
+import { setRuinMock, type Crew, type CrewMember, type SquadInfo, type MarketRow, type MyOfferRow, type OfferRow, type Place, type RuinItem, type ShopItem, type StaffData } from './Ruin'
 
-// ------------------------------------------------------------------ dados de exemplo (preços e nomes da LATINOS)
+// ------------------------------------------------------------------ dados de exemplo
 
 const WEAPONS: [string, string, number, number][] = [
   ['weapon_pistol', 'Pistol', 100, 1], ['weapon_pistol_mk2', 'Pistol MK II', 200, 1], ['weapon_pistol50', 'Pistol .50', 600, 1],
@@ -22,31 +22,27 @@ const WEAPONS: [string, string, number, number][] = [
   ['weapon_hominglauncher', 'Homing Launcher', 85000, 5], ['weapon_marksmanrifle_mk2', 'Marksman Rifle MK II', 100000, 4],
   ['weapon_heavysniper', 'AWP', 250000, 4], ['weapon_heavysniper_mk2', 'AWP MK II', 300000, 4],
 ]
-const VEHICLES: [string, string, number][] = [
-  ['club', 'Club', 1000], ['issi6', 'Issi', 1250], ['brioso', 'Brioso', 1500], ['revolter', 'Revolter', 2500], ['dominator4', 'Dominator', 2500],
-  ['brutus', 'Brutus', 2500], ['deathbike', 'Deathbike', 2000], ['zr380', 'ZR380', 5000], ['insurgent2', 'Insurgent', 70000], ['dukes2', 'Duke', 50000],
-  ['baller6', 'Baller', 75000], ['vigilante', 'Vigilante', 75000], ['scarab', 'Scarab', 100000], ['nightshark', 'Nightshark', 90000],
-  ['maverick', 'Maverick', 50000], ['buzzard2', 'Buzzard', 75000], ['thruster', 'Thruster', 75000], ['oppressor', 'Oppressor', 150000],
-  ['deluxo', 'Deluxo', 150000], ['oppressor2', 'Oppressor MK II', 250000],
-]
-const INFO: Record<string, { label: string; type: 'weapon' | 'vehicle'; weight: number; price: number }> = {}
+const INFO: Record<string, { label: string; type: RuinItem['type']; weight: number; price: number }> = {}
 WEAPONS.forEach(([name, label, price, weight]) => { INFO[name] = { label, type: 'weapon', weight, price } })
-VEHICLES.forEach(([name, label, price]) => { INFO[name] = { label, type: 'vehicle', weight: 5, price } })
+const OTHERS: [string, string, RuinItem['type'], number][] = [
+  ['armour', 'Colete', 'consumivel', 1000], ['bandage', 'Ligadura', 'consumivel', 100], ['medkit', 'Kit médico', 'consumivel', 500],
+  ['clip', 'Carregador', 'consumivel', 250], ['energetico', 'Energético', 'consumivel', 200], ['at_flashlight', 'Lanterna', 'acessorio', 1000],
+  ['at_suppressor_light', 'Silenciador de pistola', 'acessorio', 1000], ['at_grip', 'Punho', 'acessorio', 1000], ['at_compensator', 'Compensador', 'acessorio', 1000],
+  ['at_scope_macro', 'Mira macro', 'acessorio', 1000], ['at_clip_extended_rifle', 'Carregador alargado (espingarda)', 'acessorio', 1000],
+]
+OTHERS.forEach(([name, label, type, price]) => { INFO[name] = { label, type, weight: 0.1, price } })
 
 const item = (name: string, count: number): RuinItem => ({ name, count, label: INFO[name].label, type: INFO[name].type, weight: INFO[name].weight })
 
-const MAX = { inventory: 40, protected: 25 }
-let points = 15250
+const MAX = { inventory: 50 }
+let cash = 15250
 const inv = {
-  inventory: [item('weapon_pistol50', 2), item('weapon_carbinerifle_mk2', 1), item('weapon_smg', 1), item('weapon_revolver', 1), item('club', 1), item('deluxo', 1)],
-  protected: [item('weapon_heavysniper', 1), item('weapon_pistol_mk2', 3)],
-  fast: ['weapon_pistol50', 'weapon_carbinerifle_mk2', '', '', '', '', ''],
+  inventory: [item('weapon_pistol50', 2), item('weapon_carbinerifle_mk2', 1), item('weapon_smg', 1), item('weapon_revolver', 1), item('clip', 12), item('bandage', 5)],
 }
-const stash: Other = { kind: 'stash', id: 1, items: [item('weapon_assaultrifle', 2), item('weapon_microsmg', 1), item('brioso', 1), item('weapon_mg', 1)] }
-const bag: Other = { kind: 'bag', id: 12, items: [item('weapon_specialcarbine', 1), item('weapon_pistol', 3), item('revolter', 1)] }
+const stash = [item('weapon_assaultrifle', 2), item('weapon_microsmg', 1), item('armour', 3), item('weapon_mg', 1)]
 
 const MARKET = ['weapon_pistol50', 'weapon_carbinerifle_mk2', 'weapon_heavysniper', 'weapon_combatmg', 'weapon_revolver_mk2', 'weapon_smg',
-  'deluxo', 'oppressor', 'club', 'revolter', 'buzzard2', 'weapon_rpg', 'weapon_specialcarbine', 'weapon_microsmg']
+  'weapon_rpg', 'weapon_specialcarbine', 'weapon_microsmg']
 const SELLERS = ['Kira', 'Vasco', 'Duarte', 'Miguel', 'Leo', 'Bruna']
 let offerId = 100
 const offers: Record<string, OfferRow[]> = {}
@@ -57,7 +53,7 @@ MARKET.forEach((name, i) => {
 })
 const myOffers: MyOfferRow[] = [
   { offerId: ++offerId, item: 'weapon_assaultsmg', label: 'Assault SMG', type: 'arma', price: 3200, sold: true },
-  { offerId: ++offerId, item: 'zr380', label: 'ZR380', type: 'carro', price: 9000, sold: false },
+  { offerId: ++offerId, item: 'weapon_mg', label: 'MG', type: 'arma', price: 9000, sold: false },
 ]
 const squadInfo: SquadInfo = {
   name: 'Squad de Nox', owner: 'Nox', members: 3, max: 4, leader: true,
@@ -70,35 +66,36 @@ const squadInfo: SquadInfo = {
   invites: [{ partyId: 55, from: 'Duarte' }],
 }
 // Crew (aba Crew): o Nox é o líder. O botão "Sem crew" mostra o ecrã de criar com um convite.
-const RANKS = ['Membro', 'Sub-Líder', 'Líder']
+const RANKS: Record<number, string> = { [-1]: 'Recruta', 0: 'Membro', 1: 'Sub-Líder', 2: 'Líder' }
+const CREW_STATS = { kills: 1284, deaths: 903, monthKills: 212, monthDeaths: 148 }
 const CREW_PLAYERS: CrewMember[] = [
   { pid: 12, name: 'Nox', role: 2, rank: 'Líder', status: 'ruin', me: true },
   { pid: 31, name: 'Kira', role: 1, rank: 'Sub-Líder', status: 'ruin' },
   { pid: 47, name: 'Vasco', role: 0, rank: 'Membro', status: 'lobby' },
-  { pid: 52, name: 'Rita', role: 0, rank: 'Membro', status: 'offline' },
+  { pid: 52, name: 'Rita', role: -1, rank: 'Recruta', status: 'offline' },
 ]
 const CREW_CANDIDATES = [{ pid: 58, name: 'Duarte' }, { pid: 63, name: 'Miguel' }]
-let crew: Crew = { name: 'Lobos', role: 2, members: 4, max: 15, players: CREW_PLAYERS, candidates: CREW_CANDIDATES, invites: [] }
-const noCrew = (): Crew => ({ role: -1, members: 0, max: 15, players: [], candidates: [], invites: [{ crewId: 3, name: 'Os Corvos', from: 'Duarte' }] })
+let crew: Crew = { name: 'Lobos', role: 2, members: 4, max: 25, stats: CREW_STATS, players: CREW_PLAYERS, candidates: CREW_CANDIDATES, invites: [] }
+const noCrew = (): Crew => ({ role: -1, members: 0, max: 25, players: [], candidates: [], invites: [{ crewId: 3, name: 'Os Corvos', from: 'Duarte' }] })
 function setCrew(players: CrewMember[], name = crew.name ?? 'Lobos') {
   const me = players.find(p => p.me)
-  crew = { name, role: me?.role ?? -1, members: players.length, max: 15, players, candidates: CREW_CANDIDATES, invites: [] }
+  crew = { name, role: me?.role ?? -1, members: players.length, max: 25, stats: CREW_STATS, players, candidates: CREW_CANDIDATES, invites: [] }
   send('ruin:crew', crew)
 }
 const PLACES: Place[] = [
-  { id: 'main', label: 'MAIN', x: -599.04, y: -1121.67 },
-  { id: 'paleto', label: 'PALETO', x: 122.6, y: 6628.4 },
-  { id: 'ikea', label: 'IKEA', x: 2749.21, y: 3472.3 },
-  { id: 'rancho', label: 'RANCHO', x: 368.3, y: -2124.27 },
+  { id: 'main', label: 'MAIN', x: -1267.03, y: -3013.16 }, { id: 'motel', label: 'MOTEL', x: 328.65, y: -201.69 },
+  { id: 'sandy', label: 'SANDY SHORES', x: 346.01, y: 3407.62 }, { id: 'litoral', label: 'LITORAL', x: -2538.63, y: 2325.87 },
+  { id: 'paleto', label: 'PALETO', x: -690.7, y: 5773.32 }, { id: 'campos', label: 'CAMPOS', x: 1976.17, y: 5176.24 },
+  { id: 'praia', label: 'PRAIA', x: -1533.57, y: -422.89 }, { id: 'hookies', label: 'HOOKIES', x: -2198.16, y: 4257.13 },
+  { id: 'arena', label: 'ARENA', x: -230.69, y: -1997.49 }, { id: 'teatro', label: 'TEATRO', x: 226.4, y: 1172.19 },
+  { id: 'ikea', label: 'IKEA', x: 2749.19, y: 3472.26 }, { id: 'petroleo', label: 'PETRÓLEO', x: 1449.05, y: -2617.79 },
+  { id: 'estrada', label: 'ESTRADA', x: 2422.98, y: -212.26 }, { id: 'ilha1', label: 'CAYO PERICO 1', x: 4897.91, y: -5464.66 },
+  { id: 'ilha2', label: 'CAYO PERICO 2', x: 5173.93, y: -4986.5 },
 ]
 
 // ------------------------------------------------------------------ "Lua" simulado
 
 const weightOf = (list: RuinItem[]) => list.reduce((sum, it) => sum + it.weight * it.count, 0)
-const invPayload = (): RuinInv => ({
-  inventory: inv.inventory, protected: inv.protected, fast: inv.fast,
-  weight: weightOf(inv.inventory), maxWeight: MAX.inventory, protWeight: weightOf(inv.protected), protMax: MAX.protected,
-})
 const marketRows = (): MarketRow[] => MARKET.map(name => ({
   item: name, label: INFO[name].label, type: INFO[name].type === 'weapon' ? 'arma' : 'carro', offers: offers[name].length,
 }))
@@ -116,37 +113,17 @@ function give(list: RuinItem[], name: string, count: number) {
   else list.push(item(name, count))
 }
 const fits = (list: RuinItem[], max: number, name: string, count: number) => weightOf(list) + INFO[name].weight * count <= max
-function clearSlot(slot: unknown) {
-  const i = Number(slot)
-  if (i >= 1 && i <= 7) inv.fast[i - 1] = ''
-}
-function cleanFast() {
-  inv.fast = inv.fast.map(name => (name && inv.inventory.some(i => i.name === name) ? name : ''))
-}
-
-let screen: string | null = null
-let otherOpen: Other | null = null
-let shopType = 'weapons'
 const send = (action: string, data?: unknown) => emitNui(action, data)
-const sendInv = () => { cleanFast(); send('ruin:inv', invPayload()) }
-
-function openPage(page: string) {
-  sendPage(page)
-  send('ruin:open', { page })
-  screen = 'main'
-}
+const sendMine = () => send('ruin:myOffers', { items: [...myOffers], sellable: structuredClone(inv.inventory) })
 function sendPage(page: string) {
-  if (page === 'mercado') { send('ruin:market', { items: marketRows() }); send('ruin:myOffers', { items: myOffers }) }
+  if (page === 'mercado') { send('ruin:market', { items: marketRows() }); sendMine() }
   if (page === 'crew') send('ruin:crew', crew)
-  if (page === 'perfil') send('ruin:profile', { points, kills: 37, deaths: 12, kd: '3.08' })
+  if (page === 'perfil') send('ruin:profile', { money: cash, kills: 37, deaths: 12, kd: '3.08' })
 }
 function shopItems(type: string): ShopItem[] {
-  const list = type === 'weapons' ? WEAPONS.map(w => w[0]) : VEHICLES.map(v => v[0])
-  return list.map(name => ({ name, label: INFO[name].label, price: INFO[name].price }))
-}
-function sellItems(type: string): ShopItem[] {
-  return inv.inventory.filter(i => (type === 'weapons') === (i.type === 'weapon'))
-    .map(i => ({ name: i.name, label: i.label, price: Math.floor(INFO[i.name].price / 2), count: i.count }))
+  const vip = type === 'vip'
+  return Object.keys(INFO).filter(name => !vip || INFO[name].type === 'weapon')
+    .map(name => ({ name, label: INFO[name].label, price: vip ? 100 : INFO[name].price, coin: vip ? 'coins' : 'money', max: INFO[name].type === 'consumivel' ? 100 : 10 }))
 }
 
 function handle(event: string, data: Record<string, unknown>) {
@@ -154,14 +131,12 @@ function handle(event: string, data: Record<string, unknown>) {
   const count = Math.max(1, Number(data.count) || 1)
   switch (event) {
     case 'ruin:close':
-      screen = null; otherOpen = null
       send('ruin:close')
       break
     case 'ruin:page':
-      sendPage(String(data.page)) // no jogo os dados já estão guardados: a aba abre logo
+      sendPage(String(data.page))
       break
     case 'ruin:chat:send': {
-      screen = null
       send('ruin:close')
       const text = String(data.text ?? '').trim()
       if (text) send('ruin:chat', { id: 1, pid: 12, name: 'Nox', text, staff: true })
@@ -171,14 +146,14 @@ function handle(event: string, data: Record<string, unknown>) {
       const target = STAFF.players.find(p => p.pid === Number(data.pid))
       if (!target) return { ok: false, error: 'Esse jogador não está na Ruína.' }
       if (data.action === 'inventory') {
-        send('ruin:staffView', { pid: target.pid, name: target.name, points: target.points, kills: 9, deaths: 4,
-          inventory: inv.inventory, protected: inv.protected, stash: stash.items })
+        send('ruin:staffView', { pid: target.pid, name: target.name, money: target.money, kills: 9, deaths: 4,
+          inventory: inv.inventory, bank: 50000, stash })
         return { ok: true }
       }
       if (data.action === 'points') {
-        target.points = Math.max(0, target.points + Number(data.value))
+        target.money = Math.max(0, target.money + Number(data.value))
         send('ruin:staff', { ...STAFF, players: [...STAFF.players] })
-        return { ok: true, message: `${target.name} tem agora ${target.points} Points.` }
+        return { ok: true, message: `${target.name} tem agora $${target.money}.` }
       }
       return { ok: true, message: `${String(data.action)}: ${target.name}` }
     }
@@ -186,33 +161,6 @@ function handle(event: string, data: Record<string, unknown>) {
       STAFF.noclip = !STAFF.noclip
       send('ruin:staff', { ...STAFF })
       break
-    case 'ruin:move': {
-      const action = String(data.action)
-      if (action === 'putProtected') {
-        if (!fits(inv.protected, MAX.protected, name, count)) return feed('~r~Não tens espaço suficiente')
-        if (take(inv.inventory, name, count)) give(inv.protected, name, count)
-        clearSlot(data.fromSlot)
-      } else if (action === 'takeProtected') {
-        if (!fits(inv.inventory, MAX.inventory, name, count)) return feed('~r~Não tens espaço suficiente')
-        if (take(inv.protected, name, count)) give(inv.inventory, name, count)
-      } else if (action === 'putFast') {
-        // A mesma arma pode estar em vários atalhos; arrastada de outro atalho, sai de lá.
-        clearSlot(data.fromSlot)
-        const slot = Number(data.slot)
-        if (slot >= 1 && slot <= 7) inv.fast[slot - 1] = name
-      } else if (action === 'takeFast') {
-        clearSlot(data.fromSlot)
-      } else if ((action === 'putStash') && otherOpen) {
-        if (take(inv.inventory, name, count)) give(otherOpen.items, name, count)
-      } else if ((action === 'takeStash' || action === 'takeBag') && otherOpen) {
-        if (!fits(inv.inventory, MAX.inventory, name, count)) return feed('~r~Não tens espaço suficiente')
-        if (take(otherOpen.items, name, count)) give(inv.inventory, name, count)
-      }
-      sendInv()
-      if (otherOpen) send('ruin:other', { ...otherOpen, items: [...otherOpen.items] })
-      // Como o Lua: a resposta leva o inventário (e o stash ou a mala) de depois da jogada.
-      return structuredClone({ ok: true, inv: invPayload(), other: otherOpen ?? undefined })
-    }
     case 'ruin:market:select':
       send('ruin:offers', { item: name, items: offers[name] ?? [] })
       break
@@ -220,13 +168,12 @@ function handle(event: string, data: Record<string, unknown>) {
       const list = offers[name] ?? []
       const offer = list.find(o => o.offerId === Number(data.offerId))
       if (!offer) return feed('~r~Essa oferta já não existe')
-      if (points < offer.price) return feed('~r~Não tens Points para comprar isso')
+      if (cash < offer.price) return feed('~r~Não tens dinheiro para comprar isso')
       if (!fits(inv.inventory, MAX.inventory, name, 1)) return feed('~r~Não tens espaço suficiente')
-      points -= offer.price
+      cash -= offer.price
       list.splice(list.indexOf(offer), 1)
       give(inv.inventory, name, 1)
-      sendInv()
-      send('ruin:market', { items: marketRows() })
+      sendPage('mercado')
       feed('~g~Compra realizada')
       break
     }
@@ -235,9 +182,7 @@ function handle(event: string, data: Record<string, unknown>) {
       for (let i = 0; i < count; i++) {
         myOffers.push({ offerId: ++offerId, item: name, label: INFO[name].label, type: INFO[name].type === 'weapon' ? 'arma' : 'carro', price: Number(data.price) || 1, sold: false })
       }
-      sendInv()
-      send('ruin:myOffers', { items: [...myOffers] })
-      send('ruin:market', { items: marketRows() })
+      sendPage('mercado')
       feed('~g~Item anunciado')
       break
     }
@@ -246,9 +191,9 @@ function handle(event: string, data: Record<string, unknown>) {
       const offer = myOffers.find(o => o.offerId === Number(data.offerId))
       if (!offer) break
       myOffers.splice(myOffers.indexOf(offer), 1)
-      if (event === 'ruin:market:claim') { points += offer.price; feed('~g~Points resgatados') }
-      else { give(inv.inventory, offer.item, 1); sendInv(); feed('~g~Oferta apagada') }
-      send('ruin:myOffers', { items: [...myOffers] })
+      if (event === 'ruin:market:claim') { cash += offer.price; feed('~g~Dinheiro resgatado') }
+      else { give(inv.inventory, offer.item, 1); feed('~g~Oferta apagada') }
+      sendMine()
       break
     }
     case 'ruin:squad:invite': feed('~g~Convite enviado'); break
@@ -279,30 +224,17 @@ function handle(event: string, data: Record<string, unknown>) {
     case 'ruin:crew:owner':
       setCrew(crew.players.map(p => (p.pid === Number(data.pid) ? { ...p, role: 2, rank: 'Líder' } : p.me ? { ...p, role: 1, rank: 'Sub-Líder' } : p)))
       break
-    case 'ruin:shop:sellList':
-      send('ruin:shopSell', { items: sellItems(String(data.type)) })
-      break
     case 'ruin:shop:buy': {
       const price = INFO[name].price * count
-      if (points < price) return feed('~r~Não tens points para isso')
+      if (cash < price) return feed('~r~Não tens dinheiro para isso')
       if (!fits(inv.inventory, MAX.inventory, name, count)) return feed('~r~Não tens espaço suficiente')
-      points -= price
+      cash -= price
       give(inv.inventory, name, count)
-      sendInv()
       feed('~g~Compra feita com sucesso')
-      break
-    }
-    case 'ruin:shop:sell': {
-      if (!take(inv.inventory, name, count)) return feed('~r~Algo de errado aconteceu')
-      points += Math.floor(INFO[name].price / 2) * count
-      sendInv()
-      send('ruin:shopSell', { items: sellItems(shopType) })
-      feed('~g~Venda feita com sucesso')
       break
     }
     case 'ruin:teleport:go': {
       const place = PLACES.find(p => p.id === data.id)
-      screen = null
       send('ruin:close')
       if (place) feed(`Foste para ~b~${place.label}`)
       break
@@ -325,15 +257,15 @@ let squadOn = true
 const STAFF: StaffData = {
   noclip: false,
   players: [
-    { id: 1, pid: 12, name: 'Nox', zone: 'MAIN', points: 15250, dead: false, hidden: false },
-    { id: 2, pid: 31, name: 'Kira', zone: 'Mundo', points: 48200, dead: false, hidden: false },
-    { id: 4, pid: 47, name: 'Vasco', zone: 'Farm Zone', points: 3100, dead: true, hidden: false },
-    { id: 7, pid: 58, name: 'Duarte', zone: 'PALETO', points: 920, dead: false, hidden: false },
+    { id: 1, pid: 12, name: 'Nox', zone: 'MAIN', money: 15250, dead: false, hidden: false },
+    { id: 2, pid: 31, name: 'Kira', zone: 'Mundo', money: 48200, dead: false, hidden: false },
+    { id: 4, pid: 47, name: 'Vasco', zone: 'MOTEL', money: 3100, dead: true, hidden: false },
+    { id: 7, pid: 58, name: 'Duarte', zone: 'PALETO', money: 920, dead: false, hidden: false },
   ],
-  items: [...WEAPONS.map(w => ({ name: w[0], label: w[1], type: 'weapon' })), ...VEHICLES.map(v => ({ name: v[0], label: v[1], type: 'vehicle' }))],
+  items: [...WEAPONS.map(w => ({ name: w[0], label: w[1], type: 'weapon' })), ...OTHERS.map(o => ({ name: o[0], label: o[1], type: o[2] }))],
 }
 const CHAT = [
-  { id: 2, pid: 31, name: 'Kira', text: 'alguém para farmar na Farm Zone?' },
+  { id: 2, pid: 31, name: 'Kira', text: 'alguém para farmar?' },
   { id: 7, pid: 58, name: 'Duarte', text: 'vendo Deluxo no mercado, barato' },
   { id: 1, pid: 12, name: 'Nox', text: 'cuidado no IKEA, está lá uma squad de 4', staff: true },
 ]
@@ -345,38 +277,28 @@ function feed(text: string) {
 
 // ------------------------------------------------------------------ barra para trocar de ecrã
 
+function openSquad() {
+  send('ruin:squadInfo', squadInfo)
+  send('ruin:squadOpen')
+}
+
 const BUTTONS: [string, () => void][] = [
-  ['Inventário (TAB)', () => { sendInv(); openPage('inventory') }],
-  ['Mercado', () => openPage('mercado')],
-  ['Crew', () => openPage('crew')],
-  ['Sem crew', () => { crew = noCrew(); openPage('crew') }],
-  ['Perfil', () => openPage('perfil')],
-  ['Stash', () => { otherOpen = stash; sendInv(); send('ruin:stash', stash); screen = 'stash' }],
-  ['Mala', () => { otherOpen = bag; sendInv(); send('ruin:stash', bag); screen = 'stash' }],
-  ['Loja armas', () => { shopType = 'weapons'; send('ruin:shop', { type: 'weapons', items: shopItems('weapons') }); screen = 'shop' }],
-  ['Loja carros', () => { shopType = 'vehicles'; send('ruin:shop', { type: 'vehicles', items: shopItems('vehicles') }); screen = 'shop' }],
-  ['Teleporte', () => { send('ruin:teleport', { locations: PLACES }); screen = 'teleport' }],
-  ['Morte', () => {
-    handle('ruin:close', {})
-    send('ruin:deathcam', { name: 'Kira', health: 64, armor: 20, weapon: 'Carbine Rifle', hits: 4, damage: 236, distance: 32.4 })
-    setTimeout(() => send('ruin:deathcam', false), 4000)
-  }],
-  ['Vida (F1)', () => {
-    send('ruin:progress', { text: 'Vida...', time: 1200 })
-    setTimeout(() => send('ruin:progress', false), 1250)
-  }],
-  ['Colete (F2)', () => {
-    send('ruin:progress', { text: 'Colete...', time: 1200 })
-    setTimeout(() => send('ruin:progress', false), 1250)
-  }],
+  ['Loja', () => { send('ruin:shop', { type: 'loja', items: shopItems('loja') }) }],
+  ['Loja VIP', () => { send('ruin:shop', { type: 'vip', items: shopItems('vip') }) }],
+  ['Teleporte', () => { send('ruin:teleport', { locations: PLACES }) }],
   ['Squad', () => {
     squadOn = !squadOn
     send('ruin:squad', squadOn ? { players: SQUAD } : false)
   }],
-  ['Painel squad (J)', () => { send('ruin:squadInfo', squadInfo); send('ruin:squadOpen'); screen = 'squad' }],
-  ['Chat (T)', () => { send('ruin:chatOpen'); screen = 'chat' }],
+  ['HUD', () => { send('ruin:stats', { health: 72, armour: 45, streak: 3 }) }],
+  ['Dominação', () => send('ruin:dom', Math.random() < .5 ? { kind: 'crew', name: 'Stab City', leader: 'Lobos', percent: 42 } : { kind: 'solo', name: 'Banco', leader: 'Nox', left: 30000 })],
+  ['Zona', () => send('ruin:zone', { kind: Math.random() < .5 ? 'red' : 'blue', name: 'Praça', left: 754000, kills: 3, place: 2, leader: { name: 'Nox', pid: 12, kills: 7 } })],
+  ['Kill', () => send('ruin:kill', { killer: 'Nox', victim: 'Miguel', weapon: 'weapon_carbinerifle_mk2', head: Math.random() < .5 })],
+  ['Painel squad (J)', openSquad],
+  ['Sem crew', () => { crew = noCrew(); send('ruin:crew', crew); openSquad() }],
+  ['Chat (T)', () => { send('ruin:chatOpen') }],
   ['Mensagem', () => send('ruin:chat', CHAT[Math.floor(Math.random() * CHAT.length)])],
-  ['Staff (F9)', () => { send('ruin:staff', STAFF); send('ruin:staffOpen'); screen = 'staff' }],
+  ['Staff (F9)', () => { send('ruin:staff', STAFF); send('ruin:staffOpen') }],
   ['Spectate', () => {
     send('ruin:staffSpectate', { name: 'Kira' })
     setTimeout(() => send('ruin:staffSpectate', false), 5000)
@@ -415,22 +337,14 @@ export function startRuinPreview() {
   document.body.appendChild(host)
   createRoot(host).render(<Toolbar />)
 
-  // TAB abre e fecha o inventário (no jogo é o Lua que o faz).
-  window.addEventListener('keydown', e => {
-    if (e.key !== 'Tab' || e.repeat) return
-    if (screen === 'main' || screen === 'stash') handle('ruin:close', {})
-    else if (!screen) { sendInv(); openPage('inventory') }
-  })
-
   send('ruin:start', { links: { discord: 'https://discord.gg/', tebex: 'https://tebex.io/' }, staff: true })
   send('ruin:squad', { players: SQUAD })
-  sendInv()
   // ?ruina=squad | chat | staff | teleport abre logo esse ecrã (para as capturas)
   const first = new URLSearchParams(window.location.search).get('ruina')
   setTimeout(() => {
     const run = BUTTONS.find(([label]) => label.toLowerCase().startsWith(first ?? '-'))
     if (first === 'chat') CHAT.forEach(m => send('ruin:chat', m))
     if (run) run[1]()
-    else openPage('inventory')
+    else openSquad()
   }, 50)
 }

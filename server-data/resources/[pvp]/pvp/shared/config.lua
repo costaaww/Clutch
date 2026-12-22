@@ -83,7 +83,7 @@ Config.Matchmaking = {
 
 -- FFA durante a espera: quem está à procura de partida joga um todos-contra-todos em Stab City até a partida
 -- arrancar. Não conta para nada (MMR, estatísticas, XP de armas, desafios). Armas: as do Loadout (com os acessórios
--- equipados), escolhidas na roda de armas normal do GTA (TAB).
+-- equipados): o jogador escolhe UMA no menu do TAB (NUI, em vez da roda do GTA) e recebe-a com a faca a cada spawn.
 Config.Ffa = {
     Enabled = true,
     Bucket = 7700,                                  -- routing bucket (longe do lobby, das partidas e da Ruína)
@@ -94,7 +94,9 @@ Config.Ffa = {
     Bounds = 170.0,                                 -- quem se afasta mais do que isto do centro volta a nascer
     RespawnSeconds = 3,
     Armour = 100,
+    DefaultWeapon = 'specialcarbine',               -- arma de quem ainda não escolheu nenhuma no TAB
     RadioBase = 900000,                             -- rádio do grupo no FFA = base + id do grupo (as partidas usam 60000+)
+    SoloRadioBase = 1900000,                        -- sem grupo: rádio só tua = base + id do jogador (só para a animação)
 }
 
 Config.Veto = {
@@ -352,6 +354,8 @@ Config.Codes = {
     abertura = { starts = '2026-12-18 00:00:00', ends = '2026-12-18 23:59:59', crate = 'amberforge', boxes = 5, keys = 5 },
     samurai = { crate = 'candyrush', boxes = 3, keys = 0 }, -- sem datas = sempre ativo (uma vez por jogador)
     justino = { crate = 'amberforge', boxes = 3, keys = 0 },
+    -- items = skins (ids de shared/shop.lua) dadas ao inventário; quem já as tem fica como está. maxuses = limite total opcional.
+    torneio = { ends = '2026-12-21 23:59:59', items = { 'skin:specialcarbine:field', 'skin:bullpuprifle:rally' } },
     -- Sem restart: na consola do servidor, pvpcodigo add <codigo> <caixa> <qtd> [chaves] [AAAA-MM-DD fim] / del / list
     -- (ficam na tabela pvp_codes e juntam-se a esta lista ao arrancar).
 }
@@ -927,6 +931,8 @@ Config.Text = {
     CodeNotStarted = 'Este código ainda não está ativo.',
     CodeExpired = 'Este código já expirou.',
     CodeUsed = 'Já usaste este código.',
+    CodeSoldOut = 'Este código já esgotou.',
+    CodeRedeemedList = 'Código ativado: %s.',
     CodeRedeemed = 'Código ativado: recebeste %d caixas (%s) e %d chaves grátis.',
     CodeRedeemedBoxes = 'Código ativado: recebeste %d caixas (%s).',
     StoreInvalid = 'Dados inválidos: verifica o id (letras, números, _ ou -), o nome, o preço, a data e as peças.',
@@ -984,6 +990,9 @@ Config.Text = {
 -- O que dá para bloquear no servidor (explosões, dar armas, tirar tarefas, fogo…) é SEMPRE bloqueado, seja qual for o castigo.
 Config.Anticheat = {
     Enabled = true,
+    -- Temporário (21/12), pedido do Antonio: nenhuma deteção expulsa nem bane, todas só reportam (aba Admin e Discord).
+    -- Para repor os castigos de cada deteção (action), voltar a pôr false.
+    ReportOnly = true,
     BanHours = 0,          -- duração dos bans automáticos (0 = permanente; 1, 24, 168 ou 720 também servem)
     Window = 60,           -- segundos em que as deteções de um jogador se somam
     Heartbeat = 15,        -- o client dá sinal de vida a cada N segundos…

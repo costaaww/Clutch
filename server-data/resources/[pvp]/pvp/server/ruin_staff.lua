@@ -1,18 +1,18 @@
 -- Menu e comandos da staff na Ruína (F9, /ruina): jogadores da Ruína, noclip, ir ter / trazer, spectate, curar,
--- reviver, dar e tirar Points e itens, ver o inventário e mandar para o lobby. Tudo é validado aqui (Admin.IsMod);
+-- reviver, dar e tirar dinheiro e itens, ver o inventário e mandar para o lobby. Tudo é validado aqui (Admin.IsMod);
 -- o client só faz o que o servidor devolve. Os jogadores escolhem-se pelo ID permanente (o "#N" do jogo).
 -- O bot do Discord usa as mesmas ações pelos exports do fim (ruinStaff, ruinPlayers).
 local R = Config.Ruin
 local T = Config.Text
 local ITEMS = Ruin.Items
 local S = Ruin.Server
+local I = Ruin.Inv
 local players = S.players
 
 local OK = { ok = true }
 local fail = S.fail
 
 local function zoneLabel(st)
-    if st.farm then return 'Farm Zone' end
     local z = st.safe and Ruin.ZoneById(st.safe)
     return z and z.label or 'Mundo'
 end
@@ -37,19 +37,17 @@ local function countArg(v, default)
     return (n and n >= 1 and n <= 1000) and n or nil
 end
 
-local function bucketOf(st) return st.farm and R.FarmBucket or R.Bucket end
-
 local function stopSpectate(src, st)
     if st.staffHidden ~= 'spectate' then return end
     st.staffHidden, st.spectating = nil, nil
-    SetPlayerRoutingBucket(src, bucketOf(st))
+    SetPlayerRoutingBucket(src, R.Bucket)
 end
 
 --- Lista para o menu: os jogadores da Ruína e os itens (para dar e tirar).
 local function playerList()
     local out = {}
     for src, st in pairs(players) do
-        out[#out + 1] = { id = src, pid = st.pid, name = st.name, zone = zoneLabel(st), points = st.points, dead = st.dead == true,
+        out[#out + 1] = { id = src, pid = st.pid, name = st.name, zone = zoneLabel(st), money = I.Money(src), dead = st.dead == true,
             hidden = st.staffHidden ~= nil }
     end
     table.sort(out, function(a, b) return (a.pid or 0) < (b.pid or 0) end)
@@ -67,7 +65,6 @@ function Actions.goTo(src, st, data)
     local target, ts = targetOf(data.pid)
     if not target then return fail('Esse jogador não está na Ruína.') end
     if target == src then return fail('Esse és tu.') end
-    if ts.farm ~= st.farm then return fail(ts.farm and 'Esse jogador está na Farm Zone.' or 'Esse jogador não está na Farm Zone.') end
     stopSpectate(src, st)
     local p = GetEntityCoords(GetPlayerPed(target))
     return { ok = true, pos = { x = p.x, y = p.y, z = p.z + 1.0 }, message = ('Foste ter com %s.'):format(ts.name) }
@@ -77,7 +74,6 @@ function Actions.bring(src, st, data)
     local target, ts = targetOf(data.pid)
     if not target then return fail('Esse jogador não está na Ruína.') end
     if target == src then return fail('Esse és tu.') end
-    if ts.farm ~= st.farm then return fail(ts.farm and 'Esse jogador está na Farm Zone.' or 'Esse jogador não está na Farm Zone.') end
     if ts.dead then return fail('Esse jogador está morto.') end
     local ped = GetPlayerPed(src)
     local p, h = GetEntityCoords(ped), GetEntityHeading(ped)
@@ -92,7 +88,7 @@ function Actions.spectate(src, st, data)
     if not target then return fail('Esse jogador não está na Ruína.') end
     if target == src then return fail('Esse és tu.') end
     st.staffHidden, st.spectating = 'spectate', target
-    SetPlayerRoutingBucket(src, bucketOf(ts)) -- também na Farm Zone
+    SetPlayerRoutingBucket(src, R.Bucket)
     local p = GetEntityCoords(GetPlayerPed(target))
     return { ok = true, spectate = target, pos = { x = p.x, y = p.y, z = p.z }, name = ts.name, message = ('A ver %s. Backspace para sair.'):format(ts.name) }
 end
@@ -122,11 +118,7 @@ function Actions.revive(_, _, data)
     local target, ts = targetOf(data.pid)
     if not target then return fail('Esse jogador não está na Ruína.') end
     if not ts.dead then return fail('Esse jogador não está morto.') end
-    local p = GetEntityCoords(GetPlayerPed(target))
-    ts.deathId = (ts.deathId or 0) + 1 -- o renascer na safe zone já não acontece
-    ts.respawnAt = S.now()
-    TriggerClientEvent('pvp:ruin:respawn', target, { x = p.x, y = p.y, z = p.z, h = GetEntityHeading(GetPlayerPed(target)) })
-    S.notify(target, 'A staff reviveu-te.', 'success')
+    Ruin.Body.Revive(target, ts, 'A staff reviveu-te.')
     return { ok = true, message = ('%s foi revivido.'):format(ts.name) }
 end
 
@@ -135,14 +127,18 @@ function Actions.points(_, _, data, by)
     if not target then return fail('Esse jogador não está na Ruína.') end
     local v = math.tointeger(tonumber(data.value))
     if not v or v == 0 or math.abs(v) > 100000000 then return fail('Quantidade inválida.') end
-    local before = ts.points
-    ts.points = math.max(0, ts.points + v)
-    S.changed(target, ts)
-    local diff = ts.points - before
-    if diff ~= 0 then
-        S.notify(target, diff > 0 and ('A staff deu-te %s Points.'):format(S.fmt(diff)) or ('A staff tirou-te %s Points.'):format(S.fmt(-diff)), diff > 0 and 'success' or 'error')
+    local before = I.Money(target)
+    if v > 0 then
+        if not I.AddMoney(target, v) then return fail(('%s não tem espaço no inventário.'):format(ts.name)) end
+    elseif before > 0 then
+        I.TakeMoney(target, math.min(before, -v))
     end
-    return { ok = true, message = ('%s tem agora %s Points.'):format(ts.name, S.fmt(ts.points)), log = ('%+d Points a %s'):format(diff, ts.name) }
+    local after = I.Money(target)
+    local diff = after - before
+    if diff ~= 0 then
+        S.notify(target, diff > 0 and ('A staff deu-te $%s.'):format(S.fmt(diff)) or ('A staff tirou-te $%s.'):format(S.fmt(-diff)), diff > 0 and 'success' or 'error')
+    end
+    return { ok = true, message = ('%s tem agora $%s.'):format(ts.name, S.fmt(after)), log = ('%+d de dinheiro a %s'):format(diff, ts.name) }
 end
 
 function Actions.giveItem(_, _, data)
@@ -151,8 +147,7 @@ function Actions.giveItem(_, _, data)
     local name, n = itemArg(data.item), countArg(data.count, 1)
     if not name then return fail('Item desconhecido.') end
     if not n then return fail('Quantidade inválida.') end
-    S.add(ts.inv, name, n)
-    S.changed(target, ts)
+    if not I.Add(target, name, n) then return fail(('%s não tem espaço no inventário.'):format(ts.name)) end
     S.notify(target, ('A staff deu-te %dx %s.'):format(n, ITEMS[name].label), 'success')
     return { ok = true, message = ('Deste %dx %s a %s.'):format(n, ITEMS[name].label, ts.name) }
 end
@@ -163,16 +158,15 @@ function Actions.takeItem(_, _, data)
     local name, n = itemArg(data.item), countArg(data.count, 1)
     if not name then return fail('Item desconhecido.') end
     if not n then return fail('Quantidade inválida.') end
-    if not S.take(ts.inv, name, math.min(n, ts.inv[name] or 0)) then return fail(('%s não tem %s no inventário.'):format(ts.name, ITEMS[name].label)) end
-    S.changed(target, ts)
+    if not I.Take(target, name, math.min(n, I.Count(target, name))) then return fail(('%s não tem %s no inventário.'):format(ts.name, ITEMS[name].label)) end
     return { ok = true, message = ('Tiraste %s a %s.'):format(ITEMS[name].label, ts.name) }
 end
 
 function Actions.inventory(_, _, data)
     local target, ts = targetOf(data.pid)
     if not target then return fail('Esse jogador não está na Ruína.') end
-    return { ok = true, view = { pid = ts.pid, name = ts.name, points = ts.points, inventory = S.list(ts.inv), protected = S.list(ts.prot),
-        stash = S.list(ts.stash), kills = ts.kills, deaths = ts.deaths } }
+    return { ok = true, view = { pid = ts.pid, name = ts.name, money = I.Money(target), inventory = I.List(target), bank = Ruin.Bank.Get(ts.identifier),
+        stash = I.StashList(ts.identifier), kills = ts.kills, deaths = ts.deaths } }
 end
 
 function Actions.lobby(src, _, data)
@@ -238,7 +232,8 @@ end)
 -- ------------------------------------------------------------------ comandos
 
 local USAGE = '/ruina (menu) | noclip | tpm | tp <id> | bring <id> | spec [id] | heal <id> | revive <id> | lobby <id> | '
-    .. 'givepoints <id> <points> | giveitem <id> <item> [n] | takeitem <id> <item> [n] | npc <papel> [reset]'
+    .. 'givemoney <id> <quantia> | giveitem <id> <item> [n] | takeitem <id> <item> [n] | npc <papel> [reset] | '
+    .. 'dominar crew/solo/parar'
 
 local COMMAND = {
     tp = function(a) return 'goTo', { pid = a[2] } end,
@@ -247,7 +242,8 @@ local COMMAND = {
     heal = function(a) return 'heal', { pid = a[2] } end,
     revive = function(a) return 'revive', { pid = a[2] } end,
     lobby = function(a) return 'lobby', { pid = a[2] } end,
-    givepoints = function(a) return 'points', { pid = a[2], value = a[3] } end,
+    givemoney = function(a) return 'points', { pid = a[2], value = a[3] } end,
+    givepoints = function(a) return 'points', { pid = a[2], value = a[3] } end, -- nome antigo
     giveitem = function(a) return 'giveItem', { pid = a[2], item = a[3], count = a[4] } end,
     takeitem = function(a) return 'takeItem', { pid = a[2], item = a[3], count = a[4] } end,
     inv = function(a) return 'inventory', { pid = a[2] } end,
@@ -265,6 +261,10 @@ RegisterCommand('ruina', function(src, args)
         return TriggerClientEvent('pvp:ruin:staff:' .. sub, src)
     elseif sub == 'npc' then
         local ok, message = S.setNpc(src, args[2], args[3] == 'reset')
+        return S.notify(src, message, ok and 'success' or 'error')
+    end
+    if sub == 'dominar' then
+        local ok, message = Ruin.Doms.Force(args[2])
         return S.notify(src, message, ok and 'success' or 'error')
     end
     local make = COMMAND[sub]
@@ -299,5 +299,5 @@ exports('ruinStaff', function(action, data, by, cb)
 end)
 
 -- Autoverificação
-assert(itemArg('PISTOL') == 'weapon_pistol' and itemArg('club') == 'club' and itemArg('x') == nil)
+assert(itemArg('PISTOL') == 'weapon_pistol' and itemArg('club') == nil and itemArg('x') == nil) -- os carros não são itens
 assert(countArg(nil, 1) == 1 and countArg('3') == 3 and countArg('0') == nil and countArg('x', 1) == 1)

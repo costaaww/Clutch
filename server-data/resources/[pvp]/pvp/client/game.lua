@@ -362,6 +362,7 @@ local function teammateIds()
     for _, p in ipairs(s.teams[s.myTeam] or {}) do ids[p.id] = true end
     return ids
 end
+Game.TeammateIds = teammateIds -- client/killx.lua: o X de abate nunca aparece num colega
 
 -- Contorno dos colegas vivos (Config.Game.TeammateOutline): visível através de carros e paredes. Nunca em adversários
 -- nem em mim; ao observar, o colega observado também fica sem contorno (é a câmara dele).

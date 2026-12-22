@@ -7,8 +7,9 @@
 //   /ruina jogadores | points | item | curar | reviver | lobby | inventario   (só staff, server/ruin_staff.lua)
 //   /staff aviso mensagem:<texto> | kick jogador:#N [motivo] | painel     (só staff, server/admin.lua; painel → server/screens.lua)
 //   /torneio criar | equipa registar/remover/editar | equipas | brackets gerar confirmar:True / ver / reabrir | resultado | terminar
-//            | partida iniciar (uma de cada vez) | teste (1v1 do modo torneio) | desclassificar | caster adicionar/remover/lista   (só staff, server/tournament.lua)
+//            | partida iniciar (uma de cada vez) | teste (1v1 do modo torneio) | estatisticas | desclassificar | caster adicionar/remover/lista   (só staff, server/tournament.lua)
 //   Com a convar pvp_torneio_canal (ID de um canal), o bot mantém lá uma mensagem com o bracket atualizado.
+//   Mensagem de estado do servidor (jogadores, partidas, restart) editada a cada minuto no canal pvp_status_canal.
 // /playtime e /jogadores são abertos a todos (só leem). O tempo vem de pvp_players.playtime (server/playtime.lua)
 // mais o que os jogadores ligados ainda não gravaram (export playtimeLive).
 // /ruina e /staff: só quem tem um dos cargos de Config.Screens.Roles (os do painel dos ecrãs); as respostas só as vê quem
@@ -41,10 +42,10 @@ const COMMANDS = [{
     description: 'Staff: gerir os jogadores da Ruína',
     dm_permission: false,
     options: [
-        { type: 1, name: 'jogadores', description: 'Quem está agora na Ruína (zona e Points)' },
-        { type: 1, name: 'points', description: 'Dar Points (negativo tira)', options: [
+        { type: 1, name: 'jogadores', description: 'Quem está agora na Ruína (zona e dinheiro)' },
+        { type: 1, name: 'points', description: 'Dar dinheiro (negativo tira)', options: [
             ruinPlayerOption(),
-            { type: 4, name: 'quantidade', description: 'Points a dar; negativo para tirar', required: true, min_value: -100000000, max_value: 100000000 },
+            { type: 4, name: 'quantidade', description: 'Dinheiro a dar; negativo para tirar', required: true, min_value: -100000000, max_value: 100000000 },
         ] },
         { type: 1, name: 'item', description: 'Dar ou tirar uma arma ou um carro', options: [
             ruinPlayerOption(),
@@ -56,7 +57,7 @@ const COMMANDS = [{
         { type: 1, name: 'curar', description: 'Encher a vida e o colete', options: [ruinPlayerOption()] },
         { type: 1, name: 'reviver', description: 'Reviver no sítio onde morreu', options: [ruinPlayerOption()] },
         { type: 1, name: 'lobby', description: 'Mandar para o lobby', options: [ruinPlayerOption()] },
-        { type: 1, name: 'inventario', description: 'Ver o inventário, o contentor protegido e o stash', options: [ruinPlayerOption()] },
+        { type: 1, name: 'inventario', description: 'Ver o inventário, o banco e os stashes', options: [ruinPlayerOption()] },
     ],
 }, {
     name: 'staff',
@@ -119,6 +120,10 @@ const COMMANDS = [{
         { type: 1, name: 'desclassificar', description: 'Desclassificar por falta (anular: /torneio resultado antes do jogo seguinte)', options: [
             matchOption(),
             { type: 3, name: 'quem', description: 'Equipa que faltou (ou as duas)', required: true, autocomplete: true, max_length: 12 },
+        ] },
+        { type: 1, name: 'estatisticas', description: 'Estatísticas do torneio: tops e de um jogador (só staff)', options: [
+            { type: 6, name: 'membro', description: 'Ver um jogador (membro do Discord)', required: false },
+            { type: 3, name: 'jogador', description: 'Ver um jogador (nome no jogo)', required: false, max_length: 32 },
         ] },
         { type: 1, name: 'teste', description: 'Teste 1v1 do modo torneio (todas as regras; não conta para o bracket nem MMR)', options: [
             { type: 6, name: 'jogador1', description: 'Primeiro jogador (ligado e no lobby)', required: true },
@@ -328,7 +333,7 @@ function arr(v) {
     return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []);
 }
 
-function fmtPoints(n) {
+function fmtMoney(n) {
     return String(Math.floor(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
@@ -373,7 +378,7 @@ function subcommand(it) {
 function ruinPlayersEmbed() {
     const list = arr(global.exports[RES].ruinPlayers());
     if (list.length === 0) return { color: COLOR, title: '🧟 Ruína', description: 'Ninguém na Ruína agora.' };
-    const lines = list.map((p) => `${p.dead ? '💀' : p.hidden ? '👻' : '🟢'} ${clean(p.name || `Jogador #${p.pid}`, 32)} · \`#${p.pid}\` · ${clean(p.zone || '-', 24)} · **${fmtPoints(p.points)}** Points`);
+    const lines = list.map((p) => `${p.dead ? '💀' : p.hidden ? '👻' : '🟢'} ${clean(p.name || `Jogador #${p.pid}`, 32)} · \`#${p.pid}\` · ${clean(p.zone || '-', 24)} · **$${fmtMoney(p.money)}**`);
     let text = '', shown = 0;
     for (const line of lines) {
         if (text.length + line.length + 1 > 3900) break;
@@ -393,11 +398,11 @@ function inventoryEmbed(view) {
     return {
         color: COLOR,
         title: `🎒 ${clean(view.name || '?', 32)} · #${view.pid}`,
-        description: `**${fmtPoints(view.points)}** Points · ${view.kills || 0} kills · ${view.deaths || 0} mortes`,
+        description: `**$${fmtMoney(view.money)}** · ${view.kills || 0} kills · ${view.deaths || 0} mortes`,
         fields: [
             { name: 'Inventário', value: items(view.inventory), inline: true },
-            { name: 'Contentor protegido', value: items(view.protected), inline: true },
-            { name: 'Stash', value: items(view.stash), inline: true },
+            { name: 'Banco', value: `$${fmtMoney(view.bank || 0)}`, inline: true },
+            { name: 'Stashes', value: items(view.stash), inline: true },
         ],
     };
 }
@@ -667,8 +672,49 @@ const TOURNEY_ACTIONS = {
     'caster remover': (o) => ['casterRemove', { membro: o.membro }],
 };
 
+/** /torneio estatisticas: tops do torneio (top 5 de cada) ou as estatísticas de um jogador. */
+function statsEmbed(res) {
+    const s = res.stats || {};
+    const pl = res.player;
+    if (pl) {
+        return { color: TOURNEY_COLOR, title: `📊 ${clean(pl.name, 32)} · ${clean(s.tournament || 'torneio', 40)}`,
+            description: pl.teamName ? `Equipa: **${clean(pl.teamName, 24)}**` : undefined,
+            fields: [
+                { name: 'Partidas', value: `${pl.matches} (${pl.wins} vitórias)`, inline: true },
+                { name: 'K / D / A', value: `${pl.kills} / ${pl.deaths} / ${pl.assists}`, inline: true },
+                { name: 'K/D', value: Number(pl.kd).toFixed(2), inline: true },
+                { name: 'Headshots', value: `${pl.headshots} (${pl.hsPct}%)`, inline: true },
+                { name: 'Dano', value: `${pl.damage} (média ${pl.avgDamage})`, inline: true },
+                { name: 'MVP', value: String(pl.mvps), inline: true },
+            ] };
+    }
+    const tops = s.tops || {};
+    const list = (arrIn, fmt) => {
+        const a = arr(arrIn);
+        return a.length ? a.map((p, i) => `${['🥇', '🥈', '🥉', '4.', '5.'][i]} ${clean(p.name, 20)} — **${fmt(p)}**`).join('\n') : '—';
+    };
+    const teams = arr(s.teams).slice(0, 5).map((t, i) => `${i + 1}. ${clean(t.name, 20)} — **${t.kills}** kills · K/D ${Number(t.kd).toFixed(2)}`).join('\n') || '—';
+    return { color: TOURNEY_COLOR, title: `📊 Estatísticas · ${clean(s.tournament || 'torneio', 48)}`,
+        description: arr(s.players).length ? `${arr(s.players).length} jogadores com partidas jogadas.` : 'Ainda não há partidas do torneio jogadas no servidor.',
+        fields: [
+            { name: 'Mais kills', value: list(tops.kills, (p) => p.kills), inline: true },
+            { name: `Melhor K/D (mín. ${s.kdMin || 1} partida${(s.kdMin || 1) > 1 ? 's' : ''})`, value: list(tops.kd, (p) => Number(p.kd).toFixed(2)), inline: true },
+            { name: 'Mais headshots', value: list(tops.headshots, (p) => p.headshots), inline: true },
+            { name: `Melhor % HS (mín. ${s.hsMin || 10} kills)`, value: list(tops.hsPct, (p) => `${p.hsPct}%`), inline: true },
+            { name: 'Mais dano', value: list(tops.damage, (p) => p.damage), inline: true },
+            { name: 'Mais MVPs', value: list(tops.mvps, (p) => p.mvps), inline: true },
+            { name: 'Equipas', value: teams, inline: false },
+        ],
+        footer: { text: 'Só partidas do bracket jogadas no servidor (os testes não contam). Um jogador: /torneio estatisticas jogador:' } };
+}
+
 async function torneioCommand(it) {
     const { path, opts } = tourneySub(it);
+    if (path === 'estatisticas') {
+        const res = await callLua('tournamentCmd', 'stats', { membro: opts.membro ? String(opts.membro) : '', jogador: opts.jogador ? String(opts.jogador) : '' }, staffName(it));
+        if (!res || !res.ok) return staffBox(false, res && res.error);
+        return statsEmbed(res);
+    }
     if (path === 'equipas') return teamsEmbed(tourneyState());
     if (path === 'brackets ver') return bracketEmbed(tourneyState());
     if (path === 'caster lista') return castersEmbed(tourneyState());
@@ -787,6 +833,141 @@ async function onInteraction(it) {
     } catch (e) { console.log(`${TAG} ${e.message}`); }
 }
 
+// ---------------------------------------------------------------- mensagem de estado do servidor (canal)
+// Convar pvp_status_canal: ID do canal onde o bot mantém UMA mensagem com o estado do servidor, editada a cada
+// minuto (por defeito o "server status" do Discord do Clutch; "0" desliga). O ID da mensagem fica em KVP; sem ele,
+// procura a última mensagem de estado do bot no canal antes de criar outra, para não haver repetidas.
+// pvp_status_connect: link do botão "Entrar no servidor". O "atualizado há X" mostra quando o servidor parou de
+// atualizar (com o servidor em baixo a mensagem deixa de mudar).
+
+const STATUS_KVP = 'pvp:discord:status';
+const STATUS_MARK = 'Clutch PvP · estado do servidor';
+const STATUS_EVERY = 60000;
+
+function statusChannel() {
+    const id = GetConvar('pvp_status_canal', '1582402622294466791');
+    return /^\d{17,20}$/.test(id) ? id : '';
+}
+
+function fmtUptime(secs) {
+    const m = Math.floor(Math.max(0, secs) / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    if (d > 0) return `${d} d ${h % 24} h`;
+    if (h > 0) return `${h} h ${String(m % 60).padStart(2, '0')} min`;
+    return `${m} min`;
+}
+
+function statusData() {
+    try { return global.exports[RES].serverStatus() || null; } catch (e) { return null; }
+}
+
+function statusEmbed(st) {
+    const now = Math.floor(Date.now() / 1000);
+    if (!st) {
+        return { color: 0xff4f5e, title: '🟠 Clutch PvP · a arrancar', description: `O servidor está a ligar.\nAtualizado <t:${now}:R>`,
+            footer: { text: STATUS_MARK } };
+    }
+    const c = st.counts || {};
+    const players = Math.max(Number(st.connected || 0), Number(c.players || 0));
+    const max = Number(st.max || 0);
+    const loading = Math.max(0, players - Number(c.players || 0));
+    const head = st.staffOnly ? '🟠 Clutch PvP · só staff' : '🟢 Clutch PvP · online';
+    const lines = [`**${players}${max > 0 ? ` / ${max}` : ''}** jogadores online`];
+    if (st.staffOnly) lines.push(`🔒 Entrada só para a staff${st.reopen ? ` · voltamos a abrir às ${clean(st.reopen, 16)}` : ''}`);
+    if (st.restartAt) lines.push(`🔁 Restart agendado <t:${st.restartAt}:R> (<t:${st.restartAt}:t>)`);
+    lines.push(`Atualizado <t:${now}:R>`);
+    const fields = [
+        { name: '🏠 Lobby', value: String(c.lobby || 0), inline: true },
+        { name: '🔎 Na fila', value: String(c.queue || 0), inline: true },
+        { name: '⚔️ Em partida', value: String(c.match || 0), inline: true },
+        { name: '🧟 Ruína', value: String(c.ruin || 0), inline: true },
+    ];
+    if (loading > 0) fields.push({ name: '⏳ A entrar', value: String(loading), inline: true });
+    fields.push({ name: '⏱️ Ligado há', value: fmtUptime(Number(st.uptime || 0)), inline: true });
+    const matches = arr(st.matches);
+    let text = '';
+    if (matches.length === 0) text = 'Nenhuma partida agora.';
+    else {
+        let shown = 0;
+        for (const m of matches) {
+            const line = `**${clean(m.mode || '?', 16)}** · ${clean(m.map || '?', 24)} · ${m.phase === 'loading' ? 'a carregar' : `ronda ${m.round || 1}`}` +
+                ` · ${m.a || 0}–${m.d || 0} · ${m.players || 0} jog.${m.spectators ? ` · 👁️ ${m.spectators}` : ''}`;
+            if (text.length + line.length + 1 > 1000) break;
+            text += (text ? '\n' : '') + line;
+            shown++;
+        }
+        if (shown < matches.length) text += `\n… e mais ${matches.length - shown}`;
+    }
+    fields.push({ name: `🎮 Partidas a decorrer (${matches.length})`, value: text, inline: false });
+    return { color: st.staffOnly ? 0xff9f1c : 0x3ddc84, title: head, description: lines.join('\n'), fields,
+        footer: { text: `${STATUS_MARK} · atualiza a cada minuto` }, timestamp: new Date().toISOString() };
+}
+
+function statusBody() {
+    const body = { embeds: [statusEmbed(statusData())], allowed_mentions: { parse: [] } };
+    const link = GetConvar('pvp_status_connect', 'https://cfx.re/join/7b3ko8r');
+    if (/^https:\/\/\S+$/.test(link)) {
+        body.components = [{ type: 1, components: [{ type: 2, style: 5, label: 'Entrar no servidor', emoji: { name: '🎮' }, url: link }] }];
+    }
+    return body;
+}
+
+function statusSaved(channel) {
+    try {
+        const v = JSON.parse(GetResourceKvpString(STATUS_KVP) || 'null');
+        return v && v.channel === channel ? v.message : null;
+    } catch (e) { return null; }
+}
+
+/** Última mensagem de estado deste bot no canal (se o KVP se perdeu). */
+async function statusFind(channel) {
+    const me = await rest('GET', '/users/@me');
+    const list = await rest('GET', `/channels/${channel}/messages?limit=50`);
+    const found = (list || []).find((m) => m.author && me && m.author.id === me.id
+        && (m.embeds || []).some((e) => e.footer && String(e.footer.text || '').startsWith(STATUS_MARK)));
+    return found ? found.id : null;
+}
+
+let statusMessage = null;
+let statusBusy = false;
+let statusFails = 0;
+
+async function updateStatusChannel() {
+    const channel = statusChannel();
+    if (!channel || !token || statusBusy) return;
+    statusBusy = true;
+    try {
+        const body = statusBody();
+        if (!statusMessage) statusMessage = statusSaved(channel) || await statusFind(channel);
+        if (statusMessage) {
+            try { await rest('PATCH', `/channels/${channel}/messages/${statusMessage}`, body); statusFails = 0; return; } catch (e) {
+                if (!/HTTP 404/.test(e.message)) throw e; // apagada: cria outra
+                statusMessage = null;
+            }
+        }
+        const msg = await rest('POST', `/channels/${channel}/messages`, body);
+        if (msg && msg.id) {
+            statusMessage = String(msg.id);
+            SetResourceKvp(STATUS_KVP, JSON.stringify({ channel, message: statusMessage }));
+            console.log(`${TAG} mensagem de estado criada no canal ${channel}`);
+        }
+        statusFails = 0;
+    } catch (e) {
+        statusFails++;
+        if (statusFails === 1 || statusFails % 30 === 0) console.log(`${TAG} não consegui atualizar a mensagem de estado: ${e.message}`);
+    } finally { statusBusy = false; }
+}
+
+let statusTimer = null;
+function startStatus() {
+    if (!statusChannel() || statusTimer) return;
+    setTimeout(() => updateStatusChannel(), 10000); // deixa o pvp carregar os jogadores primeiro
+    statusTimer = setInterval(() => updateStatusChannel(), STATUS_EVERY);
+}
+
+on('onResourceStop', (resource) => {
+    if (resource === RES && statusTimer) { clearInterval(statusTimer); statusTimer = null; }
+});
+
 // ---------------------------------------------------------------- gateway
 
 const FATAL = { 4004: 'token inválido', 4010: 'shard inválido', 4011: 'precisa de shards', 4012: 'versão da API inválida', 4013: 'intents inválidos', 4014: 'intents não autorizados' };
@@ -904,6 +1085,7 @@ on('onResourceStop', (resource) => {
 
 setTimeout(() => {
     token = GetConvar('discord:botToken', '');
+    if (token && typeof fetch === 'function') startStatus(); // a mensagem de estado só precisa da API REST
     if (GetConvar('pvp_discord_comandos', '1') === '0') return console.log(`${TAG} comandos desligados (pvp_discord_comandos 0)`);
     if (!token) return console.log(`${TAG} falta a convar discord:botToken; o /playtime fica desligado`);
     if (typeof WebSocket !== 'function' || typeof fetch !== 'function') {
@@ -914,6 +1096,6 @@ setTimeout(() => {
 
 // Para testes fora do FXServer (node): module.exports só existe aí.
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { playtimeCommand, jogadoresCommand, formatTime, clean, ruinaCommand, staffCommand, autocompleteChoices, isStaff, COMMANDS,
+    module.exports = { statusEmbed, playtimeCommand, jogadoresCommand, formatTime, clean, ruinaCommand, staffCommand, autocompleteChoices, isStaff, COMMANDS,
         torneioCommand, torneioChoices, bracketEmbed, teamsEmbed, tourneySub };
 }

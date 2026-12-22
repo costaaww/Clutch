@@ -18,6 +18,8 @@ files {
     "web/index.html",
     "web/style.css",
     "web/script.js",
-    "web/clutch.webm",
-    "web/clutch.jpg"
+    "web/intro.webm",
+    "web/loop.webm",
+    "web/loop.jpg",
+    "web/intro.wav"
 }

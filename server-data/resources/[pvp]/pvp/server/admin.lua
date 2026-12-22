@@ -761,7 +761,11 @@ end
 -- pvpcodigo (só na consola do servidor / do painel): códigos sem restart, guardados em pvp_codes e juntados a
 -- Config.Codes em memória. Os da config (shared/config.lua) continuam a valer e não se mexem por aqui.
 --   pvpcodigo add <codigo> <caixa> <qtd 1-100> [chaves 0-100] [AAAA-MM-DD último dia]
+--   pvpcodigo itens <codigo> <skin1,skin2,...> [AAAA-MM-DD último dia]   (skins, sem caixas)
+--   pvpcodigo limite <codigo> <usos totais | 0 = sem limite>              (qualquer código)
 --   pvpcodigo del <codigo>    |    pvpcodigo list
+
+local codeLock, codeLimits = {}, {} -- [código] = a ser gravado agora / limite total de usos (pvp_code_limits)
 
 --- Valida os argumentos de "add": devolve { code, crate, boxes, keys, ends } ou nil, erro.
 function Store.ParseCodeArgs(args)
@@ -784,14 +788,30 @@ function Store.ParseCodeArgs(args)
     return { code = code, crate = crate.id, boxes = boxes, keys = keys, ends = ends }
 end
 
-local function dbCode(row) return { crate = row.crate_id, boxes = math.tointeger(row.boxes), keys = math.tointeger(row.free_keys), ends = row.ends, db = true } end
+local function dbCode(row)
+    local items = row.items and row.items ~= '' and json.decode(row.items) or nil
+    return { crate = row.crate_id ~= '' and row.crate_id or nil, boxes = math.tointeger(row.boxes), keys = math.tointeger(row.free_keys), ends = row.ends,
+        items = type(items) == 'table' and items or nil, db = true }
+end
+
+--- "skin:a:b,skin:c:d" → lista de ids que existem, ou nil e o erro.
+function Store.ParseItems(s)
+    local items = {}
+    for id in tostring(s or ''):gmatch('[^,%s]+') do
+        if not Shop.ById[id] then return nil, 'skin desconhecida: ' .. id end
+        items[#items + 1] = id
+    end
+    if #items == 0 then return nil, 'indica as skins separadas por vírgulas (ex. skin:specialcarbine:field,skin:bullpuprifle:rally)' end
+    return items
+end
 
 CreateThread(function()
     while not PVP.dbReady do Wait(100) end
     local n = 0
-    for _, row in ipairs(MySQL.query.await('SELECT code, crate_id, boxes, free_keys, ends FROM pvp_codes') or {}) do
+    for _, row in ipairs(MySQL.query.await('SELECT code, crate_id, boxes, free_keys, ends, items FROM pvp_codes') or {}) do
         if not Config.Codes[row.code] then Config.Codes[row.code] = dbCode(row) n = n + 1 end
     end
+    for _, row in ipairs(MySQL.query.await('SELECT code, max_uses FROM pvp_code_limits') or {}) do codeLimits[row.code] = math.tointeger(row.max_uses) end
     if n > 0 then print(('[pvp] códigos da consola carregados: %d'):format(n)) end
 end)
 
@@ -808,6 +828,37 @@ RegisterCommand('pvpcodigo', function(src, args)
             { c.code, c.crate, c.boxes, c.keys, c.ends })
         Config.Codes[c.code] = dbCode({ crate_id = c.crate, boxes = c.boxes, free_keys = c.keys, ends = c.ends })
         print(('[pvp] código %s ativo: %dx %s, %d chaves, %s (uma vez por jogador)'):format(c.code:upper(), c.boxes, c.crate, c.keys, c.ends and ('até ' .. c.ends) or 'sem data limite'))
+    elseif action == 'itens' then
+        -- pvpcodigo itens <codigo> <skin1,skin2,...> [AAAA-MM-DD último dia]: código que dá skins (sem caixas)
+        local code = type(args[2]) == 'string' and args[2]:lower() or ''
+        if #code < 1 or #code > 32 or not code:match('^[%w_%-]+$') then return print('[pvp] pvpcodigo: código inválido (letras, números, _ ou -, até 32)') end
+        local items, err = Store.ParseItems(args[3])
+        if not items then return print('[pvp] pvpcodigo: ' .. err) end
+        local ends
+        if args[4] then
+            if not tostring(args[4]):match('^%d%d%d%d%-%d%d%-%d%d$') or not codeTime(args[4] .. ' 23:59:59') then return print('[pvp] pvpcodigo: data AAAA-MM-DD') end
+            ends = args[4] .. ' 23:59:59'
+        end
+        local cur = Config.Codes[code]
+        if cur and not cur.db then return print('[pvp] pvpcodigo: ' .. code .. ' já existe na config (shared/config.lua)') end
+        MySQL.prepare.await([[INSERT INTO pvp_codes (code, crate_id, boxes, free_keys, ends, items) VALUES (?, '', 0, 0, ?, ?)
+            ON DUPLICATE KEY UPDATE crate_id = '', boxes = 0, free_keys = 0, ends = VALUES(ends), items = VALUES(items)]], { code, ends, json.encode(items) })
+        Config.Codes[code] = dbCode({ crate_id = '', boxes = 0, free_keys = 0, ends = ends, items = json.encode(items) })
+        print(('[pvp] código %s ativo: skins %s, %s (uma vez por jogador)'):format(code:upper(), table.concat(items, ', '), ends and ('até ' .. ends) or 'sem data limite'))
+    elseif action == 'limite' then
+        -- pvpcodigo limite <codigo> <usos totais | 0 = sem limite>: vale para qualquer código (config ou consola)
+        local code = type(args[2]) == 'string' and args[2]:lower() or ''
+        local n = math.tointeger(tonumber(args[3]))
+        if not Config.Codes[code] then return print('[pvp] pvpcodigo: código não existe') end
+        if not n or n < 0 or n > 1000000 then return print('[pvp] pvpcodigo: limite = número de usos (0 = sem limite)') end
+        if n == 0 then
+            MySQL.prepare.await('DELETE FROM pvp_code_limits WHERE code = ?', { code })
+            codeLimits[code] = nil
+        else
+            MySQL.prepare.await('INSERT INTO pvp_code_limits (code, max_uses) VALUES (?, ?) ON DUPLICATE KEY UPDATE max_uses = VALUES(max_uses)', { code, n })
+            codeLimits[code] = n
+        end
+        print(('[pvp] código %s: %s'):format(code:upper(), n == 0 and 'sem limite total' or ('limite de ' .. n .. ' usos no total')))
     elseif action == 'del' then
         local code = type(args[2]) == 'string' and args[2]:lower() or ''
         local cur = Config.Codes[code]
@@ -820,12 +871,13 @@ RegisterCommand('pvpcodigo', function(src, args)
         local lines = { '[pvp] códigos:' }
         for code, d in pairs(Config.Codes) do
             local used = MySQL.scalar.await('SELECT COUNT(*) FROM pvp_codes_used WHERE code = ?', { code }) or 0
-            lines[#lines + 1] = ('[pvp]   %s | %dx %s | %d chaves | %s | %s | usado %d vezes'):format(code:upper(), d.boxes or 0, tostring(d.crate),
-                d.keys or 0, d.ends and ('até ' .. d.ends) or 'sem data limite', d.db and 'consola' or 'config', used)
+            lines[#lines + 1] = ('[pvp]   %s | %dx %s | %d chaves | skins: %s | %s | %s | usado %d%s vezes'):format(code:upper(), d.boxes or 0, tostring(d.crate or '-'),
+                d.keys or 0, d.items and table.concat(d.items, ', ') or '-', d.ends and ('até ' .. d.ends) or 'sem data limite', d.db and 'consola' or 'config', used,
+                codeLimits[code] and ('/' .. codeLimits[code]) or '')
         end
         print(table.concat(lines, '\n'))
     else
-        print('[pvp] uso: pvpcodigo add <codigo> <caixa> <qtd> [chaves] [AAAA-MM-DD fim] | pvpcodigo del <codigo> | pvpcodigo list')
+        print('[pvp] uso: pvpcodigo add <codigo> <caixa> <qtd> [chaves] [AAAA-MM-DD fim] | pvpcodigo itens <codigo> <skin1,skin2> [AAAA-MM-DD fim] | pvpcodigo limite <codigo> <usos totais, 0 = sem limite> | pvpcodigo del <codigo> | pvpcodigo list')
     end
 end, false)
 
@@ -835,6 +887,10 @@ do -- autoverificação dos argumentos de pvpcodigo add
     ok = Store.ParseCodeArgs({ 'x', 'amberforge', '2', '1', '2026-12-31' })
     assert(ok and ok.keys == 1 and ok.ends == '2026-12-31 23:59:59')
     assert(not Store.ParseCodeArgs({ 'x', 'nada', '3' }) and not Store.ParseCodeArgs({ 'x', 'amberforge', '0' }))
+    assert(#Store.ParseItems(Shop.List[1].id .. ',' .. Shop.List[2].id) == 2 and not Store.ParseItems('skin:nada:x') and not Store.ParseItems(''))
+    for code, d in pairs(Config.Codes) do -- skins da config têm de existir
+        for _, id in ipairs(d.items or {}) do assert(Shop.ById[id], ('Config.Codes.%s: skin inexistente %s'):format(code, id)) end
+    end
     assert(not Store.ParseCodeArgs({ 'a b', 'amberforge', '3' }) and not Store.ParseCodeArgs({ 'x', 'amberforge', '3', '0', '31-12-2026' }))
 end
 
@@ -845,16 +901,30 @@ function Store.RedeemCode(src, data)
     if buying[src] or not Utils.Throttle(src, 'code:redeem', 2000) then return { ok = false, error = T.TooFast } end
     local code, def = Store.CheckCode(type(data) == 'table' and data.code, os.time())
     if not code then return { ok = false, error = def } end
-    local crate = Store.Crate(def.crate)
-    if not crate then return { ok = false, error = T.CrateUnknown } end
+    local boxes, keys = math.tointeger(def.boxes) or 0, math.tointeger(def.keys) or 0
+    local crate = def.crate and def.crate ~= '' and Store.Crate(def.crate)
+    if boxes > 0 and not crate then return { ok = false, error = T.CrateUnknown } end
     if MySQL.scalar.await('SELECT 1 FROM pvp_codes_used WHERE identifier = ? AND code = ?', { p.identifier, code }) then
         return { ok = false, error = T.CodeUsed }
     end
-    local boxes, keys = math.tointeger(def.boxes) or 0, math.tointeger(def.keys) or 0
-    local ids = Store.BoxIds(p.inventory, crate.id, boxes)
+    -- Skins do código: só as que existem; as que o jogador já tem não se dão outra vez ("já tinhas").
+    local newItems, hadItems = {}, {}
+    for _, id in ipairs(def.items or {}) do
+        if Shop.ById[id] then table.insert(p.inventory[id] and hadItems or newItems, id) end
+    end
+    local ids = crate and Store.BoxIds(p.inventory, crate.id, boxes) or {}
     buying[src] = true
-    local ok = DB.RedeemCode(p.identifier, code, ids, crate.id, keys)
-    buying[src] = nil
+    -- Limite total (pvp_code_limits): um código de cada vez (o servidor é um só processo), por isso contar e gravar
+    -- dentro deste bloqueio nunca passa do limite, mesmo com vários jogadores a usá-lo ao mesmo tempo.
+    while codeLock[code] do Wait(20) end
+    codeLock[code] = true
+    local limit, ok = codeLimits[code], nil
+    if limit and (MySQL.scalar.await('SELECT COUNT(*) FROM pvp_codes_used WHERE code = ?', { code }) or 0) >= limit then
+        codeLock[code], buying[src] = nil, nil
+        return { ok = false, error = T.CodeSoldOut }
+    end
+    ok = DB.RedeemCode(p.identifier, code, ids, crate and crate.id or '', keys, newItems)
+    codeLock[code], buying[src] = nil, nil
     -- Falhou: quase sempre porque já estava usado (dois pedidos ao mesmo tempo); a chave primária não deixou duplicar.
     if not ok then
         local used = MySQL.scalar.await('SELECT 1 FROM pvp_codes_used WHERE identifier = ? AND code = ?', { p.identifier, code })
@@ -862,8 +932,20 @@ function Store.RedeemCode(src, data)
     end
     if PVP.Players[src] ~= p then return { ok = false } end
     for _, id in ipairs(ids) do p.inventory[id] = os.time() end
-    print(('[pvp] código %s usado por %s (pid %s): %dx %s + %d chaves'):format(code, GetPlayerName(src) or '?', tostring(p.pid), boxes, crate.id, keys))
-    return { ok = true, message = keys > 0 and T.CodeRedeemed:format(boxes, crate.label, keys) or T.CodeRedeemedBoxes:format(boxes, crate.label), crate = crate.id }
+    for _, id in ipairs(newItems) do p.inventory[id] = os.time() end
+    print(('[pvp] código %s usado por %s (pid %s): %dx %s + %d chaves + skins: %s'):format(code, GetPlayerName(src) or '?', tostring(p.pid), boxes,
+        crate and crate.id or '-', keys, table.concat(newItems, ', ')))
+    if #(def.items or {}) == 0 then
+        return { ok = true, message = keys > 0 and T.CodeRedeemed:format(boxes, crate.label, keys) or T.CodeRedeemedBoxes:format(boxes, crate.label), crate = crate.id }
+    end
+    -- Com skins: "Código ativado: 3 caixas (X), Carabina Especial Field Worn, Bullpup Rifle Rally Sport (já tinhas)."
+    local parts = {}
+    if crate and boxes > 0 then parts[#parts + 1] = ('%d caixas (%s)'):format(boxes, crate.label) end
+    if keys > 0 then parts[#parts + 1] = ('%d chaves grátis'):format(keys) end
+    local function skinName(id) local k = Shop.ById[id] return ('%s %s'):format(k.weaponLabel, k.label) end
+    for _, id in ipairs(newItems) do parts[#parts + 1] = skinName(id) end
+    for _, id in ipairs(hadItems) do parts[#parts + 1] = skinName(id) .. ' (já tinhas)' end
+    return { ok = true, message = T.CodeRedeemedList:format(table.concat(parts, ', ')), crate = crate and crate.id or nil }
 end
 lib.callback.register('pvp:code:redeem', Store.RedeemCode)
 

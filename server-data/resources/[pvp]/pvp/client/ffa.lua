@@ -8,6 +8,18 @@ local headKill = nil -- { attacker, at } do tiro na cabeça do antitank que me m
 local info = nil -- { bounds, center, respawn }
 
 local KEY_ACCEPT, KEY_WAIT, KEY_CANCEL = 288, 289, 170 -- F1, F2, F3
+local KEY_WEAPONS = 37 -- TAB (a roda de armas do GTA): no FFA abre a escolha de arma na NUI
+
+-- Escolha de arma no FFA (pedido do Antonio, 21/12): em vez da roda do TAB, uma NUI com as armas; fica guardada
+-- neste PC (KVP) para a próxima vez. O servidor entrega a arma escolhida (e a faca) a cada spawn.
+local KVP_WEAPON = 'pvp_ffa_weapon'
+local function validWeapon(id)
+    local w = type(id) == 'string' and Weapons.ById[id]
+    return w and w.category ~= 'melee' and w or nil
+end
+local chosen = GetResourceKvpString(KVP_WEAPON)
+if not validWeapon(chosen) then chosen = validWeapon(F.DefaultWeapon) and F.DefaultWeapon or Weapons.Default end
+local pickerOpen = false
 
 local function isDead(ped) return IsEntityDead(ped) or IsPedFatallyInjured(ped) end
 
@@ -92,7 +104,7 @@ local function spawnAt(s)
     SetCanAttackFriendly(ped, true, false)
     NetworkSetFriendlyFireOption(true)
     FreezeEntityPosition(ped, false)
-    TriggerServerEvent('pvp:ffa:spawned') -- o servidor entrega as armas do Loadout
+    TriggerServerEvent('pvp:ffa:spawned', chosen) -- o servidor entrega a arma escolhida (com os acessórios do Loadout)
     DoScreenFadeIn(350)
 end
 
@@ -201,17 +213,124 @@ AddEventHandler('entityDamaged', function(victim, attacker, weapon)
     SetEntityHealth(victim, 0)
 end)
 
---- Quem me matou (id do servidor) ou 0: o antitank guarda-o (o GTA pode não saber, fui eu a pôr a vida a 0).
+-- Último jogador que me acertou (pedido do Antonio, 21/12): às vezes o GTA não regista quem matou
+-- (GetPedSourceOfDeath dá 0) e a morte ficava sem "Morreste para X" / "Mataste X". Usa-se quem acertou há pouco.
+local LAST_HIT_MS = 5000
+local lastHit = nil -- { id, at }
+
+AddEventHandler('gameEventTriggered', function(name, args)
+    if not Ffa.active or name ~= 'CEventNetworkEntityDamage' then return end
+    local victim, attacker = args[1], args[2]
+    if victim ~= PlayerPedId() or not attacker or attacker == victim or not DoesEntityExist(attacker) then return end
+    if IsEntityAVehicle(attacker) then attacker = GetPedInVehicleSeat(attacker, -1) end
+    if not attacker or attacker == 0 or not IsEntityAPed(attacker) or not IsPedAPlayer(attacker) then return end
+    local id = GetPlayerServerId(NetworkGetPlayerIndexFromPed(attacker))
+    if id and id > 0 then lastHit = { id = id, at = GetGameTimer() } end
+end)
+
+-- "Mataste X" no momento do abate (pedido do Antonio, 21/12): o jogo de quem mata vê logo a morte do outro e mostra
+-- o aviso sem esperar pela volta vítima -> servidor -> eu. O aviso do servidor chega depois e só corrige o nome/headshot.
+local names = {}       -- [id do servidor] = nome do PVP (o servidor manda ao entrar no FFA)
+local shownKill = {}   -- [id da vítima] = GetGameTimer() do aviso local
+local watching = {}    -- [ped] = true enquanto se espera que a vida a 0 do antitank chegue
+local KILL_DEDUP_MS = 4000
+
+RegisterNetEvent('pvp:ffa:names', function(list)
+    if type(list) ~= 'table' then return end
+    for id, n in pairs(list) do names[tonumber(id)] = n or nil end
+end)
+
+local function localKill(ped)
+    local idx = NetworkGetPlayerIndexFromPed(ped)
+    local id = idx and idx ~= -1 and GetPlayerServerId(idx) or 0
+    if not id or id <= 0 then return end
+    local now = GetGameTimer()
+    if shownKill[id] and now - shownKill[id] < KILL_DEDUP_MS then return end
+    shownKill[id] = now
+    local hit, bone = GetPedLastDamageBone(ped)
+    PVP.SendUI('ffa:kill', { victim = names[id] or GetPlayerName(idx), headshot = hit and AT_HEAD[bone] == true or false })
+end
+
+AddEventHandler('gameEventTriggered', function(name, args)
+    if not Ffa.active or name ~= 'CEventNetworkEntityDamage' then return end
+    local victim, attacker, fatal = args[1], args[2], args[6]
+    local me = PlayerPedId()
+    if attacker ~= me or victim == me or not victim or not DoesEntityExist(victim) then return end
+    if not IsEntityAPed(victim) or not IsPedAPlayer(victim) then return end
+    if fatal == 1 or IsPedFatallyInjured(victim) then return localKill(victim) end
+    -- Tiro na cabeça: o antitank mata no jogo da vítima e a vida a 0 chega cá um pouco depois.
+    local hit, bone = GetPedLastDamageBone(victim)
+    if not hit or not AT_HEAD[bone] or watching[victim] then return end
+    watching[victim] = true
+    CreateThread(function()
+        local untilAt = GetGameTimer() + 800
+        while Ffa.active and GetGameTimer() < untilAt and DoesEntityExist(victim) do
+            if IsPedFatallyInjured(victim) then localKill(victim) break end
+            Wait(0)
+        end
+        watching[victim] = nil
+    end)
+end)
+
+--- Quem me matou (id do servidor) ou 0: o antitank guarda-o (o GTA pode não saber, fui eu a pôr a vida a 0);
+--- senão o GTA; senão quem me acertou nos últimos segundos.
 local function killerOf(ped)
     if headKill and GetGameTimer() - headKill.at < 3000 then return headKill.attacker, true end
     local src = GetPedSourceOfDeath(ped)
     if src and src ~= 0 and src ~= ped then
         if IsEntityAVehicle(src) then src = GetPedInVehicleSeat(src, -1) end
         if src and src ~= 0 and IsEntityAPed(src) and IsPedAPlayer(src) then
-            return GetPlayerServerId(NetworkGetPlayerIndexFromPed(src)), false
+            local id = GetPlayerServerId(NetworkGetPlayerIndexFromPed(src))
+            if id and id > 0 then return id, false end
         end
     end
+    if lastHit and GetGameTimer() - lastHit.at < LAST_HIT_MS then return lastHit.id, false end
     return 0, false
+end
+
+--- Abre/fecha a escolha de arma (TAB). A NUI fica com o rato; Esc, TAB ou escolher uma arma fecham.
+local function setPicker(open)
+    open = open and Ffa.active or false
+    if open == pickerOpen then return end
+    pickerOpen = open
+    SetNuiFocus(open, open)
+    if open then
+        local list = {}
+        for _, w in ipairs(Weapons.List) do
+            if w.category ~= 'melee' then list[#list + 1] = { id = w.id, label = w.label, category = w.category } end
+        end
+        PVP.SendUI('ffa:weapons', { weapons = list, current = chosen })
+    else
+        PVP.SendUI('ffa:weaponsClose')
+    end
+end
+
+RegisterNUICallback('ffa:weapon', function(data, cb)
+    cb({})
+    local id = type(data) == 'table' and data.id
+    if not Ffa.active or not validWeapon(id) then return setPicker(false) end
+    chosen = id
+    SetResourceKvp(KVP_WEAPON, id)
+    setPicker(false)
+    TriggerServerEvent('pvp:ffa:weapon', id) -- vivo: troca já; morto: fica para o próximo spawn
+end)
+
+RegisterNUICallback('ffa:weaponsClose', function(_, cb)
+    cb({})
+    setPicker(false)
+end)
+
+local function weaponKeys(ped)
+    DisableControlAction(0, KEY_WEAPONS, true) -- nada de roda de armas do GTA no FFA
+    HideHudComponentThisFrame(19) -- HUD_WEAPON_WHEEL
+    HideHudComponentThisFrame(20) -- HUD_WEAPON_WHEEL_STATS
+    if pickerOpen then
+        -- Uma proposta de partida tem as teclas F1/F2: fecha a escolha para não ficarem presas na NUI.
+        local m = PVP.match
+        if (m and m.phase == 'accept' and not m.meAccepted) or Ffa.fill then setPicker(false) end
+        return
+    end
+    if IsDisabledControlJustPressed(0, KEY_WEAPONS) and not IsPauseMenuActive() then setPicker(true) end
 end
 
 -- Barreira invisível (pedido do Antonio, 21/12): quem passa o limite da zona morre (conta como morte normal, com
@@ -225,6 +344,7 @@ local function loop()
         local ped = PlayerPedId()
         promptKeys()
         radioKey()
+        weaponKeys(ped)
         if AT.Enabled and not isDead(ped) then
             -- Capacetes não protegem da bala na cabeça (flag 438 = DisableHelmetArmor), como nas partidas.
             SetPedConfigFlag(ped, 438, true)
@@ -240,7 +360,7 @@ local function loop()
                 deadSince = GetGameTimer()
                 local killer, head = killerOf(ped)
                 if outZone then killer, head = 0, false end
-                headKill = nil
+                headKill, lastHit = nil, nil
                 -- O servidor confirma e devolve o nome de quem matou (e avisa quem matou: "Mataste X").
                 TriggerServerEvent('pvp:ffa:died', killer, head == true, outZone)
                 PVP.SendUI('ffa:dead', { respawn = info.respawn or 3, cause = outZone and 'zone' or (killer ~= 0 and 'player' or 'other') })
@@ -284,7 +404,14 @@ RegisterNetEvent('pvp:ffa:killedBy', function(data)
 end)
 
 RegisterNetEvent('pvp:ffa:kill', function(data)
-    if Ffa.active and type(data) == 'table' then PVP.SendUI('ffa:kill', data) end
+    if not Ffa.active or type(data) ~= 'table' then return end
+    local id = tonumber(data.id)
+    if id and shownKill[id] and GetGameTimer() - shownKill[id] < KILL_DEDUP_MS then
+        -- Já mostrado no momento do abate: só acerta o nome e o headshot, sem repetir nem contar outra vez.
+        shownKill[id] = nil
+        return PVP.SendUI('ffa:kill', { victim = data.victim, headshot = data.headshot, update = true })
+    end
+    PVP.SendUI('ffa:kill', data)
 end)
 
 RegisterNetEvent('pvp:ffa:respawn', function(spawn)
@@ -294,6 +421,7 @@ end)
 --- Sai do FFA. lobby: volta a abrir o lobby (não quando a partida já começou).
 function Ffa.Stop(lobby)
     if not Ffa.active then return end
+    setPicker(false)
     Ffa.active, Ffa.fill = false, nil
     token = token + 1
     PVP.SendUI('ffa:stop')

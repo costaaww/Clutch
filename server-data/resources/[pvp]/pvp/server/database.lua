@@ -203,6 +203,15 @@ function DB.Migrate()
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
+    if not hasColumn('pvp_codes', 'items') then
+        MySQL.query.await('ALTER TABLE pvp_codes ADD COLUMN items TEXT NULL') -- skins dadas pelo código (JSON: lista de ids)
+    end
+    -- Limite total de usos por código (pvpcodigo limite), para qualquer código, da config ou da consola.
+    MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_code_limits` (
+  `code` VARCHAR(32) NOT NULL,
+  `max_uses` INT UNSIGNED NOT NULL,
+  PRIMARY KEY (`code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]])
     -- Chaves grátis por caixa (dadas pelos códigos): abrir uma caixa dessas gasta uma chave antes de cobrar Coins.
     MySQL.query.await([[CREATE TABLE IF NOT EXISTS `pvp_crate_keys` (
   `identifier` VARCHAR(60) NOT NULL,
@@ -520,10 +529,14 @@ end
 
 --- Usa um código: regista-o, dá as caixas e as chaves grátis, tudo na mesma transação. Se o jogador já o usou,
 --- a chave primária de pvp_codes_used faz falhar a transação inteira (não dá nada). Devolve true se gravou.
-function DB.RedeemCode(identifier, code, boxIds, crateId, keys)
+function DB.RedeemCode(identifier, code, boxIds, crateId, keys, itemIds)
     local queries = { { query = 'INSERT INTO pvp_codes_used (identifier, code) VALUES (?, ?)', values = { identifier, code } } }
     for _, id in ipairs(boxIds) do
         queries[#queries + 1] = { query = "INSERT INTO pvp_inventory (identifier, item_id, source) VALUES (?, ?, 'reward')", values = { identifier, id } }
+    end
+    -- Skins: INSERT IGNORE (quem já a tem fica como está; não falha o resto).
+    for _, id in ipairs(itemIds or {}) do
+        queries[#queries + 1] = { query = "INSERT IGNORE INTO pvp_inventory (identifier, item_id, source) VALUES (?, ?, 'reward')", values = { identifier, id } }
     end
     if keys > 0 then
         queries[#queries + 1] = { query = 'INSERT INTO pvp_crate_keys (identifier, crate_id, amount) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE amount = amount + VALUES(amount)',

@@ -5,13 +5,14 @@ import { t } from '../i18n'
 import { useNuiEvent } from '../hooks/useNui'
 import { timeLeft } from './ShopPage'
 import { LoadoutPage } from './LoadoutPage'
+import { TournamentStats } from '../components/TournamentStats'
 import type { Result, TournamentData, TournamentInfo, TournamentLive, TournamentMatch, TournamentTeam } from '../types'
 
 interface Props {
   run: (event: string, data?: object) => Promise<Result>
 }
 
-type View = 'bracket' | 'teams' | 'podium' | 'loadout'
+type View = 'bracket' | 'teams' | 'podium' | 'loadout' | 'stats'
 
 const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const STATE_LABEL: Record<TournamentInfo['state'], string> = { inscricoes: 'Inscrições abertas', a_decorrer: 'A decorrer', terminado: 'Terminado' }
@@ -41,7 +42,8 @@ function normalize(info: TournamentInfo): TournamentInfo {
 /** Aba Torneio: info, equipas, bracket por rondas (3.º lugar à parte) e pódio. Os dados vêm de pvp:tournament:get. */
 export function TournamentPage({ run }: Props) {
   const [data, setData] = useState<TournamentInfo | false | null>(null)
-  const [view, setView] = useState<View | null>(null)
+  // Pré-visualização no browser: ?stats=1 abre logo nas Estatísticas.
+  const [view, setView] = useState<View | null>(() => (new URLSearchParams(window.location.search).get('stats') ? 'stats' : null))
   // Placar ao vivo (evento tournament:live a cada ronda, uma partida de cada vez): por cima do último pvp:tournament:get.
   const [liveNow, setLiveNow] = useState<Record<number, TournamentLive>>({})
   useNuiEvent<TournamentLive | false>('tournament:live', v => { if (v && v.id) setLiveNow(map => ({ ...map, [v.id]: v })) })
@@ -72,7 +74,7 @@ export function TournamentPage({ run }: Props) {
 
   return (
     <div className="tn">
-      <Header info={data} teams={teams} />
+      <Header info={data} teams={teams} run={run} />
       {lives.map(l => <LiveStrip key={l.id} live={l} canWatch={canWatch} run={run} />)}
 
       <section className={`tn-card tn-body ${current === 'loadout' ? 'tn-body-clear' : ''}`}>
@@ -82,6 +84,7 @@ export function TournamentPage({ run }: Props) {
             <button className={current === 'bracket' ? 'active' : ''} onClick={() => setView('bracket')}>{t('Bracket')}</button>
             <button className={current === 'teams' ? 'active' : ''} onClick={() => setView('teams')}>{t('Equipas')} · {data.teams.length}</button>
             <button className={current === 'loadout' ? 'active' : ''} onClick={() => setView('loadout')}>{t('Loadout')}</button>
+            {data.canStats && <button className={current === 'stats' ? 'active' : ''} onClick={() => setView('stats')}>{t('Estatísticas')}</button>}
           </div>
           {current === 'bracket' && hasBracket && <Legend />}
         </header>
@@ -96,6 +99,8 @@ export function TournamentPage({ run }: Props) {
         {current === 'teams' && <Teams teams={data.teams} />}
         {/* Réplica do Loadout com tudo desbloqueado, só para as partidas do torneio (server/tournament_loadout.lua). */}
         {current === 'loadout' && <div className="tn-loadout"><LoadoutPage run={run} tournament /></div>}
+        {/* Só staff (o servidor também recusa os dados a quem não é). */}
+        {current === 'stats' && data.canStats && <TournamentStats run={run} />}
       </section>
     </div>
   )
@@ -154,7 +159,7 @@ function dateText(info: TournamentInfo) {
   return t('{0}, {1}/{2} às {3}:{4}', t(WEEKDAYS[d.wday] ?? ''), pad(d.day), pad(d.month), pad(d.hour), pad(d.min))
 }
 
-function Header({ info, teams }: { info: TournamentInfo; teams: Record<number, TournamentTeam> }) {
+function Header({ info, teams, run }: { info: TournamentInfo; teams: Record<number, TournamentTeam>; run: Props['run'] }) {
   const mine = info.mine ? teams[info.mine] : undefined
   const startsIn = info.date ? info.date.startsIn : 0
   return (
@@ -182,13 +187,28 @@ function Header({ info, teams }: { info: TournamentInfo; teams: Record<number, T
         ))}
       </div>
 
-      <MyTeam info={info} mine={mine} teams={teams} />
+      <MyTeam info={info} mine={mine} teams={teams} run={run} />
     </section>
   )
 }
 
 /** Faixa da equipa do jogador: próximo jogo, eliminada ou campeã. Sem equipa: como se inscrever. */
-function MyTeam({ info, mine, teams }: { info: TournamentInfo; mine?: TournamentTeam; teams: Record<number, TournamentTeam> }) {
+function MyTeam({ info, mine, teams, run }: { info: TournamentInfo; mine?: TournamentTeam; teams: Record<number, TournamentTeam>; run: Props['run'] }) {
+  // Mudar o nome da equipa (só os membros; o servidor confirma e grava). Enter grava, Esc cancela.
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [renameError, setRenameError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const save = () => {
+    if (saving) return
+    setSaving(true)
+    setRenameError('')
+    run('tournament:rename', { nome: draft }).then(res => {
+      setSaving(false)
+      if (!res.ok) return setRenameError(res.error ?? t('Não foi possível mudar o nome.'))
+      setEditing(false) // o bracket e o nome atualizam com tournament:changed
+    })
+  }
   if (!mine) {
     return (
       <div className="tn-mine none">
@@ -213,7 +233,27 @@ function MyTeam({ info, mine, teams }: { info: TournamentInfo; mine?: Tournament
   return (
     <div className={`tn-mine ${place === 1 ? 'champ' : ''}`}>
       <span className="tn-mine-kicker">{t('A tua equipa')}</span>
-      <b>{mine.name}</b>
+      {editing ? (
+        <span className="tn-rename-form">
+          <input
+            autoFocus maxLength={24} value={draft}
+            onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); setEditing(false) } }}
+          />
+          <button className="btn small" disabled={saving || draft.trim().length < 3} onClick={save}>{t('Guardar')}</button>
+          <button className="btn ghost small" onClick={() => setEditing(false)}>{t('Cancelar')}</button>
+          {renameError && <span className="tn-rename-error">{renameError}</span>}
+        </span>
+      ) : (
+        <>
+          <b>{mine.name}</b>
+          {info.state !== 'terminado' && (
+            <button className="tn-rename" title={t('Mudar o nome da equipa')} onClick={() => { setDraft(mine.name); setRenameError(''); setEditing(true) }}>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m14 6 4 4" /></svg>
+            </button>
+          )}
+        </>
+      )}
       <span className="tn-mine-players">{mine.players.map(p => p.name).join(' · ')}</span>
       <span className="tn-mine-status">{status}</span>
     </div>
@@ -240,7 +280,8 @@ function Bracket({ info, teams, lives, canWatch, run }: { info: TournamentInfo; 
   const total = info.rounds.length
   // Altura de cada "fatia" da primeira ronda: as rondas seguintes ocupam o dobro, para os jogos ficarem a meio dos dois de onde vêm.
   const first = info.rounds[0]?.matches.length ?? 1
-  const slot = first > 8 ? 78 : first > 4 ? 88 : first > 2 ? 150 : 200
+  // Altura de cada "fatia" da 1.ª ronda (cartões compactos: o id e o "ao vivo" ficam por cima do cartão).
+  const slot = first > 8 ? 62 : first > 4 ? 80 : first > 2 ? 130 : 180
   return (
     <div className="tn-bracket-wrap">
       <div className="tn-bracket">
@@ -287,12 +328,21 @@ function MatchCard({ match: m, teams, lives, canWatch, run }: { match: Tournamen
     const absent = !!m.dq && id !== undefined && (m.dq === 'ab' || (m.dq === 'a' ? id === m.a : id === m.b))
     return (
       <div className={`tn-team ${won ? 'won' : ''} ${lost ? 'lost' : ''} ${tm?.self ? 'self' : ''} ${tm ? '' : 'tbd'}`}>
-        {tm?.seed !== undefined && <span className="tn-seed mono">{tm.seed}</span>}
         <span className="tn-team-name">{tm ? tm.name : m.state === 'bye' ? t('Sem adversário') : t('A definir')}</span>
         {absent && <em className="tn-dq">{t('Faltou')}</em>}
         <span className={`tn-score mono ${scored ? 'live' : ''}`} key={scored ? `${score}` : undefined}>
           {(m.state === 'terminado' || scored) && score !== undefined ? score : ''}
         </span>
+      </div>
+    )
+  }
+  // Sem adversário (bye): uma linha discreta, sem cartão.
+  if (m.state === 'bye') {
+    const tm = teams[m.winner ?? m.a ?? m.b ?? 0]
+    return (
+      <div className={`tn-bye ${tm?.self ? 'self' : ''}`}>
+        <span className="tn-bye-name">{tm ? tm.name : '—'}</span>
+        <span className="tn-bye-tag">{t('Passa direto')}</span>
       </div>
     )
   }
@@ -303,11 +353,11 @@ function MatchCard({ match: m, teams, lives, canWatch, run }: { match: Tournamen
       title={watchable ? t('Clicar para assistir') : undefined}
       role={watchable ? 'button' : undefined}
     >
-      <div className="tn-match-head">
+      <div className="tn-match-tag">
         <span className="mono">P{m.id}</span>
-        {now && now.playing && liveRound(now) && <span className="tn-match-round">{liveRound(now)}</span>}
-        {m.state === 'a_jogar' && <span className="tn-live">{t('Ao vivo')}</span>}
-        {m.state === 'bye' && <span>{t('Passa direto')}</span>}
+        {m.state === 'a_jogar' && (
+          <span className="tn-live-tag"><i className="tn-live-dot small" />{now && now.playing && liveRound(now) ? liveRound(now) : t('Ao vivo')}</span>
+        )}
       </div>
       {row(m.a, scored ? now!.scoreA : m.scoreA)}
       {row(m.b, scored ? now!.scoreB : m.scoreB)}

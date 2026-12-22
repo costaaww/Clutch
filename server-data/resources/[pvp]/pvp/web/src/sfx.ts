@@ -68,3 +68,33 @@ export function playToggle(on: boolean) {
   note(a, a.destination, f1, t0, 0.08, 0.05, 'triangle')
   note(a, a.destination, f2, t0 + 0.055, 0.12, 0.05, 'triangle')
 }
+
+/** Fim da partida, barra do rank: um "tic" por cada passo do contador de MMR. Na subida o tom vai subindo com a
+ *  barra (k = 0..1); na descida desce e é mais baixo e discreto. */
+export function playRankTick(k: number, up: boolean) {
+  const a = audio()
+  if (!a) return
+  const t0 = a.currentTime + 0.005
+  const f = up ? 660 + 900 * k : 620 - 260 * k
+  note(a, a.destination, f, t0, up ? 0.09 : 0.07, up ? 0.045 : 0.03, 'triangle')
+}
+
+/** Mudou de rank: a subir, fanfarra curta (acorde maior a abrir com brilho); a descer, duas notas graves. */
+export function playRankChange(up: boolean) {
+  const a = audio()
+  if (!a) return
+  const out = a.createGain()
+  out.gain.value = 0.55
+  out.connect(a.destination)
+  const t0 = a.currentTime + 0.01
+  if (up) {
+    ;[523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      note(a, out, f, t0 + i * 0.06, 0.9, 0.12)
+      note(a, out, f * 2, t0 + i * 0.06, 0.3, 0.03, 'triangle')
+    })
+    note(a, out, 2093, t0 + 0.34, 0.8, 0.05, 'triangle')
+  } else {
+    note(a, out, 392, t0, 0.35, 0.12, 'triangle')
+    note(a, out, 293.7, t0 + 0.16, 0.55, 0.12, 'triangle')
+  }
+}

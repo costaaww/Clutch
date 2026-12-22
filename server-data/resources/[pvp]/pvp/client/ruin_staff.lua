@@ -1,5 +1,5 @@
 -- Menu da staff na Ruína (F9 ou /ruina): lista dos jogadores da Ruína com ir ter, trazer, ver (spectate), curar,
--- reviver, dar e tirar Points e itens, ver o inventário e mandar para o lobby, mais o noclip e o teleporte para o
+-- reviver, dar e tirar dinheiro e itens, ver o inventário e mandar para o lobby, mais o noclip e o teleporte para o
 -- ponto marcado no mapa. O servidor (server/ruin_staff.lua) valida tudo; aqui só se faz o que ele devolve.
 -- Noclip: WASD e a câmara, Espaço sobe, Ctrl desce, Shift mais rápido, Alt mais devagar.
 local R = Config.Ruin
@@ -144,7 +144,7 @@ local function apply(action, res)
     if res.view then
         local v = res.view
         PVP.SendUI('ruin:staffView', v)
-        print(('[pvp] ruína: inventário de %s (#%s), %s Points'):format(v.name, tostring(v.pid), tostring(v.points)))
+        print(('[pvp] ruína: inventário de %s (#%s), $%s'):format(v.name, tostring(v.pid), tostring(v.money)))
         for _, group in ipairs({ { 'inventário', v.inventory }, { 'protegido', v.protected }, { 'stash', v.stash } }) do
             local parts = {}
             for _, e in ipairs(group[2] or {}) do parts[#parts + 1] = ('%dx %s'):format(e.count, e.label) end
@@ -251,13 +251,13 @@ RegisterNetEvent('pvp:ruin:staff:result', function(action, res)
     if Ruin.active and type(action) == 'string' then apply(action, PVP.Localize(res)) end
 end)
 
--- A staff mandou-me para o lobby (o servidor já me tirou da Ruína).
-RegisterNetEvent('pvp:ruin:kicked', function()
+-- A staff mandou-me para o lobby, ou estive parado (text) — o servidor já me tirou da Ruína.
+RegisterNetEvent('pvp:ruin:kicked', function(text)
     if not Ruin.active then return end
     Ruin.Stop()
     Wait(200)
     PVP.OpenLobby()
-    feed('A staff mandou-te para o lobby.', 'error')
+    feed(text or 'A staff mandou-te para o lobby.', 'error')
 end)
 
 RegisterNetEvent('pvp:ruin:staff:heal', function()

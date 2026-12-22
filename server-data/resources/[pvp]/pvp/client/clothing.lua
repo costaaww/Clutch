@@ -56,7 +56,12 @@ local FRAMING = {
     helmet_1  = { bone = 31086, z = 0.10,  dist = 0.80 },
     glasses_1 = { bone = 31086, z = 0.03,  dist = 0.55 },
     chain_1   = { bone = 39317, z = -0.12, dist = 0.80 }, -- SKEL_Neck_1
+    -- Luvas: só a mão direita, de perto (mãos no ar; a câmara roda 180º para os dedos ficarem para baixo, como nas lojas).
+    -- Vista por trás e um pouco de fora (angle): vê-se as costas da mão, de lado, como nas lojas de roupa.
+    gloves    = { bone = 57005, z = 0.07,  dist = 0.85, roll = 180.0, crop = 0.45, angle = -150.0 }, -- SKEL_R_Hand
 }
+-- Pose das fotos das luvas: mãos no ar (a mão fica longe do corpo, com o fundo verde atrás). A primeira que existir.
+local HANDS_UP = { { 'missminuteman_1ah', 'handsup_base' }, { 'random@mugging3', 'handsup_standing_base' } }
 
 local session -- { stop = bool } enquanto /pvpfotos corre
 -- Fotos a ser recortadas pela NUI (em paralelo com a próxima peça): [token] = { sex, key, n, at }.
@@ -116,12 +121,18 @@ local function frame(cam, ped, key)
     local target = GetPedBoneCoords(ped, f.bone, 0.0, 0.0, 0.0) + vec3(0.0, 0.0, f.z)
     local fwd = GetEntityForwardVector(ped)
     local dir = fwd
-    if f.side then -- vista de lado (orelha/pulso): roda 70º para o lado da peça
-        local a = math.rad(f.right and -70.0 or 70.0)
+    if f.side or f.angle then -- vista de lado (orelha/pulso): roda 70º para o lado da peça (ou f.angle graus)
+        local a = math.rad(f.angle or (f.right and -70.0 or 70.0))
         dir = vec3(fwd.x * math.cos(a) - fwd.y * math.sin(a), fwd.x * math.sin(a) + fwd.y * math.cos(a), 0.0)
     end
     SetCamCoord(cam, target.x + dir.x * f.dist, target.y + dir.y * f.dist, target.z + 0.02)
     PointCamAtCoord(cam, target.x, target.y, target.z)
+    if f.roll then -- rodar a imagem: fixa a rotação de "apontar" e acrescenta o roll
+        Wait(0)
+        local rot = GetCamRot(cam, 2)
+        StopCamPointing(cam)
+        SetCamRot(cam, rot.x, f.roll, rot.z, 2)
+    end
     return target, dir
 end
 
@@ -136,13 +147,13 @@ end
 --- Manda a captura para a NUI recortar (tira o verde, webp 256x256) sem esperar: a NUI responde em clothing:photoDone
 --- e aí segue para o servidor. No máximo 3 ao mesmo tempo; uma que não responda em 5 s é dada como perdida.
 local token = 0
-local function process(sex, key, n, image)
+local function process(sex, key, n, image, crop)
     while inflight >= 3 do Wait(0) end
     token = token + 1
     local id = token
     pending[id] = { sex = sex, key = key, n = n }
     inflight = inflight + 1
-    PVP.SendUI('clothing:photo', { token = id, image = image })
+    PVP.SendUI('clothing:photo', { token = id, image = image, crop = crop })
     SetTimeout(5000, function()
         if pending[id] then
             pending[id] = nil
@@ -300,6 +311,44 @@ local function run(only, redo, one, oneSex) -- one = só essa peça (refaz a fot
                         end
                     end
                 end
+            end
+            -- Luvas (/pvpfotos ou /pvpfotos gloves): a luva g vive no "arms" (Clothing.GloveArms); foto só da mão.
+            if not session.stop and (not only or only == 'gloves') and Clothing.SlotByKey.gloves then
+                local f = FRAMING.gloves
+                local pose
+                for _, a in ipairs(HANDS_UP) do
+                    if DoesAnimDictExist(a[1]) then
+                        RequestAnimDict(a[1])
+                        local limit = GetGameTimer() + 3000
+                        while not HasAnimDictLoaded(a[1]) and GetGameTimer() < limit do Wait(0) end
+                        if HasAnimDictLoaded(a[1]) then pose = a break end
+                    end
+                end
+                session.armsFree = true
+                local G = Config.Clothing.Gloves[sex]
+                for g = one or 1, one or #G.Starts do
+                    if session.stop or g < 1 or g > #G.Starts then break end
+                    local ok, err = pcall(function()
+                        dressBase(ped, sex)
+                        session.arms = nil
+                        wear(ped, Clothing.SlotByKey.arms, Clothing.GloveArms(sex, Config.Clothing.PhotoBase[sex].arms, g))
+                        if pose then
+                            TaskPlayAnim(ped, pose[1], pose[2], 8.0, 8.0, -1, 49, 0.0, false, false, false)
+                            Wait(400) -- a pose tem de estar parada antes de medir a mão
+                        end
+                        local target, dir = frame(cam, ped, 'gloves')
+                        local back = target - dir * 1.2
+                        local side = vec3(-dir.y, dir.x, 0.0) * 4.0
+                        wall = { back + side + vec3(0, 0, 4.0), back - side + vec3(0, 0, 4.0), back - side - vec3(0, 0, 4.0), back + side - vec3(0, 0, 4.0) }
+                        Wait(30)
+                        local shot = screenshot()
+                        if not shot then session.stop = true return end
+                        process(sex, 'gloves', g, shot, f.crop)
+                    end)
+                    if not ok then print(('[pvpfotos] %s gloves %d: ERRO %s'):format(sex, g, tostring(err))) end
+                end
+                ClearPedTasksImmediately(ped)
+                session.armsFree = false
             end
             SetEntityVisible(ped, false, false)
             end

@@ -13,7 +13,10 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <video id="intro" src="clutch.webm" poster="clutch.jpg" autoplay muted loop playsinline disablepictureinpicture></video>
+    <!-- Intro (toca uma vez: o "CLUTCH PVP" sai do C) e depois o loop, que começa no frame onde a intro acaba. -->
+    <video id="loop" poster="loop.jpg" muted loop playsinline preload="auto" disablepictureinpicture></video>
+    <video id="intro" muted playsinline preload="auto" disablepictureinpicture></video>
+    <audio id="sfx" src="intro.wav" preload="auto"></audio>
     <div class="vignette"></div>
 
     <div class="loader" id="loader" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">

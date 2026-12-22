@@ -2,13 +2,26 @@
 import { emitNui } from './hooks/useNui'
 import type { FriendsData, GameState, LobbyOpen, Match, PassData, Rank, Result, ShopData, ShopItem, LoadoutWeapon } from './types'
 
-const rank = (id: string, name: string, color: string, mmr: number, division: number, progress: number): Rank => ({
-  id, name, color, mmr, min: 0, division, divisionLabel: ['I', 'II', 'III'][division - 1], progress, toNext: 40,
-})
+// Os mesmos limites de shared/ranks.lua (sem divisões): o rank de exemplo sai sempre do MMR.
+export const MOCK_RANKS = [
+  { id: 'bronze', name: 'Bronze', color: '#c9824f', min: 0, max: 149 },
+  { id: 'silver', name: 'Prata', color: '#b9c6d3', min: 150, max: 349 },
+  { id: 'gold', name: 'Ouro', color: '#f2c14e', min: 350, max: 599 },
+  { id: 'platinum', name: 'Platina', color: '#4fd1c5', min: 600, max: 899 },
+  { id: 'diamond', name: 'Diamante', color: '#7b8cff', min: 900, max: 1249 },
+  { id: 'emerald', name: 'Esmeralda', color: '#3ddc84', min: 1250, max: 1649 },
+  { id: 'master', name: 'Mestre', color: '#d56bff', min: 1650 },
+]
+export const rankOf = (mmr: number): Rank => {
+  const r = [...MOCK_RANKS].reverse().find(x => mmr >= x.min) ?? MOCK_RANKS[0]
+  return r.max === undefined ? { ...r, mmr, progress: 1 } : { ...r, mmr, progress: (mmr - r.min) / (r.max + 1 - r.min), toNext: r.max + 1 - mmr }
+}
+/** Assinatura antiga dos exemplos: só o MMR conta. */
+const rank = (_id: string, _name: string, _color: string, mmr: number, ..._rest: number[]): Rank => rankOf(mmr)
 
 
 let data: LobbyOpen
-const PREVIEW_SKIP_NAME = ['resultado', 'aba'].some(k => new URLSearchParams(window.location.search).has(k))
+const PREVIEW_SKIP_NAME = ['resultado', 'aba', 'emblemas'].some(k => new URLSearchParams(window.location.search).has(k))
 
 /** Simula as respostas do servidor no browser: procura → partida → banimentos. */
 const skin = (weapon: string, weaponLabel: string, theme: string, label: string, rarity: string, color: string, price: number, owned = false): ShopItem =>
@@ -280,13 +293,29 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
   } else if (event === 'ranking:get') {
     const names = ['Nyx', 'Vortex', 'Kaze', 'Sara', 'Duarte', 'Miguel', 'Rafa', 'Inês', 'Leo', 'Bruno', 'Marta', 'Zé', 'Hugo', 'Rita']
     const top = names.map((name, i) => {
-      const mmr = 2950 - i * 140
+      const mmr = 1980 - i * 118
       const tier = mmr >= 2800 ? ['master', 'Mestre', '#d05cff'] : mmr >= 2400 ? ['emerald', 'Esmeralda', '#34d17d'] : mmr >= 2000 ? ['diamond', 'Diamante', '#7d8cff'] : ['platinum', 'Platina', '#46c1c4']
       return { position: i + 1, name, mmr, wins: 60 - i * 3, losses: 20 + i, rank: rank(tier[0], tier[1], tier[2], mmr, 1 + (i % 3), 0.5) }
     })
-    return { ok: true, top, me: { ...top[0], position: 87, name: 'Tomás', mmr: data.profile.mmr, self: true }, profile: data.profile, season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 } } as Result
+    return { ok: true, top, me: { ...top[0], position: 87, name: 'Tomás', mmr: data.profile.mmr, rank: rankOf(data.profile.mmr), self: true }, profile: data.profile, season: { id: 2, name: 'Temporada 2', endsIn: 41 * 86400 } } as Result
   } else if (event === 'loadout:get') {
     return { ok: true, weapons: mockLoadout, maxLevel: 10 } as Result
+  } else if (event === 'tournament:rename') { // mudar o nome da equipa (no jogo o servidor valida e grava)
+    const nome = String(payload.nome ?? '').trim().replace(/\s+/g, ' ')
+    if (nome.length < 3 || nome.length > 24) return { ok: false, error: 'O nome tem de ter entre 3 e 24 caracteres.' }
+    return { ok: true, message: `A tua equipa chama-se agora ${nome}.` }
+  } else if (event === 'tournament:stats') { // Estatísticas do torneio (só staff): dados de exemplo
+    const P = (name: string, teamName: string, matches: number, wins: number, kills: number, deaths: number, assists: number, headshots: number, damage: number, mvps: number) =>
+      ({ name, teamName, matches, wins, kills, deaths, assists, headshots, damage, mvps, kd: Math.round((kills / Math.max(1, deaths)) * 100) / 100,
+        hsPct: kills ? Math.round((headshots / kills) * 100) : 0, avgDamage: Math.round(damage / matches) })
+    const players = [P('Nyx', 'Clutch Kings', 3, 2, 31, 14, 6, 17, 4210, 2), P('Vortex', 'Clutch Kings', 3, 2, 22, 17, 9, 8, 3330, 1),
+      P('Leo', 'Flick Masters', 2, 1, 19, 11, 3, 12, 2650, 1), P('Bruno', 'Flick Masters', 2, 1, 11, 15, 7, 3, 1980, 0),
+      P('Kaze', 'Headhunters', 2, 1, 16, 9, 4, 9, 2240, 1), P('Sara', 'Headhunters', 2, 1, 9, 12, 8, 2, 1500, 0),
+      P('Duarte', 'Os Brabos', 1, 0, 7, 8, 1, 4, 1010, 0), P('Miguel', 'Os Brabos', 1, 0, 3, 9, 2, 1, 640, 0)]
+    const by = (f: keyof typeof players[number], min?: (p: typeof players[number]) => boolean) => [...players].filter(min ?? (() => true)).sort((a, b) => (b[f] as number) - (a[f] as number)).slice(0, 5)
+    return { ok: true, stats: { tournament: 'Clutch PvP · Torneio Oficial 2v2', players, kdMin: 2, hsMin: 10,
+      teams: [{ id: 1, name: 'Clutch Kings', kills: 53, deaths: 31, kd: 1.71 }, { id: 2, name: 'Flick Masters', kills: 30, deaths: 26, kd: 1.15 }],
+      tops: { kills: by('kills'), kd: by('kd', p => p.matches >= 2), headshots: by('headshots'), hsPct: by('hsPct', p => p.kills >= 10), damage: by('damage'), mvps: by('mvps', p => p.mvps > 0) } } } as Result
   } else if (event === 'tournament:loadoutGet') { // Loadout do torneio: armas do torneio, tudo desbloqueado
     const ids = ['pistol50', 'specialcarbine', 'bullpuprifle', 'specialcarbine_mk2', 'bullpuprifle_mk2', 'advancedrifle']
     const labels: Record<string, string> = { pistol50: 'Pistola .50', specialcarbine: 'Carabina Especial', bullpuprifle: 'Bullpup Rifle',
@@ -351,6 +380,11 @@ export function mockRun(event: string, payload: Record<string, unknown>): Result
     if (code.endsWith('-refund')) return { ok: false, error: 'Esta compra foi reembolsada ou cancelada.' }
     if (code.endsWith('-wait')) return { ok: false, error: 'Este pagamento ainda não está concluído na Tebex. Tenta daqui a uns minutos.' }
     return { ok: true, message: 'Código resgatado: recebeste 1100 Coins.', coins: 3550 } as Result
+  } else if (event === 'vip:offer') {
+    const pids = ['cloth:m:torso_1:2', 'cloth:m:torso_1:4', 'cloth:m:torso_1:7', 'cloth:m:torso_1:9', 'cloth:m:pants_1:5', 'cloth:m:pants_1:6', 'cloth:m:pants_1:9', 'cloth:m:torso_1:38', 'cloth:m:torso_1:3', 'cloth:m:shoes_1:7']
+    const colors = ['#b9bec7', '#58d878', '#5b9dff', '#bd7bff', '#ffb938']
+    const skins = ['advancedrifle_boiler', 'advancedrifle_coin', 'advancedrifle_gala', 'assaultsmg_ember', 'assaultsmg_field', 'assaultsmg_rally', 'assaultsmg_sunken', 'advancedrifle_heirloom']
+    return { ok: true, vip: mockVip, showcase: { clothes: pids.map((id, i) => ({ id, color: colors[i % 5] })), skins: skins.map((s, i) => ({ icon: `skins/icons/${s}.webp`, color: colors[(i + 2) % 5] })) } } as Result
   } else if (event === 'vip:get') {
     return { ok: true, vip: mockVip } as Result
   } else if (event === 'vip:buy') {
@@ -573,9 +607,9 @@ export function loadMock() {
       name: 'Jogador #1',
       needsName: !PREVIEW_SKIP_NAME, // pré-visualizações do Ranking (?resultado, ?aba=ranking) saltam o nome
       coins: 2450,
-      mmr: 1340,
-      rank: rank('gold', 'Ouro', '#e6b84a', 1340, 2, 0.4),
-      stats: { wins: 48, losses: 31, kills: 812, deaths: 604, assists: 210, matches: 79, bestStreak: 7, peakMmr: 1410, winRate: 60.8, kd: 1.34 },
+      mmr: 420,
+      rank: rankOf(420),
+      stats: { wins: 48, losses: 31, kills: 812, deaths: 604, assists: 210, matches: 79, bestStreak: 7, peakMmr: 465, winRate: 60.8, kd: 1.34 },
     },
     party: {
       id: 1,
@@ -592,15 +626,7 @@ export function loadMock() {
       { id: '2v2', label: '2v2', teamSize: 2, description: 'Dupla contra dupla. Comunicação e trocas rápidas decidem cada ronda.' },
       { id: '5v5', label: '5v5', teamSize: 5, description: 'Atacantes contra defensores, escolha e banimento de mapas, primeira equipa a 4 rondas vence.' },
     ],
-    ranks: [
-      { id: 'bronze', name: 'Bronze', color: '#b8784a', min: 0, max: 799 },
-      { id: 'silver', name: 'Prata', color: '#b4bec8', min: 800, max: 1199 },
-      { id: 'gold', name: 'Ouro', color: '#e6b84a', min: 1200, max: 1599 },
-      { id: 'platinum', name: 'Platina', color: '#46c1c4', min: 1600, max: 1999 },
-      { id: 'diamond', name: 'Diamante', color: '#7d8cff', min: 2000, max: 2399 },
-      { id: 'emerald', name: 'Esmeralda', color: '#34d17d', min: 2400, max: 2799 },
-      { id: 'master', name: 'Mestre', color: '#d05cff', min: 2800 },
-    ],
+    ranks: MOCK_RANKS,
   }
 
   const members = data.party.members.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, rank: m.rank }))
@@ -629,7 +655,7 @@ export function loadMock() {
 // Pré-visualização: K simula a minha morte e mostra o relatório de combate (no jogo vem do servidor).
 window.addEventListener('keydown', e => {
   if (e.key !== 'k' || !mockGame) return
-  const r = { id: 'gold', name: 'Ouro', color: '#e6b84a', mmr: 1480, division: 3, divisionLabel: 'III', progress: 0.4 }
+  const r = rankOf(1480)
   emitNui('game:spectate', { name: 'Kaze' })
   emitNui('game:combat', {
     killedBy: { name: 'Nyx', mmr: 1480, rank: r, weapon: 'specialcarbine' },
@@ -702,6 +728,32 @@ function mockTournament() {
   type M = { id: number; round: number; position: number; a?: number; b?: number; winner?: number; scoreA?: number; scoreB?: number; state: string; third: boolean }
   const m = (id: number, round: number, position: number, a?: number, b?: number, winner?: number, sa?: number, sb?: number, state = 'pendente', third = false): M =>
     ({ id, round, position, a, b, winner, scoreA: sa, scoreB: sb, state, third })
+  // ?torneio=grande: 24 equipas (bracket de 32 com 8 byes), 1.ª ronda a meio, um jogo ao vivo.
+  if (mode === 'grande') {
+    const names24 = ['Clutch Kings', 'Headhunters', 'Os Brabos', 'Last Round', 'Flick Masters', 'Zona Norte', 'Sem Plano', 'Night Owls',
+      'Equipa Vortex', 'Raiders', 'Lobos', 'Fénix', 'Os Tugas', 'Tiro Certo', 'Bala Perdida', 'Sniper Bros', 'Faca na Liga', 'Porto Boys',
+      'Lisboa Squad', 'Os Fantasmas', 'Dupla Fatal', 'Kings 2', 'Mira Laser', 'Os Calmos']
+    const teams24 = names24.map((name, i) => ({ id: i + 1, name, seed: i + 1, self: i === 2, players: [{ name: `J${i * 2 + 1}`, linked: true }, { name: `J${i * 2 + 2}`, linked: true }] }))
+    let order = [1, 2]
+    while (order.length < 32) { const n: number[] = []; for (const s of order) { n.push(s, order.length * 2 + 1 - s) } order = n }
+    let id = 0
+    const r1 = Array.from({ length: 16 }, (_, p) => {
+      const a = order[p * 2], b = order[p * 2 + 1]
+      id++
+      if (b > 24) return m(id, 1, p + 1, a, undefined, a, undefined, undefined, 'bye')
+      if (p % 3 === 0) return m(id, 1, p + 1, a, b, a, 6, 2, 'terminado')
+      if (p === 5) return m(id, 1, p + 1, a, b, undefined, undefined, undefined, 'a_jogar')
+      return m(id, 1, p + 1, a, b, undefined, undefined, undefined, 'pronto')
+    })
+    const later = (round: number, count: number) => Array.from({ length: count }, (_, p) => m(++id, round, p + 1))
+    const rounds = [r1, later(2, 8), later(3, 4), later(4, 2), later(5, 1)]
+    const labels = ['Ronda 1', 'Oitavos de final', 'Quartos de final', 'Meias-finais', 'Final']
+    const liveId = r1[5].id
+    return { ok: true, tournament: { ...base, teams: teams24, mine: 3, state: 'a_decorrer', rounds: rounds.map((ms, i) => ({ round: i + 1, label: labels[i], matches: ms })),
+      third: m(++id, 5, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: false, canWatch: new URLSearchParams(window.location.search).get('caster') === '1',
+      live: { id: liveId, a: r1[5].a ? names24[r1[5].a - 1] : '?', b: r1[5].b ? names24[r1[5].b - 1] : '?', playing: true, scoreA: 3, scoreB: 2, round: 6 },
+      lives: [{ id: liveId, a: r1[5].a ? names24[r1[5].a - 1] : '?', b: r1[5].b ? names24[r1[5].b - 1] : '?', playing: true, scoreA: 3, scoreB: 2, round: 6 }] } }
+  }
   if (mode === 'podio') {
     const r1 = [m(1, 1, 1, 1, 8, 1, 13, 4, 'terminado'), m(2, 1, 2, 4, 5, 4, 13, 11, 'terminado'), m(3, 1, 3, 2, 7, 2, 13, 6, 'terminado'), m(4, 1, 4, 3, 6, 3, 13, 9, 'terminado')]
     const r2 = [m(5, 2, 1, 1, 4, 1, 13, 10, 'terminado'), m(6, 2, 2, 2, 3, 3, 9, 13, 'terminado')]
@@ -718,7 +770,7 @@ function mockTournament() {
     { round: 1, label: 'Quartos de final', matches: r1 }, { round: 2, label: 'Meias-finais', matches: r2 }, { round: 3, label: 'Final', matches: r3 },
   ], third: m(8, 3, 1, undefined, undefined, undefined, undefined, undefined, 'pendente', true), podium: false, next: r2[1],
   live: { id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 },
-  lives: [{ id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 }], canWatch: true } }
+  lives: [{ id: 5, a: 'Clutch Kings', b: 'Flick Masters', playing: true, scoreA: 4, scoreB: 3, round: 8 }], canWatch: true, canStats: true } }
 }
 
 /** Caster a assistir a P5 (botão "Assistir" na aba Torneio, ou ?espectar=1 / ?espectar=livre no browser). */
@@ -827,6 +879,33 @@ if (new URLSearchParams(window.location.search).get('jogo') === 'compra') setTim
   setTimeout(() => emitNui('game:buy', true), 300)
 }, 1200)
 
+// Pré-visualização do TAB: ?jogo=tab (5v5 a meio da ronda, com mortos, um que saiu e ranks variados; a tabela fica aberta).
+// &lado=defenders põe-te nos defensores; &tabtorneio=1 mostra a versão do torneio (sem dinheiro).
+if (new URLSearchParams(window.location.search).get('jogo') === 'tab') setTimeout(() => {
+  const q = new URLSearchParams(window.location.search)
+  const ranks = [rank('bronze', 'Bronze', '#c98a5a', 420, 2, .4), rank('silver', 'Prata', '#c4ced8', 820, 3, .7), rank('gold', 'Ouro', '#e6b84a', 1372, 2, .55),
+    rank('platinum', 'Platina', '#5fd4c4', 1720, 1, .2), rank('diamond', 'Diamante', '#7ab8ff', 2140, 1, .3), rank('master', 'Mestre', '#ff6b8a', 2900, 1, 1)]
+  const pl = (id: number, name: string, k: number, d: number, a: number, alive: boolean, money: number, r: number, left = false) =>
+    ({ id, name, avatar: id % 2 ? 'https://cdn.discordapp.com/embed/avatars/' + (id % 6) + '.png' : undefined, alive, left, kills: k, deaths: d, assists: a, money, rank: ranks[r] })
+  startMockGame()
+  const mine = (q.get('lado') === 'defenders' ? 'defenders' : 'attackers') as 'attackers' | 'defenders'
+  const atk = [pl(1, 'Tomás', 14, 6, 3, true, 4350, 2), pl(12, 'Rafa_Clutch', 11, 8, 5, false, 1200, 3), pl(15, 'Inês', 9, 9, 7, true, 2850, 1),
+    pl(4, 'Kaze', 6, 10, 2, true, 3900, 0), pl(20, 'xX_Leonardo_Xx', 4, 11, 4, false, 650, 4)]
+  const def = [pl(30, 'Nyx', 13, 7, 2, true, 3400, 5), pl(31, 'Vortex', 10, 9, 6, false, 2100, 2), pl(32, 'Duarte', 8, 10, 3, true, 4100, 3),
+    pl(33, 'Sara', 7, 11, 8, true, 1900, 1), pl(34, 'Miguel', 2, 6, 1, false, 0, 0, true)]
+  const tour = q.get('tabtorneio') === '1'
+  mockGame = {
+    ...mockGame, phase: 'live', timeLeft: 600, round: 15, score: { attackers: 8, defenders: 6 }, myTeam: mine, myId: mine === 'attackers' ? 1 : 32,
+    teams: { attackers: atk, defenders: def }, economy: { ...mockGame.economy, canBuy: false },
+    ...(tour ? { mode: '5v5', roundsToWin: 6, round: 9, score: { attackers: 4, defenders: 4 },
+      tournament: { regulation: 10, half: 5, toWin: 6, overtime: false, otRound: false, pistol: false, matchpoint: { attackers: false, defenders: false } } } : {}),
+  }
+  emitNui('game:state', mockGame)
+  emitNui('game:vitals', { hp: 74, armour: 50, clip: 23, reserve: 90 })
+  emitNui('game:slot', 'pistol')
+  setTimeout(() => emitNui('game:scoreboard', true), 300)
+}, 1200)
+
 // Pré-visualização do ecrã final: ?resultado=vitoria (sobe de Prata III para Ouro I) ou ?resultado=derrota
 // (desce de Platina I para Ouro III); &t=ms congela a animação da barra do rank nesse instante.
 const mockResultKind = new URLSearchParams(window.location.search).get('resultado')
@@ -835,17 +914,17 @@ if (mockResultKind) {
     if (!data) return
     clearInterval(wait)
     const win = mockResultKind !== 'derrota'
-    const full = (r: Rank, min: number, toNext: number) => ({ ...r, min, toNext })
-    const before = win ? full(rank('silver', 'Prata', '#b4bec8', 742, 3, 0.9), 500, 8) : full(rank('platinum', 'Platina', '#46c1c4', 1012, 1, 0.14), 1000, 72)
-    const after = win ? full(rank('gold', 'Ouro', '#e6b84a', 775, 1, 0.3), 750, 59) : full(rank('gold', 'Ouro', '#e6b84a', 992, 3, 0.9), 750, 8)
+    // Mesma conta que o servidor (Game.MmrBreakdown + Ranks.Performance): vitória 135 → 175 (Bronze → Prata), derrota 610 → 599 (Platina → Ouro).
+    const before = rankOf(win ? 135 : 610)
+    const after = rankOf(win ? 175 : 599)
     const players = ['Tomás', 'Rafa', 'Inês', 'Kaze', 'Leo'].map((name, i) => ({ id: i === 0 ? 1 : 40 + i, name, alive: true, kills: 7 - i, deaths: 3 + i % 2, assists: i, money: 0, mvp: win && i === 0 }))
     const enemies = ['Nyx', 'Vortex', 'Duarte', 'Sara', 'Miguel'].map((name, i) => ({ id: 60 + i, name, alive: true, kills: 5 - i, deaths: 4, assists: 1, money: 0, mvp: !win && i === 0 }))
     emitNui('game:result', {
       won: win, winner: win ? 'attackers' : 'defenders', myTeam: 'attackers', score: win ? { attackers: 13, defenders: 9 } : { attackers: 8, defenders: 13 },
       map: 'Pedreira', mode: '5v5', mmrBefore: before.mmr, mmrAfter: after.mmr, rankBefore: before, rank: after,
       mmrLines: win
-        ? [{ label: 'Vitória', value: 25 }, { label: 'Abates ({0})', arg: 7, value: 7 }, { label: 'MVP da partida', value: 3 }, { label: 'Limite do bónus ({0})', arg: 8, value: -2 }]
-        : [{ label: 'Derrota', value: -20 }],
+        ? [{ label: 'Vitória', value: 28 }, { label: 'Abates ({0})', arg: 7, value: 7 }, { label: 'Assistências ({0})', arg: 2, value: 1 }, { label: 'Headshots ({0})', arg: 4, value: 1 }, { label: 'Dano ({0})', arg: 1284, value: 2 }, { label: 'MVP da partida', value: 4 }, { label: 'Acima da média da equipa', value: 3 }, { label: 'Limite do bónus ({0})', arg: 12, value: -6 }]
+        : [{ label: 'Derrota', value: -20 }, { label: 'Abates ({0})', arg: 4, value: 4 }, { label: 'Assistências ({0})', arg: 3, value: 1 }, { label: 'Dano ({0})', arg: 702, value: 1 }, { label: 'Acima da média da equipa', value: 3 }],
       stats: win ? { kills: 7, deaths: 3, assists: 2, headshots: 4, damage: 1284, mvp: true } : { kills: 4, deaths: 6, assists: 3, headshots: 1, damage: 702, mvp: false },
       xp: win ? 250 : 100,
       drops: win ? mockDrops(2) : undefined,

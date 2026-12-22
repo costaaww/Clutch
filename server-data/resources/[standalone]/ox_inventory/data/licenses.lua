@@ -1,0 +1,2 @@
+-- Sem licenças.
+return {}

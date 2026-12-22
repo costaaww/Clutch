@@ -974,3 +974,19 @@ end, false)
 
 print(('[pvp] painel de administração: %sadmin (dispositivos emparelhados%s)'):format(Screens.SiteUrl(),
     #ownerPids() > 0 and (' e IPs das contas ' .. table.concat(ownerPids(), ', ')) or ''))
+
+-- Para o bot do Discord (server/discord_bot.js, mensagem de estado no canal pvp_status_canal): contagens, partidas a
+-- decorrer, há quanto tempo o pvp está ligado, restart agendado e se a entrada está só para a staff.
+exports('serverStatus', function()
+    local matches = {}
+    for _, m in ipairs(Game.List()) do
+        local playing = 0
+        for _, pl in ipairs(m.players) do if not pl.left then playing = playing + 1 end end
+        matches[#matches + 1] = { mode = m.mode, map = m.map, round = m.round, phase = m.phase,
+            a = m.score and m.score.attackers or 0, d = m.score and m.score.defenders or 0, players = playing, spectators = m.spectators }
+    end
+    local restart = Restart and Restart.State() or nil
+    return { counts = liveCounts(), max = GetConvarInt('sv_maxclients', 48), connected = GetNumPlayerIndices(), matches = matches,
+        uptime = now() - startedAt, restartAt = restart and restart.at or nil,
+        staffOnly = GetConvar('pvp_whitelist_staffonly', '0') == '1', reopen = GetConvar('pvp_whitelist_reopen', '') }
+end)

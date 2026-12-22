@@ -94,21 +94,44 @@ function Ffa.Spawn(count, src)
         cx = F.Center.x, cy = F.Center.y, radius = r }
 end
 
---- Armas do Loadout (todas, com os acessórios equipados), entregues pelo servidor.
-local function giveWeapons(src)
+--- Arma que o jogador escolheu na NUI do FFA (TAB): uma das armas das partidas, nunca a faca.
+local function pickWeapon(id)
+    local w = type(id) == 'string' and Weapons.ById[id]
+    if w and w.category ~= 'melee' then return w end
+    return Weapons.ById[F.DefaultWeapon] or Weapons.ById[Weapons.Default]
+end
+
+--- Entrega a arma escolhida (com os acessórios equipados no Loadout) e a faca, e põe-na na mão.
+-- armour: só no spawn (trocar de arma a meio não enche o colete).
+local function giveWeapons(src, armour)
     local ped = GetPlayerPed(src)
-    if ped == 0 then return end
+    local st = players[src]
+    if ped == 0 or not st then return end
+    local w, knife = pickWeapon(st.weapon), Weapons.ById[Weapons.Knife]
     RemoveAllPedWeapons(ped, true)
-    for _, w in ipairs(Weapons.List) do
-        GiveWeaponToPed(ped, w.hashKey, w.ammo or 0, false, w.id == Weapons.Default)
-        for _, component in ipairs(PVP.WeaponComponents(src, w.id)) do GiveWeaponComponentToPed(ped, w.hashKey, component) end
-    end
-    SetPedArmour(ped, F.Armour or 0)
+    if knife then GiveWeaponToPed(ped, knife.hashKey, 0, false, false) end
+    GiveWeaponToPed(ped, w.hashKey, w.ammo or 0, false, true)
+    for _, component in ipairs(PVP.WeaponComponents(src, w.id)) do GiveWeaponComponentToPed(ped, w.hashKey, component) end
+    SetCurrentPedWeapon(ped, w.hashKey, true)
+    if armour then SetPedArmour(ped, F.Armour or 0) end
+end
+
+local function pvpName(id) local p = PVP.Players[id] return p and p.name or GetPlayerName(id) or ('#' .. id) end
+
+-- Nomes de quem está no FFA, para o client de quem mata mostrar logo o "Mataste X" (sem esperar pelo servidor).
+local function shareNames(src, gone)
+    local mine = { [src] = gone and false or pvpName(src) }
+    for id in pairs(players) do if id ~= src then TriggerClientEvent('pvp:ffa:names', id, mine) end end
+    if gone then return end
+    local all = {}
+    for id in pairs(players) do all[id] = pvpName(id) end
+    TriggerClientEvent('pvp:ffa:names', src, all)
 end
 
 local function enter(src)
     local p = PVP.Players[src]
     players[src] = { joinedAt = os.time() }
+    shareNames(src)
     SetPlayerRoutingBucket(src, F.Bucket)
     TriggerClientEvent('pvp:ffa:start', src, { spawn = Ffa.Spawn(Ffa.Count(), src), skin = PVP.WithDefaultClothes(p and p.skin),
         bounds = Ffa.Bounds(), center = F.Center, respawn = F.RespawnSeconds })
@@ -116,16 +139,20 @@ end
 
 --- Sai do FFA. toLobby: volta ao bucket do lobby (não quando sai do jogo).
 -- Rádio no FFA (pedido do Antonio, 20/12): o grupo (party) fala entre si pela rádio do pma-voice, como numa
--- partida. Canal = RadioBase + id do grupo; quem está sozinho fica sem canal. O canal só aceita quem está no FFA
+-- partida. Canal = RadioBase + id do grupo; quem está sozinho fica numa rádio só sua. O canal só aceita quem está no FFA
 -- nesse grupo (addChannelCheck), para ninguém entrar na rádio dos outros pedindo o canal no client.
 local RADIO_BASE = F.RadioBase or 900000
 local radioChecks = {} -- [canal] = true
 
 local function voiceReady() return GetResourceState('pma-voice') == 'started' end
 
+local SOLO_BASE = F.SoloRadioBase or 1900000
+
+-- Sem grupo (pedido do Antonio, 21/12): cada um fica numa rádio só sua (SoloRadioBase + id do jogador), para poder
+-- carregar na tecla da rádio e fazer a animação; ninguém o ouve.
 function Ffa.RadioChannel(src)
     local party = Party and Party.Get and Party.Get(src)
-    if not party or #(party.members or {}) < 2 then return 0 end
+    if not party or #(party.members or {}) < 2 then return SOLO_BASE + src end
     return RADIO_BASE + party.id
 end
 
@@ -146,6 +173,7 @@ local function leave(src, dropped)
     local st = players[src]
     if not st then return end
     players[src] = nil
+    shareNames(src, true)
     if dropped then return end
     -- Sai da rádio do FFA (numa partida a seguir, o Game.Start põe a da equipa).
     if st.radio and st.radio ~= 0 and voiceReady() and not Game.PlayerState(src) then exports['pma-voice']:setPlayerRadio(src, 0) end
@@ -183,11 +211,22 @@ CreateThread(function()
     end
 end)
 
--- O client nasceu (entrada ou respawn): entrega as armas.
-RegisterNetEvent('pvp:ffa:spawned', function()
+-- O client nasceu (entrada ou respawn): entrega a arma escolhida.
+RegisterNetEvent('pvp:ffa:spawned', function(weapon)
     local src = source
     if not players[src] or not Utils.Throttle(src, 'ffa:spawned', 1000) then return end
-    giveWeapons(src)
+    players[src].weapon = pickWeapon(weapon).id
+    giveWeapons(src, true)
+end)
+
+-- Escolha de arma na NUI (TAB): vivo troca já; morto fica para o próximo spawn.
+RegisterNetEvent('pvp:ffa:weapon', function(weapon)
+    local src = source
+    local st = players[src]
+    if not st or not Utils.Throttle(src, 'ffa:weapon', 500) then return end
+    st.weapon = pickWeapon(weapon).id
+    local ped = GetPlayerPed(src)
+    if ped ~= 0 and GetEntityHealth(ped) > 0 then giveWeapons(src, false) end
 end)
 
 -- O client morreu (ou saiu da zona): novo ponto de spawn.
@@ -208,7 +247,7 @@ RegisterNetEvent('pvp:ffa:died', function(killer, headshot, zone)
     if killer == src or not players[killer] then return TriggerClientEvent('pvp:ffa:killedBy', src, { cause = 'other' }) end
     headshot = headshot == true
     TriggerClientEvent('pvp:ffa:killedBy', src, { cause = 'player', killer = name(killer), headshot = headshot })
-    TriggerClientEvent('pvp:ffa:kill', killer, { victim = name(src), headshot = headshot })
+    TriggerClientEvent('pvp:ffa:kill', killer, { id = src, victim = name(src), headshot = headshot })
 end)
 
 AddEventHandler('playerDropped', function() leave(source, true) end)
