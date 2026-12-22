@@ -117,7 +117,7 @@ else
         enablekeys = json.decode(GetConvar('inventory:enablekeys', '[249]')),
         aimedfiring = GetConvarBool('inventory:aimedfiring', false),
         giveplayerlist = GetConvarBool('inventory:giveplayerlist', false),
-        weaponanims = GetConvarBool('inventory:weaponanims', true),
+        weaponanims = GetConvarBool('inventory:weaponanims', false), -- sem animação: a arma aparece e guarda-se logo
         itemnotify = GetConvarBool('inventory:itemnotify', true),
         weaponnotify = GetConvarBool('inventory:weaponnotify', true),
         imagepath = GetConvar('inventory:imagepath', 'nui://ox_inventory/web/images'),
