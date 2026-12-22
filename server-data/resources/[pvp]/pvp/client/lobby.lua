@@ -491,9 +491,16 @@ local function sceneLoop()
     end
 end
 
+-- Cada entrada tem um número. Entrar espera vários segundos pela cena, e entretanto o jogador pode já ter ido para a
+-- Ruína ou para uma partida: sem isto, no fim da espera ligava-se na mesma a câmara e o clima do lobby.
+local visit = 0
+
 function Lobby.Enter(members)
     if Lobby.open then return end
     Lobby.open = true
+    visit = visit + 1
+    local mine = visit
+    local function left() return mine ~= visit or not Lobby.open end
     -- Silencia o som do mundo (vento, cidade, trânsito); os sons de interface continuam (ex.: pré-ouvir o som de kill).
     StartAudioScene('CHARACTER_CHANGE_IN_SKY_SCENE')
     -- O topo da Maze Bank (z 326) tem o vento forte de altitude do GTA, que a cena acima não cortava: vento a 0 m/s
@@ -504,7 +511,8 @@ function Lobby.Enter(members)
 
     if not IsScreenFadedOut() then
         DoScreenFadeOut(250)
-        while not IsScreenFadedOut() do Wait(0) end
+        while not IsScreenFadedOut() and not left() do Wait(0) end
+        if left() then return end
     end
 
     local ped, o = PlayerPedId(), cfg.Origin
@@ -532,10 +540,12 @@ function Lobby.Enter(members)
     while (not HasCollisionLoadedAroundEntity(ped) or not IsNewLoadSceneLoaded()) and GetGameTimer() < timeout do
         DoScreenFadeOut(0) -- o ESX faz fade-in no fim do spawn; mantém preto até a câmara do lobby estar pronta
         Wait(0)
+        if left() then return end -- Lobby.Leave já parou o carregamento
     end
     NewLoadSceneStop()
     ClearFocus()
     Wait(250) -- um pouco de margem para as texturas HD acabarem de entrar
+    if left() then return end
 
     SetOverrideWeather(cfg.Weather)
     mainCam = createCam(cfg.Camera, vec3(o.x, o.y, slotPosition(1).z))
@@ -550,6 +560,8 @@ end
 function Lobby.Leave()
     if not Lobby.open then return end
     Lobby.open = false
+    NewLoadSceneStop() -- se ainda estava a carregar a cena
+    ClearFocus()
     StopAudioScene('CHARACTER_CHANGE_IN_SKY_SCENE')
     StopAudioScene('FBI_HEIST_H5_MUTE_AMBIENCE_SCENE')
     StopAudioScene('MP_LEADERBOARD_SCENE')

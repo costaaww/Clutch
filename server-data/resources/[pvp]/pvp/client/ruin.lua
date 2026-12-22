@@ -155,6 +155,8 @@ local function moveTo(pos, revive, onArrive)
     local timeout = GetGameTimer() + 4000
     while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < timeout do Wait(0) end
     SetEntityHeading(ped, (pos.h or 0.0) + 0.0)
+    SetGameplayCamRelativeHeading(0.0) -- câmara atrás do jogador
+    SetGameplayCamRelativePitch(0.0, 1.0)
     FreezeEntityPosition(ped, false)
     DoScreenFadeIn(400)
     return ped
@@ -695,6 +697,7 @@ local function frameLoop()
         end
         HideHudComponentThisFrame(19)
         HideHudComponentThisFrame(20)
+        Game.HideRadarBars() -- a vida e o colete estão no HUD da NUI
         if Ruin.Screen() or IsNuiFocused() then DisableControlAction(0, CHAT_CONTROL, true) end -- a escrever noutro ecrã, o T não abre o chat
         DisableControlAction(0, INFO_CONTROL, true)
         if not dead and not Ruin.Screen() then

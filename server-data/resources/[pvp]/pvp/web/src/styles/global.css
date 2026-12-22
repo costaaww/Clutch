@@ -2671,7 +2671,7 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 
 /* A minha vida, o colete e as mortes seguidas, e o killfeed. */
 /* Só as barras, em baixo e um pouco à direita do centro: colete por cima da vida, inclinadas como no HUD das partidas. */
-.rx-stats { position: absolute; left: 60%; bottom: 32px; width: 280px; }
+.rx-stats { position: absolute; right: 28px; bottom: 36px; width: 280px; }
 .rx-stat { position: relative; height: 10px; overflow: hidden; transform: skewX(-14deg); background: rgba(0, 0, 0, .35); box-shadow: 0 1px 4px rgba(0, 0, 0, .45); --bar: #f2f4f7; }
 .rx-stat i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar); transition: width .15s linear; }
 .rx-stat.armour { height: 6px; margin-bottom: 6px; --bar: #3fc4d8; }

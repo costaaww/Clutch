@@ -584,6 +584,8 @@ local function hideRadarBars()
     end
 end
 
+Game.HideRadarBars = hideRadarBars -- também na Ruína (client/ruin.lua)
+
 -- Radar nas partidas tempestade: o do GTA, no sítio normal (sem mexer na posição nem no mapa grande).
 -- radarOpts começa com a config e /pvpradar muda-a em jogo para testar.
 local radarOpts = { zoom = Config.Storm.Minimap.Zoom or 0, ring = Config.Storm.Minimap.Ring or 'edge',
