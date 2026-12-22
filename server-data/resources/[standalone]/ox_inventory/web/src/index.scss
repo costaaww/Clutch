@@ -1443,7 +1443,7 @@ p {
 }
 
 .menu-option {
-  flex: 0 0 auto;
+  flex: 1 0 auto; // poucas opções esticam até ao fundo do painel; muitas mantêm a altura mínima e fazem scroll
   display: flex;
   align-items: center;
   justify-content: center;
