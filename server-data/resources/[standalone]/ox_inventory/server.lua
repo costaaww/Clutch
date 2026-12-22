@@ -629,10 +629,34 @@ RegisterCommand('convertinventory', function(source, args)
 end, true)
 
 
+---Os comandos recebem o ID fixo da conta (o do /id), com ou sem #, ou "me". Avisa e devolve nil se não estiver online.
+---@return number? source
+local function targetFromId(source, value)
+    if value == 'me' and source ~= 0 then return source end
+
+    local id = math.tointeger(tonumber((tostring(value or ''):gsub('^#', ''))))
+    local target = id and exports.pvp:sourceFromPid(id)
+
+    if target then return target end
+
+    if source == 0 then
+        print('Esse jogador não está online.')
+    else
+        TriggerClientEvent('pvp:notify', source, 'error', 'Esse jogador não está online.')
+    end
+end
+
+---Nos comandos que também abrem baús: um número (ou #número) é um jogador, o resto é o nome do inventário.
+local function inventoryFromId(source, value)
+    if value == 'me' or tostring(value):match('^#?%d+$') then return targetFromId(source, value) end
+
+    return value
+end
+
 lib.addCommand({ 'additem', 'giveitem' }, {
     help = 'Gives an item to a player with the given id',
     params = {
-        { name = 'target', type = 'playerId',                              help = 'The player to receive the item' },
+        { name = 'target', help = 'The player to receive the item' },
         { name = 'item',   type = 'string',                                help = 'The name of the item' },
         { name = 'count',  type = 'number',                                help = 'The amount of the item to give', optional = true },
         { name = 'type',   help = 'Sets the "type" metadata to the value', optional = true },
@@ -640,8 +664,9 @@ lib.addCommand({ 'additem', 'giveitem' }, {
     restricted = 'group.admin',
 }, function(source, args)
     local item = Items(args.item)
+    args.target = item and targetFromId(source, args.target)
 
-    if item then
+    if item and args.target then
         local inventory = Inventory(args.target) --[[@as OxInventory]]
         local count = args.count and math.max(args.count, 1) or 1
 
@@ -665,7 +690,7 @@ end)
 lib.addCommand('removeitem', {
     help = 'Removes an item to a player with the given id',
     params = {
-        { name = 'target', type = 'playerId',                                          help = 'The player to remove the item from' },
+        { name = 'target', help = 'The player to remove the item from' },
         { name = 'item',   type = 'string',                                            help = 'The name of the item' },
         { name = 'count',  type = 'number',                                            help = 'The amount of the item to take',    optional = true },
         { name = 'type',   help = 'Only remove items with a matching metadata "type"', optional = true },
@@ -673,8 +698,9 @@ lib.addCommand('removeitem', {
     restricted = 'group.admin',
 }, function(source, args)
     local item = Items(args.item)
+    args.target = item and targetFromId(source, args.target)
 
-    if item then
+    if item and args.target then
         local inventory = Inventory(args.target) --[[@as OxInventory]]
         local count = args.count and math.max(args.count, 1) or 1
 
@@ -698,7 +724,7 @@ end)
 lib.addCommand('setitem', {
     help = 'Sets the item count for a player, removing or adding as needed',
     params = {
-        { name = 'target', type = 'playerId',                                     help = 'The player to set the items for' },
+        { name = 'target', help = 'The player to set the items for' },
         { name = 'item',   type = 'string',                                       help = 'The name of the item' },
         { name = 'count',  type = 'number',                                       help = 'The amount of items to set',     optional = true },
         { name = 'type',   help = 'Add or remove items with the metadata "type"', optional = true },
@@ -706,8 +732,9 @@ lib.addCommand('setitem', {
     restricted = 'group.admin',
 }, function(source, args)
     local item = Items(args.item)
+    args.target = item and targetFromId(source, args.target)
 
-    if item then
+    if item and args.target then
         local inventory = Inventory(args.target) --[[@as OxInventory]]
         local count = args.count and math.max(args.count, 0) or 0
 
@@ -750,21 +777,25 @@ end)
 lib.addCommand('takeinv', {
     help = 'Confiscates the target inventory, to restore with /restoreinv',
     params = {
-        { name = 'target', type = 'playerId', help = 'The player to confiscate items from' },
+        { name = 'target', help = 'The player to confiscate items from' },
     },
     restricted = 'group.admin',
 }, function(source, args)
-    Inventory.Confiscate(args.target)
+    local target = targetFromId(source, args.target)
+
+    if target then Inventory.Confiscate(target) end
 end)
 
 lib.addCommand({ 'restoreinv', 'returninv' }, {
     help = 'Restores a previously confiscated inventory for the target',
     params = {
-        { name = 'target', type = 'playerId', help = 'The player to restore items to' },
+        { name = 'target', help = 'The player to restore items to' },
     },
     restricted = 'group.admin',
 }, function(source, args)
-    Inventory.Return(args.target)
+    local target = targetFromId(source, args.target)
+
+    if target then Inventory.Return(target) end
 end)
 
 lib.addCommand('clearinv', {
@@ -774,7 +805,9 @@ lib.addCommand('clearinv', {
     },
     restricted = 'group.admin',
 }, function(source, args)
-    Inventory.Clear(tonumber(args.invId) or args.invId == 'me' and source or args.invId)
+    local inv = inventoryFromId(source, args.invId)
+
+    if inv then Inventory.Clear(inv) end
 end)
 
 lib.addCommand('saveinv', {
@@ -794,7 +827,9 @@ lib.addCommand('viewinv', {
     },
     restricted = 'group.admin',
 }, function(source, args)
-    Inventory.InspectInventory(source, tonumber(args.invId) or args.invId)
+    local inv = inventoryFromId(source, args.invId)
+
+    if inv then Inventory.InspectInventory(source, inv) end
 end)
 
 lib.registerHook('ox_lib:setPlayerState', nil, {

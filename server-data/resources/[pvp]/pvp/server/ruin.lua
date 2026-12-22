@@ -212,6 +212,16 @@ local function sameSquad(a, b)
 end
 
 --- O menu da squad (J): a squad do lobby com quem está na Ruína, os convites e quem se pode convidar.
+--- "#12", "12" ou 12 → o jogador com esse ID permanente (o do /id), que é o único ID que se escreve ou mostra na Ruína.
+--- Devolve o source e o estado dele, ou nil, nil e a mensagem de erro. Tudo o que recebe um ID de jogador passa por aqui.
+function Ruin.Target(v)
+    local pid = math.tointeger(tonumber((tostring(v or ''):gsub('^#', ''))))
+    local src = pid and PVP.SourceFromPid(pid)
+    if not src then return nil, nil, 'Esse jogador não está online.' end
+    if not players[src] then return nil, nil, 'Esse jogador não está na Ruína.' end
+    return src, players[src]
+end
+
 local function squadPayload(src)
     local party = Party.Get(src)
     local members, inParty = {}, {}
@@ -638,15 +648,13 @@ lib.callback.register('pvp:ruin:squad:info', function(src)
     return { ok = true, squad = squadPayload(src) }
 end)
 
---- Convidar para a squad (no menu J, com o source da lista ou com o ID permanente).
+--- Convidar para a squad (no menu J, com o ID permanente).
 lib.callback.register('pvp:ruin:squad:invite', function(src, data)
     local st, err = guard(src, 'squad:invite', 500)
     if not st then return err end
     data = type(data) == 'table' and data or {}
-    local pid = math.tointeger(tonumber(data.pid))
-    local target = pid and PVP.SourceFromPid(pid) or math.tointeger(tonumber(data.target))
-    if not target or not PVP.Players[target] then return fail('Nenhum jogador online com esse id') end
-    if not players[target] then return fail('Esse jogador não está no mesmo modo que tu') end
+    local target, _, why = Ruin.Target(data.pid)
+    if not target then return fail(why) end
     local party = Party.Get(src)
     if party and #party.members >= R.SquadMax then return fail(('Squad já está com o número máximo de jogadores (%d)'):format(R.SquadMax)) end
     local theirs = Party.Get(target)
@@ -674,7 +682,7 @@ for action, partyAction in pairs({ leave = 'leave', kick = 'kick', owner = 'prom
         local st, err = guard(src, 'squad:' .. action, 500)
         if not st then return err end
         data = type(data) == 'table' and data or {}
-        local res = Party.Do(partyAction, src, { target = math.tointeger(tonumber(data.target)) })
+        local res = Party.Do(partyAction, src, { pid = math.tointeger(tonumber(data.pid)) or -1 })
         pushSquads()
         return res
     end)
@@ -728,10 +736,8 @@ lib.callback.register('pvp:ruin:crew:invite', function(src, data)
     if not c then return fail('Não estás numa crew.') end
     if me.role < SUBLEADER then return fail('Só o líder e os sub-líderes podem convidar.') end
     if crewSize(c) >= R.CrewMax then return fail(('A crew está cheia (%d membros).'):format(R.CrewMax)) end
-    local pid = math.tointeger(tonumber(type(data) == 'table' and data.pid))
-    local target = pid and PVP.SourceFromPid(pid)
-    local ts = target and players[target]
-    if not ts then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = Ruin.Target(type(data) == 'table' and data.pid)
+    if not target then return fail(why) end
     if target == src then return fail('Não te podes convidar a ti próprio.') end
     if crewOf[ts.identifier] then return fail('Esse jogador já está numa crew.') end
     crewInvites[ts.identifier] = crewInvites[ts.identifier] or {}

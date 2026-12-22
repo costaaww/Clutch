@@ -17,13 +17,7 @@ local function zoneLabel(st)
     return z and z.label or 'Mundo'
 end
 
---- "#12", "12" ou 12 → source do jogador com esse ID permanente que está na Ruína (e o estado dele).
-local function targetOf(v)
-    local pid = math.tointeger(tonumber((tostring(v or ''):gsub('^#', ''))))
-    local src = pid and PVP.SourceFromPid(pid)
-    if not src or not players[src] then return nil end
-    return src, players[src]
-end
+local targetOf = Ruin.Target
 
 local function itemArg(v)
     local name = type(v) == 'string' and v:lower() or ''
@@ -62,8 +56,8 @@ for _, it in ipairs(Ruin.ItemList) do itemList[#itemList + 1] = { name = it.name
 local Actions = {}
 
 function Actions.goTo(src, st, data)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     if target == src then return fail('Esse és tu.') end
     stopSpectate(src, st)
     local p = GetEntityCoords(GetPlayerPed(target))
@@ -71,8 +65,8 @@ function Actions.goTo(src, st, data)
 end
 
 function Actions.bring(src, st, data)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     if target == src then return fail('Esse és tu.') end
     if ts.dead then return fail('Esse jogador está morto.') end
     local ped = GetPlayerPed(src)
@@ -84,8 +78,8 @@ function Actions.bring(src, st, data)
 end
 
 function Actions.spectate(src, st, data)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     if target == src then return fail('Esse és tu.') end
     st.staffHidden, st.spectating = 'spectate', target
     SetPlayerRoutingBucket(src, R.Bucket)
@@ -107,24 +101,24 @@ function Actions.noclip(src, st, data)
 end
 
 function Actions.heal(_, _, data)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     if ts.dead then return fail('Esse jogador está morto. Usa reviver.') end
     TriggerClientEvent('pvp:ruin:staff:heal', target)
     return { ok = true, message = ('%s ficou com a vida e o colete cheios.'):format(ts.name) }
 end
 
 function Actions.revive(_, _, data)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     if not ts.dead then return fail('Esse jogador não está morto.') end
     Ruin.Body.Revive(target, ts, 'A staff reviveu-te.')
     return { ok = true, message = ('%s foi revivido.'):format(ts.name) }
 end
 
 function Actions.points(_, _, data, by)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     local v = math.tointeger(tonumber(data.value))
     if not v or v == 0 or math.abs(v) > 100000000 then return fail('Quantidade inválida.') end
     local before = I.Money(target)
@@ -142,8 +136,8 @@ function Actions.points(_, _, data, by)
 end
 
 function Actions.giveItem(_, _, data)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     local name, n = itemArg(data.item), countArg(data.count, 1)
     if not name then return fail('Item desconhecido.') end
     if not n then return fail('Quantidade inválida.') end
@@ -153,8 +147,8 @@ function Actions.giveItem(_, _, data)
 end
 
 function Actions.takeItem(_, _, data)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     local name, n = itemArg(data.item), countArg(data.count, 1)
     if not name then return fail('Item desconhecido.') end
     if not n then return fail('Quantidade inválida.') end
@@ -164,9 +158,8 @@ end
 
 --- Na Ruína abre o inventário do jogador ao lado do da staff; de fora (ou do Discord) só devolve a lista.
 function Actions.inventory(src, st, data, by)
-    local target, ts = targetOf(data.pid)
-    if not target and players[tonumber(data.pid)] then target, ts = tonumber(data.pid), players[tonumber(data.pid)] end -- também serve o ID do servidor
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     if st then
         if target == src then return fail('Esse és tu.') end
         if st.dead then return fail('Não podes fazer isso agora.') end
@@ -179,8 +172,8 @@ function Actions.inventory(src, st, data, by)
 end
 
 function Actions.lobby(src, _, data)
-    local target, ts = targetOf(data.pid)
-    if not target then return fail('Esse jogador não está na Ruína.') end
+    local target, ts, why = targetOf(data.pid)
+    if not target then return fail(why) end
     if target == src then return fail('Para saíres, usa o NPC LOBBY.') end
     if ts.staffHidden then stopSpectate(target, ts) end
     S.leave(target, ts)

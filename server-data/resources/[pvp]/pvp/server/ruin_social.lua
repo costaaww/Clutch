@@ -152,6 +152,10 @@ command('atender', 'duty', function(src, st, args)
     for id, o in pairs(reports) do -- o pedido desse ID ou, sem ID, o mais antigo
         if not o.by and players[id] == o.st and (args[1] == nil or o.st.pid == pid) and (not r or o.at < r.at) then who, r = id, o end
     end
+    if args[1] ~= nil and not r then
+        local _, _, why = Ruin.Target(args[1])
+        if why then return notify(src, why, 'error') end
+    end
     if not r or who == src then return notify(src, 'Não há nenhum pedido para atender.', 'error') end
     local ped = GetPlayerPed(src)
     local from, to = GetEntityCoords(ped), GetEntityCoords(GetPlayerPed(who))
@@ -234,9 +238,8 @@ end
 lib.callback.register('pvp:ruin:copy', function(src, data)
     local st, err = guard(src, 'copy', 1000)
     if not st then return err end
-    local pid = math.tointeger(tonumber(type(data) == 'table' and data.pid))
-    local target = pid and PVP.SourceFromPid(pid)
-    if not target or not players[target] then return fail('Esse jogador não está na Ruína.') end
+    local target, _, why = Ruin.Target(type(data) == 'table' and data.pid)
+    if not target then return fail(why) end
     if target == src then return fail('Esse és tu.') end
     if not O.SameTeam(src, target) then return fail('Esse jogador não é da tua squad nem da tua crew.') end
     local skin = Ruin.Crew.Dress(src, Ruin.Crew.Wearing(target))

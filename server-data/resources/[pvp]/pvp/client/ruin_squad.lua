@@ -56,7 +56,7 @@ local function openInvite(info)
     end) } }
     for _, c in ipairs(info.candidates) do
         options[#options + 1] = { title = ('%s #%s'):format(c.name, c.pid or '?'),
-            onSelect = run(function() send('pvp:ruin:squad:invite', { target = c.id }) end) }
+            onSelect = run(function() send('pvp:ruin:squad:invite', { pid = c.pid }) end) }
     end
     Ruin.RegisterMenu({ id = 'ruin_squad_add', title = T('Convidar jogador'), menu = 'ruin_squad', options = options })
     Ruin.ShowMenu('ruin_squad_add')
@@ -65,10 +65,10 @@ end
 local function openMember(p)
     Ruin.RegisterMenu({ id = 'ruin_squad_member', title = p.name, menu = 'ruin_squad_members', options = {
         { title = T('Passar a líder'), onSelect = run(function()
-            if send('pvp:ruin:squad:owner', { target = p.id }) then Ruin.OpenSquad() end
+            if send('pvp:ruin:squad:owner', { pid = p.pid }) then Ruin.OpenSquad() end
         end) },
         { title = T('Expulsar'), onSelect = run(function()
-            if sure('Expulsar este jogador?') and send('pvp:ruin:squad:kick', { target = p.id }) then Ruin.OpenSquad() end
+            if sure('Expulsar este jogador?') and send('pvp:ruin:squad:kick', { pid = p.pid }) then Ruin.OpenSquad() end
         end) },
     } })
     Ruin.ShowMenu('ruin_squad_member')

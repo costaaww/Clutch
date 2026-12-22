@@ -499,7 +499,7 @@ local function squadTick(pos)
     local hud, seen = {}, {}
     local me = GetPlayerServerId(PlayerId())
     for _, m in ipairs(#squad > 1 and squad or {}) do
-        local entry = { id = m.pid or m.id, name = m.name }
+        local entry = { id = m.pid, name = m.name }
         local player = GetPlayerFromServerId(m.id)
         local ped = player ~= -1 and GetPlayerPed(player) or 0
         if ped ~= 0 and DoesEntityExist(ped) then

@@ -28,6 +28,9 @@ function PVP.SourceFromPid(pid)
     end
 end
 
+-- Para os comandos do ox_inventory (/giveitem, /viewinv...), que também recebem o ID permanente.
+exports('sourceFromPid', PVP.SourceFromPid)
+
 --- Registo das ações da staff (lido no painel de administração, server/webadmin.lua). Não espera pela base de dados.
 function PVP.Audit(by, action, detail)
     if not PVP.dbReady then return end
