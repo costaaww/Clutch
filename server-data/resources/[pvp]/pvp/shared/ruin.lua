@@ -81,85 +81,85 @@ Config.Ruin = {
     -- mapa e só se sai pelo teleporte). npcs = { papel = { x, y, z, h } } com as coordenadas de um jogador nesse sítio.
     -- A staff muda um NPC com /ruina npc <papel> [reset] (fica em data/ruin_npcs.json).
     SafeZones = {
-        { id = 'main', label = 'MAIN', x = -1267.0273, y = -3013.1592, z = -48.4902, h = 184.83, interior = true, npcs = {
-            loja = { -1273.2686, -3017.6392, -48.4902, 309.83 },
-            vip = { -1259.5315, -3012.9688, -48.4902, 95.0 },
-            banco = { -1274.6104, -3013.3145, -48.4902, 270.0 },
-            mercado = { -1260.4955, -3017.2732, -48.4902, 65.0 },
-            crew = { -1263.178, -3020.0344, -48.4903, 26.0 },
-            teleportar = { -1266.8358, -3020.7073, -48.4903, 1.31 },
-            lobby = { -1270.3762, -3020.1199, -48.4902, 333.78 },
+        { id = 'main', label = 'MAIN', x = -1267.0, y = -2987.0, z = -48.49, h = 0.0, interior = true, npcs = {
+            loja = { -1273.4, -2984.2, -48.49, 246.37 },
+            vip = { -1260.6, -2984.2, -48.49, 113.63 },
+            banco = { -1274.4, -2988.4, -48.49, 280.71 },
+            mercado = { -1259.6, -2988.4, -48.49, 79.29 },
+            crew = { -1263.2, -2980.4, -48.49, 150.07 },
+            teleportar = { -1267.0, -2979.4, -48.49, 180.0 },
+            lobby = { -1270.8, -2980.4, -48.49, 209.93 },
         } },
-        { id = 'motel', label = 'MOTEL', x = 328.6525, y = -201.6891, z = 54.2265, h = 160.13, npcs = {
-            geral = { 321.046, -222.7186, 54.0716, 338.0 },
-            teleportar = { 317.8211, -218.581, 54.0863, 297.19 },
-            lobby = { 326.0217, -221.7288, 54.0863, 21.65 },
-            stand = { 301.7015, -190.8505, 61.5704, 68.39 },
+        { id = 'motel', label = 'MOTEL', x = 337.0, y = -207.6, z = 54.1, h = 249.68, npcs = {
+            geral = { 342.4, -209.6, 54.22, 69.68 },
+            teleportar = { 340.4, -214.4, 54.22, 26.57 },
+            lobby = { 344.2, -204.6, 54.22, 112.62 },
+            stand = { 313.3, -175.1, 58.0, 67.48 },
         } },
-        { id = 'sandy', label = 'SANDY SHORES', x = 346.0067, y = 3407.6204, z = 36.5758, h = 17.48, npcs = {
-            geral = { 342.6344, 3415.1794, 36.5357, 203.52 },
-            teleportar = { 338.4379, 3413.1897, 36.6039, 248.7 },
-            lobby = { 346.2586, 3416.3069, 36.475, 166.38 },
+        { id = 'sandy', label = 'SANDY SHORES', x = 356.0, y = 3428.0, z = 35.8, h = 273.07, npcs = {
+            geral = { 361.6, 3428.3, 35.8, 93.07 },
+            teleportar = { 360.6, 3423.9, 35.8, 48.29 },
+            lobby = { 360.4, 3432.7, 35.8, 136.89 },
         } },
-        { id = 'litoral', label = 'LITORAL', x = -2538.6274, y = 2325.8718, z = 33.0599, h = 267.29, npcs = {
-            geral = { -2523.541, 2326.5396, 33.0599, 79.13 },
-            teleportar = { -2525.6272, 2322.7566, 33.0599, 62.4 },
-            lobby = { -2525.0459, 2330.0747, 33.0599, 122.0 },
+        { id = 'litoral', label = 'LITORAL', x = -2547.5, y = 2341.8, z = 33.06, h = 274.4, npcs = {
+            geral = { -2541.0, 2342.3, 33.06, 94.4 },
+            teleportar = { -2542.4, 2346.4, 33.06, 132.05 },
+            lobby = { -2542.4, 2338.0, 33.06, 53.31 },
         } },
-        { id = 'paleto', label = 'PALETO', x = -690.6952, y = 5773.3154, z = 17.3309, h = 60.74, npcs = {
-            geral = { -704.2804, 5787.0645, 17.3309, 155.06 },
-            teleportar = { -696.9474, 5783.6548, 17.331, 159.95 },
-            lobby = { -705.0535, 5769.2793, 17.331, 344.86 },
+        { id = 'paleto', label = 'PALETO', x = -694.5, y = 5806.5, z = 17.33, h = 357.36, npcs = {
+            geral = { -694.2, 5813.0, 17.33, 177.36 },
+            teleportar = { -698.8, 5811.4, 17.33, 221.27 },
+            lobby = { -689.8, 5811.6, 17.33, 137.34 },
         } },
-        { id = 'campos', label = 'CAMPOS', x = 1976.1659, y = 5176.2412, z = 47.754, h = 37.44, npcs = {
-            geral = { 1966.4978, 5185.3101, 47.8822, 184.29 },
-            teleportar = { 1961.4707, 5178.6133, 47.9204, 277.7 },
-            lobby = { 1980.9934, 5180.1274, 47.7103, 40.52 },
+        { id = 'campos', label = 'CAMPOS', x = 1971.5, y = 5162.5, z = 46.8, h = 226.36, npcs = {
+            geral = { 1975.8, 5158.4, 46.8, 46.36 },
+            teleportar = { 1977.4, 5162.9, 46.8, 93.88 },
+            lobby = { 1971.4, 5156.4, 46.8, 359.06 },
         } },
-        { id = 'praia', label = 'PRAIA', x = -1533.5668, y = -422.892, z = 35.5919, h = 228.41, npcs = {
-            geral = { -1522.1897, -432.0693, 35.4421, 48.93 },
-            teleportar = { -1529.7137, -432.9248, 35.4421, 16.2 },
-            lobby = { -1522.8625, -424.6507, 35.4421, 93.69 },
+        { id = 'praia', label = 'PRAIA', x = -1535.3, y = -446.4, z = 35.7, h = 178.36, npcs = {
+            geral = { -1535.5, -453.4, 35.88, 358.36 },
+            teleportar = { -1541.6, -448.8, 35.9, 290.85 },
+            lobby = { -1528.6, -450.4, 35.6, 59.16 },
         } },
-        { id = 'hookies', label = 'HOOKIES', x = -2198.1631, y = 4257.1279, z = 47.9188, h = 122.65, npcs = {
-            geral = { -2205.9375, 4252.0454, 47.4789, 304.89 },
-            teleportar = { -2201.418, 4249.0, 47.7525, 358.4 },
-            lobby = { -2208.8809, 4257.4258, 47.4288, 283.23 },
+        { id = 'hookies', label = 'HOOKIES', x = -2201.0, y = 4273.0, z = 48.6, h = 305.84, npcs = {
+            geral = { -2195.6, 4276.9, 49.17, 125.84 },
+            teleportar = { -2198.7, 4278.6, 49.17, 157.67 },
+            lobby = { -2202.4, 4279.9, 49.17, 191.47 },
         } },
-        { id = 'arena', label = 'ARENA', x = -230.6922, y = -1997.4927, z = 30.0062, h = 259.89, npcs = {
-            geral = { -212.3784, -1999.6514, 27.7554, 82.89 },
-            teleportar = { -218.4838, -2007.6906, 27.7554, 30.2 },
-            lobby = { -216.3623, -1990.3486, 27.7554, 132.66 },
+        { id = 'arena', label = 'ARENA', x = -223.5, y = -2027.5, z = 27.76, h = 89.64, npcs = {
+            geral = { -229.82, -2027.46, 27.76, 269.64 },
+            teleportar = { -229.4, -2022.6, 27.76, 230.29 },
+            lobby = { -228.8, -2032.2, 27.76, 311.57 },
         } },
-        { id = 'teatro', label = 'TEATRO', x = 226.4028, y = 1172.1919, z = 225.4602, h = 281.98, npcs = {
-            geral = { 234.0062, 1174.4282, 225.4597, 101.45 },
-            teleportar = { 233.5719, 1169.6659, 225.4601, 76.37 },
-            lobby = { 231.1445, 1178.5177, 225.4601, 133.07 },
+        { id = 'teatro', label = 'TEATRO', x = 224.2, y = 1197.3, z = 225.46, h = 187.43, npcs = {
+            geral = { 225.1, 1190.4, 225.46, 7.43 },
+            teleportar = { 220.0, 1191.9, 225.46, 322.13 },
+            lobby = { 230.2, 1191.6, 225.46, 46.47 },
         } },
-        { id = 'ikea', label = 'IKEA', x = 2749.1868, y = 3472.2644, z = 55.6795, h = 245.02, npcs = {
-            geral = { 2766.9624, 3463.5403, 55.6427, 68.32 },
-            teleportar = { 2762.6021, 3452.7012, 55.8243, 27.39 },
-            lobby = { 2771.6172, 3474.1958, 55.4638, 115.17 },
+        { id = 'ikea', label = 'IKEA', x = 2703.0, y = 3450.4, z = 55.6, h = 345.96, npcs = {
+            geral = { 2704.7, 3457.2, 55.6, 165.96 },
+            teleportar = { 2699.6, 3458.6, 55.6, 202.52 },
+            lobby = { 2709.9, 3454.3, 55.6, 119.48 },
         } },
-        { id = 'petroleo', label = 'PETRÓLEO', x = 1449.0543, y = -2617.7864, z = 48.4671, h = 344.27, npcs = {
-            geral = { 1452.0295, -2607.4463, 48.4588, 161.41 },
-            teleportar = { 1456.4241, -2611.1597, 48.5708, 127.64 },
-            lobby = { 1445.8611, -2608.4307, 48.3441, 210.81 },
+        { id = 'petroleo', label = 'PETRÓLEO', x = 1431.2, y = -2613.8, z = 48.15, h = 48.73, npcs = {
+            geral = { 1426.3, -2609.5, 48.15, 228.73 },
+            teleportar = { 1425.4, -2614.4, 48.15, 275.91 },
+            lobby = { 1431.0, -2607.2, 48.15, 181.74 },
         } },
-        { id = 'estrada', label = 'ESTRADA', x = 2422.9849, y = -212.2563, z = 86.2823, h = 151.67, npcs = {
-            geral = { 2417.6897, -222.2137, 85.886, 332.83 },
-            teleportar = { 2423.3706, -222.8676, 86.1173, 353.12 },
-            lobby = { 2413.2935, -217.6712, 86.125, 301.05 },
+        { id = 'estrada', label = 'ESTRADA', x = 2409.5, y = -229.5, z = 85.4, h = 132.88, npcs = {
+            geral = { 2405.3, -233.4, 85.4, 312.88 },
+            teleportar = { 2409.2, -235.6, 85.4, 357.18 },
+            lobby = { 2403.9, -228.3, 85.4, 257.91 },
         } },
-        { id = 'ilha1', label = 'CAYO PERICO 1', x = 4897.9121, y = -5464.6626, z = 30.498, h = 198.77, npcs = {
-            geral = { 4905.9854, -5465.9668, 30.3853, 111.74 },
-            teleportar = { 4889.0757, -5469.5786, 30.3541, 277.68 },
-            lobby = { 4888.8193, -5459.2739, 30.7434, 181.89 },
+        { id = 'ilha1', label = 'CAYO PERICO 1', x = 4892.0, y = -5558.0, z = 28.45, h = 178.09, npcs = {
+            geral = { 4891.8, -5564.0, 28.45, 358.09 },
+            teleportar = { 4887.2, -5562.6, 28.45, 313.78 },
+            lobby = { 4897.0, -5562.8, 28.45, 46.17 },
         } },
-        { id = 'ilha2', label = 'CAYO PERICO 2', x = 5173.9321, y = -4986.4985, z = 13.9142, h = 354.56, npcs = {
-            geral = { 5177.5947, -4991.1631, 14.0957, 341.19 },
-            teleportar = { 5171.9526, -4989.7861, 13.7249, 349.6 },
-            lobby = { 5169.1235, -4987.5908, 13.6673, 291.79 },
+        { id = 'ilha2', label = 'CAYO PERICO 2', x = 5189.5, y = -5007.4, z = 13.95, h = 205.64, npcs = {
+            geral = { 5191.9, -5012.4, 13.95, 25.64 },
+            teleportar = { 5196.3, -5009.8, 13.95, 70.56 },
+            lobby = { 5186.4, -5012.6, 13.95, 329.2 },
         } },
     },
     -- Interior da MAIN (hangar do GTA): pede-se ao entrar na Ruína e larga-se ao sair.
@@ -185,19 +185,19 @@ Config.Ruin = {
         { id = 'ruina2', label = 'Stash 2' },
         { id = 'ruinapremios', label = 'Stash de recompensas' },
     },
-    StashBoxes = { { x = -1267.6206, y = -3005.2598, z = -48.4901, h = 1.31, model = 'hei_prop_carrier_crate_01a' } },
+    StashBoxes = { { x = -1259.2, y = -2992.4, z = -48.49, h = 60.0, model = 'prop_mil_crate_01' } },
 
     -- Papéis dos NPCs (onde ficam: SafeZones[].npcs).
     Npcs = {
-        { role = 'loja', label = 'LOJA', model = 'mp_m_shopkeep_01' },
-        { role = 'vip', label = 'LOJA VIP', model = 'csb_reporter' },
-        { role = 'banco', label = 'BANCO', model = 'cs_bankman' },
-        { role = 'mercado', label = 'MARKETPLACE', model = 'cs_milton' },
-        { role = 'crew', label = 'CREW', model = 'cs_prolsec_02' },
-        { role = 'geral', label = 'GERAL', model = 'u_m_m_jesus_01' },
-        { role = 'stand', label = 'STAND', model = 'cs_fbisuit_01' },
-        { role = 'teleportar', label = 'TELEPORTAR', model = 's_m_m_movspace_01' },
-        { role = 'lobby', label = 'LOBBY', model = 'u_m_y_imporage' },
+        { role = 'loja', label = 'LOJA', model = 's_m_y_ammucity_01' },
+        { role = 'vip', label = 'LOJA VIP', model = 's_m_m_highsec_01' },
+        { role = 'banco', label = 'BANCO', model = 'a_m_y_busicas_01' },
+        { role = 'mercado', label = 'MARKETPLACE', model = 's_m_m_strvend_01' },
+        { role = 'crew', label = 'CREW', model = 'g_m_y_lost_01' },
+        { role = 'geral', label = 'GERAL', model = 's_m_m_dockwork_01' },
+        { role = 'stand', label = 'STAND', model = 's_m_m_autoshop_02' },
+        { role = 'teleportar', label = 'TELEPORTAR', model = 's_m_m_pilot_01' },
+        { role = 'lobby', label = 'LOBBY', model = 's_m_y_valet_01' },
     },
 
     -- Garagem (no NPC GERAL): os carros comprados no stand ficam gravados em pvp_ruin_vehicles e
@@ -209,45 +209,45 @@ Config.Ruin = {
         Range = 4.0,        -- metros até ao NPC para abrir a garagem
         Free = { { 'revolter', 'Revolter' }, { 'bf400', 'BF400' } },
         RentPrice = 500,    -- os mesmos carros numa garagem de aluguer fora das safe zones (da mão e, no que faltar, do banco); dentro é grátis
-        RentModel = 'a_m_m_hillbilly_01',
+        RentModel = 's_m_y_xmech_01',
         -- Garagens de aluguer, na cidade, em Sandy, em Paleto e ao pé de cada atividade: { NPC x, y, z, h, carro x, y, z, h }. Também dão os carros do jogador.
         Rentals = {
-            { 212.83, -807.48, 30.83, 74.05, 212.66, -797.42, 30.87, 157.84 }, -- Los Santos: Legion Square
-            { 252.56, 283.88, 105.53, 75.88, 243.21, 284.61, 105.5, 163.05 }, -- Los Santos: Vinewood
-            { 1034.52, -763.46, 58.14, 63.73, 1023.92, -763.23, 57.97, 319.04 }, -- Los Santos: Mirror Park
-            { -1667.97, -981.69, 7.36, 49.41, -1675.6, -969.59, 7.73, 62.97 }, -- Los Santos: praia de Del Perro
-            { -34.91, -1676.31, 29.49, 230.01, -31.91, -1682.96, 29.4, 117.61 }, -- Los Santos: Davis
-            { 805.81, -2117.11, 29.42, 184.91, 810.38, -2126.24, 29.32, 79.13 }, -- Los Santos: Cypress Flats
-            { 1759.1, 3867.02, 34.51, 309.37, 1771.24, 3873.24, 34.49, 205.81 }, -- Sandy Shores
-            { 1407.92, 3619.29, 34.89, 288.08, 1417.89, 3614.14, 34.51, 203.5 }, -- Sandy Shores
-            { 131.7, 6638.49, 31.84, 222.08, 140.98, 6628.24, 31.69, 135.76 }, -- Paleto Bay
-            { -132.98, 6355.52, 31.49, 133.28, -138.61, 6352.59, 31.49, 40.78 }, -- Paleto Bay
-            -- uma ao pé de cada sítio de atividade que não tinha nenhuma perto (o auto-teste confirma que todos têm)
-            { -591.5, -892.62, 25.94, 88.75, -606.26, -890.33, 25.1, 84.68 }, -- zona Redline
-            { -1083.26, -1262.1, 5.59, 305.15, -1074.18, -1254.87, 5.62, 235.12 }, -- zona Praia
-            { -1551.44, 209.86, 58.86, 293.94, -1538.39, 213.2, 59.19, 184.6 }, -- zona Playboy House
-            { 55.5, 3742.45, 39.68, 187.69, 52.65, 3733.97, 39.27, 110.7 }, -- dominação Stab City
-            { 2798.63, -637.39, 4.09, 288.72, 2814.25, -637.61, 2.8, 142.79 }, -- dominação 450
-            { -1058.79, 4915.24, 211.82, 186.87, -1054.71, 4906.97, 210.35, 287.34 }, -- dominação Caçadores
-            { -3060.0, 3324.77, 9.86, 188.3, -3078.33, 3316.99, 8.1, 348.05 }, -- dominação Zancudo
-            { 1366.06, 4358.27, 44.5, 356.26, 1368.8, 4371.71, 43.92, 271.3 }, -- dominação 2008
-            { 841.04, 1287.39, 359.77, 228.88, 856.01, 1289.64, 358.77, 350.49 }, -- dominação Vinewood
-            { 5482.96, -5850.94, 20.25, 210.18, 5492.2, -5857.39, 19.89, 126.81 }, -- dominação Areia (ilha)
-            { 4818.65, -4309.42, 5.53, 342.8, 4824.94, -4307.11, 5.36, 220.54 }, -- dominação Barco (ilha)
-            { -568.78, 5248.55, 70.47, 78.32, -579.11, 5246.77, 70.47, 146.8 }, -- dominação Lenhadores
-            { -1081.86, -309.13, 37.82, 100.63, -1093.88, -302.45, 37.65, 32.59 }, -- dominação Life Invader
-            { 472.21, -1072.39, 29.21, 20.04, 461.1, -1066.93, 29.21, 93.61 }, -- dominação Esquadra
-            { -1925.31, 2048.21, 140.83, 258.36, -1910.86, 2047.18, 140.74, 182.49 }, -- dominação Vinha
-            { 2438.54, 4985.19, 46.05, 39.33, 2426.21, 4979.84, 45.44, 138.67 }, -- AFK Farm
-            { 2323.11, 2591.87, 46.64, 89.25, 2317.84, 2596.27, 46.26, 0.55 }, -- cocaína
-            { 955.9, -137.07, 74.48, 334.02, 961.37, -137.92, 74.02, 148.02 }, -- venda de cocaína
-            { 2224.57, 5604.76, 54.92, 105.91, 2207.15, 5605.61, 53.24, 170.77 }, -- erva
-            { 1271.81, -1732.81, 51.68, 200.68, 1266.6, -1739.88, 50.01, 118.07 }, -- venda de erva
-            { 1520.81, -2114.51, 76.87, 272.76, 1531.77, -2112.35, 76.81, 354.2 }, -- metanfetamina
-            { 145.01, -2185.94, 5.95, 180.44, 143.43, -2190.92, 6.0, 271.26 }, -- venda de metanfetamina
-            { 614.6, -3058.77, 6.07, 359.28, 609.1, -3045.29, 5.65, 358.63 }, -- lavagem de dinheiro
-            { -575.31, -287.22, 35.15, 301.71, -571.72, -280.93, 34.73, 209.74 }, -- fabrico de armas da cidade
-            { 2351.68, 3151.9, 48.22, 352.99, 2345.13, 3156.58, 48.17, 109.75 }, -- venda de armas
+            { 310.7, -722.3, 29.3, 164.9, 309.1, -728.23, 29.32, 256.2 }, -- Los Santos: a norte da Legion Square
+            { 225.29, 296.22, 105.53, 279.0, 228.24, 298.69, 105.23, 328.8 }, -- Los Santos: Vinewood
+            { 1045.76, -785.57, 57.6, 356.02, 1046.53, -774.49, 57.9, 319.0 }, -- Los Santos: Mirror Park
+            { -1512.29, -714.0, 27.34, 46.07, -1519.67, -706.89, 27.28, 359.4 }, -- Los Santos: Del Perro
+            { 41.4, -1568.4, 29.3, 196.6, 44.34, -1578.26, 29.41, 319.7 }, -- Los Santos: Davis
+            { 829.43, -2123.99, 29.3, 85.0, 826.46, -2119.02, 29.25, 0.9 }, -- Los Santos: Cypress Flats
+            { 1730.4, 3711.4, 34.15, 42.9, 1725.4, 3716.78, 34.15, 20.5 }, -- Sandy Shores
+            { 1352.99, 3576.42, 34.87, 278.3, 1363.23, 3577.66, 34.48, 288.1 }, -- Sandy Shores
+            { 198.31, 6635.79, 31.63, 215.1, 205.43, 6625.66, 31.63, 180.0 }, -- Paleto Bay
+            { -211.4, 6206.5, 31.4, 335.76, -204.6, 6221.6, 31.4, 227.2 }, -- Paleto Bay
+            -- uma ao pé de cada sítio de atividade, fora da área de combate (o auto-teste confirma)
+            { -553.72, -1108.56, 22.0, 309.0, -547.4, -1113.8, 21.4, 173.0 }, -- zona Redline
+            { -858.5, -1268.32, 5.0, 243.15, -851.39, -1271.92, 5.0, 300.0 }, -- zona Praia
+            { -1316.2, 249.9, 62.2, 354.38, -1315.56, 256.4, 62.36, 97.1 }, -- zona Playboy House
+            { -239.19, 3927.74, 40.56, 338.0, -244.75, 3921.47, 39.68, 48.0 }, -- dominação Stab City
+            { 2441.98, -704.69, 62.86, 262.4, 2447.08, -699.97, 62.35, 86.4 }, -- dominação 450
+            { -1027.6, 4722.6, 236.0, 46.18, -1031.07, 4725.93, 235.94, 57.4 }, -- dominação Caçadores
+            { -2689.6, 3258.6, 32.81, 128.72, -2694.24, 3254.88, 32.81, 60.0 }, -- dominação Zancudo
+            { 1330.8, 4226.6, 33.9, 154.82, 1326.86, 4218.22, 33.55, 270.0 }, -- dominação 2008
+            { 873.4, 1287.2, 357.8, 19.8, 871.6, 1292.2, 357.8, 350.0 }, -- dominação Vinewood
+            { 5604.67, -5664.29, 11.1, 100.75, 5598.61, -5665.44, 11.8, 260.0 }, -- dominação Areia (ilha)
+            { 4954.36, -4474.66, 9.4, 264.35, 4966.99, -4475.91, 10.43, 220.0 }, -- dominação Barco (ilha)
+            { -619.73, 5264.14, 71.94, 132.8, -626.38, 5259.73, 74.49, 121.3 }, -- dominação Lenhadores
+            { -1099.89, -362.58, 37.65, 241.02, -1085.19, -370.72, 36.94, 213.6 }, -- dominação Life Invader
+            { 455.4, -1090.6, 29.2, 307.27, 459.25, -1087.67, 29.2, 269.3 }, -- dominação Esquadra
+            { -1892.09, 2040.26, 140.9, 150.6, -1895.73, 2034.67, 140.66, 159.7 }, -- dominação Vinha
+            { 2449.0, 4954.6, 45.4, 231.69, 2452.86, 4951.55, 45.12, 229.5 }, -- AFK Farm
+            { 2305.4, 2606.4, 45.8, 29.05, 2303.4, 2610.0, 45.6, 0.6 }, -- cocaína
+            { 985.83, -138.14, 73.9, 57.96, 977.65, -133.02, 73.9, 59.4 }, -- venda de cocaína
+            { 2189.6, 5608.4, 53.6, 123.69, 2183.6, 5604.4, 53.0, 170.0 }, -- erva
+            { 1325.8, -1726.93, 55.31, 317.94, 1331.89, -1720.18, 56.09, 8.4 }, -- venda de erva
+            { 1515.6, -2139.4, 76.6, 48.8, 1511.19, -2135.54, 76.56, 104.2 }, -- metanfetamina
+            { 120.57, -2196.57, 6.0, 301.79, 126.54, -2192.87, 6.0, 271.0 }, -- venda de metanfetamina
+            { 602.06, -3139.0, 6.06, 112.9, 595.48, -3141.78, 6.06, 0.0 }, -- lavagem de dinheiro
+            { -636.74, -233.6, 37.89, 135.0, -650.32, -229.27, 37.41, 53.0 }, -- fabrico de armas da cidade
+            { 2332.29, 3119.32, 48.19, 101.21, 2324.57, 3117.79, 48.21, 4.0 }, -- venda de armas
         },
     },
 
@@ -286,8 +286,8 @@ Config.Ruin = {
     -- Kuruma Blindado. O client esconde qualquer modelo que o jogo não tenha (nunca aparece um carro invisível).
     Stand = {
         Range = 4.0,
-        Preview = { x = 299.7593, y = -183.3025, z = 61.1512, h = 69.39 }, -- onde aparece o carro da pré-visualização
-        TestAt = { x = 271.701, y = -171.6019, z = 60.1139, h = 70.4 },    -- onde começa o test drive
+        Preview = { x = 305.1, y = -171.7, z = 58.1, h = 69.4 }, -- onde aparece o carro da pré-visualização
+        TestAt = { x = 321.72, y = -241.98, z = 53.96, h = 160.0 }, -- onde começa o test drive
         Cooldown = 5,       -- segundos entre compras
         TestSeconds = 30,   -- duração do test drive
         Categories = {
@@ -365,15 +365,15 @@ Config.Ruin = {
         Red = { prize = { 'money', 300000 } },  -- para quem matou mais
         Blue = { prize = { 'weapon_pistol50', 2 }, weapon = 'weapon_pistol50', downSeconds = 5 }, -- só se usa esta arma
         Places = {
-            { name = 'Redline', x = -649.8141, y = -890.8467, z = 24.7171 },
-            { name = 'Forum Drive', x = -183.5634, y = -1616.7775, z = 33.7226 },
-            { name = 'Praia', x = -1104.9393, y = -1393.8213, z = 4.631 },
-            { name = 'Pier', x = -1598.1511, y = -963.0269, z = 13.0132 },
-            { name = 'Mirror Park', x = 1003.8005, y = -523.683, z = 60.6972 },
-            { name = 'Playboy House', x = -1553.9619, y = 115.6081, z = 56.7802 },
-            { name = 'Praça', x = 149.6298, y = -890.3719, z = 30.4769 },
-            { name = 'Sandy', x = 1888.2029, y = 3837.8191, z = 32.4437 },
-            { name = 'Paleto', x = -14.9676, y = 6502.4878, z = 31.6157 },
+            { name = 'Redline', x = -626.0, y = -870.0, z = 25.2 },
+            { name = 'Forum Drive', x = -206.0, y = -1634.0, z = 33.0 },
+            { name = 'Praia', x = -1129.0, y = -1376.0, z = 4.7 },
+            { name = 'Pier', x = -1622.0, y = -984.0, z = 13.0 },
+            { name = 'Mirror Park', x = 1026.0, y = -545.0, z = 60.5 },
+            { name = 'Playboy House', x = -1522.0, y = 82.0, z = 56.6 },
+            { name = 'Praça', x = 173.0, y = -909.0, z = 30.3 },
+            { name = 'Sandy', x = 1912.0, y = 3822.0, z = 32.4 },
+            { name = 'Paleto', x = -39.0, y = 6489.0, z = 31.6 },
         },
     },
 
@@ -386,14 +386,14 @@ Config.Ruin = {
             Kill = 1000,        -- dinheiro sujo por matar alguém de outra crew lá dentro
             PrizeSeconds = 60,  -- a crew que lidera recebe um prémio no stash da liderança
             Places = {
-                { name = 'Stab City', x = 39.4071, y = 3665.1311, z = 39.5894, radius = 180.0 },
-                { name = '450', x = 2671.8999, y = -721.0949, z = 38.7849, radius = 180.0 },
-                { name = 'Caçadores', x = -1093.3944, y = 4917.0083, z = 215.4065, radius = 120.0 },
-                { name = 'Zancudo', x = -3048.282, y = 3331.324, z = 11.8977, radius = 180.0 },
-                { name = '2008', x = 1340.2074, y = 4377.7974, z = 44.3544, radius = 120.0 },
-                { name = 'Vinewood', x = 754.2391, y = 1283.8372, z = 360.2933, radius = 120.0 },
-                { name = 'Areia', x = 5441.6504, y = -5808.1719, z = 25.8613, radius = 120.0 },
-                { name = 'Barco', x = 4798.3848, y = -4394.002, z = 20.9521, radius = 120.0 },
+                { name = 'Stab City', x = 17.0, y = 3685.0, z = 39.5, radius = 180.0 },
+                { name = '450', x = 2692.0, y = -702.0, z = 38.5, radius = 180.0 },
+                { name = 'Caçadores', x = -1118.0, y = 4928.0, z = 217.0, radius = 120.0 },
+                { name = 'Zancudo', x = -3026.0, y = 3350.0, z = 12.0, radius = 180.0 },
+                { name = '2008', x = 1318.0, y = 4400.0, z = 44.4, radius = 120.0 },
+                { name = 'Vinewood', x = 724.0, y = 1288.0, z = 360.3, radius = 120.0 },
+                { name = 'Areia', x = 5420.0, y = -5790.0, z = 26.0, radius = 120.0 },
+                { name = 'Barco', x = 4779.0, y = -4413.0, z = 20.9, radius = 120.0 },
             },
             Prizes = {
                 { 'black_money', 25000, 50000, 0.3975 }, { 'black_money', 50000, 75000, 0.075 }, { 'black_money', 75000, 100000, 0.025 },
@@ -410,13 +410,13 @@ Config.Ruin = {
             Check = 150,        -- segundos entre cada contagem dos jogadores
             PrizeSeconds = 30,
             StashChance = 0.25, -- probabilidade de o prémio ir direto para o stash de recompensas
-            Model = 'a_m_m_farmer_01',
+            Model = 'g_m_m_armboss_01',
             Places = {
-                { name = 'Banco', x = 255.1909, y = 228.5123, z = 106.2869, radius = 27.5, h = 158.2057 },
-                { name = 'Lenhadores', x = -552.2354, y = 5328.0322, z = 73.6391, radius = 33.0, h = 180.0536 },
-                { name = 'Life Invader', x = -1075.2103, y = -247.2475, z = 44.0213, radius = 33.0, h = 69.9335 },
-                { name = 'Esquadra', x = 452.1831, y = -988.5888, z = 26.6742, radius = 25.0, h = 1.5548 },
-                { name = 'Vinha', x = -1864.7635, y = 2064.1672, z = 140.9771, radius = 15.0, h = 89.5204 },
+                { name = 'Banco', x = 259.86, y = 216.68, z = 106.29, radius = 27.5, h = 61.65 },
+                { name = 'Lenhadores', x = -552.82, y = 5348.57, z = 74.74, radius = 33.0, h = 182.53 },
+                { name = 'Life Invader', x = -1057.03, y = -239.54, z = 44.02, radius = 33.0, h = 115.0 },
+                { name = 'Esquadra', x = 438.63, y = -981.98, z = 30.68, radius = 25.0, h = 90.0 },
+                { name = 'Vinha', x = -1884.73, y = 2101.78, z = 138.43, radius = 15.0, h = 180.0 },
             },
             Prizes = {
                 { 'black_money', 12500, 25000, 0.2 }, { 'black_money', 25000, 37500, 0.08 }, { 'black_money', 37500, 50000, 0.05 },
@@ -437,36 +437,36 @@ Config.Ruin = {
     WorkLeave = 10.0,     -- metros a que o trabalho se cancela (também ao morrer ou ao entrar num veículo)
     Wash = { Min = 50000, Rate = 75 }, -- mínimo de dinheiro sujo e % que se recebe
     Work = {
-        { id = 'afk', kind = 'farm', label = 'AFK Farm', x = 2443.0774, y = 4974.5161, z = 46.8106, seconds = 60,
+        { id = 'afk', kind = 'farm', label = 'AFK Farm', x = 2451.09, y = 4988.05, z = 46.81, seconds = 60,
             give = { 'bank', 1000 }, blip = { 276, 37 } },
-        { id = 'coca', kind = 'farm', label = 'Cocaína', x = 2329.9661, y = 2571.8018, z = 46.6788, seconds = 10,
+        { id = 'coca', kind = 'farm', label = 'Cocaína', x = 2338.5, y = 2585.0, z = 46.65, seconds = 10,
             give = { 'coke', 10 }, blip = { 501, 37 }, radius = 100.0, area = 37 },
-        { id = 'coca_venda', kind = 'farm', label = 'Venda de cocaína', x = 976.1706, y = -102.5322, z = 74.8452, seconds = 10,
+        { id = 'coca_venda', kind = 'farm', label = 'Venda de cocaína', x = 980.83, y = -120.3, z = 73.91, seconds = 10,
             take = { 'coke', 10 }, give = { 'black_money', 25000 }, blip = { 501, 37 }, radius = 100.0, area = 27 },
-        { id = 'erva', kind = 'farm', label = 'Erva', x = 2213.8667, y = 5577.5728, z = 53.8075, seconds = 10,
+        { id = 'erva', kind = 'farm', label = 'Erva', x = 2195.94, y = 5595.43, z = 53.77, seconds = 10,
             give = { 'weed', 10 }, blip = { 469, 69 }, radius = 100.0, area = 37 },
-        { id = 'erva_venda', kind = 'farm', label = 'Venda de erva', x = 1272.8702, y = -1711.926, z = 54.7714, seconds = 10,
+        { id = 'erva_venda', kind = 'farm', label = 'Venda de erva', x = 1286.8, y = -1698.55, z = 55.07, seconds = 10,
             take = { 'weed', 10 }, give = { 'black_money', 25000 }, blip = { 469, 69 }, radius = 100.0, area = 27 },
-        { id = 'meta', kind = 'farm', label = 'Metanfetamina', x = 1565.6782, y = -2166.1318, z = 77.5368, seconds = 10,
+        { id = 'meta', kind = 'farm', label = 'Metanfetamina', x = 1549.1, y = -2143.62, z = 77.95, seconds = 10,
             give = { 'meth', 10 }, blip = { 499, 3 }, radius = 100.0, area = 37 },
-        { id = 'meta_venda', kind = 'farm', label = 'Venda de metanfetamina', x = 143.9769, y = -2201.8567, z = 4.688, seconds = 10,
+        { id = 'meta_venda', kind = 'farm', label = 'Venda de metanfetamina', x = 160.22, y = -2196.5, z = 6.05, seconds = 10,
             take = { 'meth', 10 }, give = { 'black_money', 25000 }, blip = { 499, 3 }, radius = 100.0, area = 27 },
-        { id = 'lavagem', kind = 'wash', label = 'Lavagem de dinheiro', x = 569.3703, y = -3124.5679, z = 18.7686, h = 357.81,
-            seconds = 30, model = 'a_m_y_downtown_01', blip = { 500, 37 }, radius = 100.0, area = 36 },
-        { id = 'fabrico_sandy', kind = 'craft', label = 'Fabrico de armas', x = 1388.0469, y = 3605.0569, z = 38.9419, h = 294.54,
-            seconds = 5, model = 'a_m_y_soucent_02', blip = { 402, 37 }, radius = 100.0, area = 27, items = {
+        { id = 'lavagem', kind = 'wash', label = 'Lavagem de dinheiro', x = 583.58, y = -3107.64, z = 6.07, h = 180.0,
+            seconds = 30, model = 'g_m_m_chiboss_01', blip = { 500, 37 }, radius = 100.0, area = 36 },
+        { id = 'fabrico_sandy', kind = 'craft', label = 'Fabrico de armas', x = 1402.51, y = 3599.8, z = 35.03, h = 186.7,
+            seconds = 5, model = 's_m_y_armymech_01', blip = { 402, 37 }, radius = 100.0, area = 27, items = {
                 { 'weapon_pistol50', 50000 }, { 'weapon_microsmg', 225000 }, { 'weapon_combatpdw', 250000 }, { 'weapon_assaultsmg', 280000 },
                 { 'weapon_mg', 450000 }, { 'weapon_bullpuprifle', 750000 }, { 'weapon_specialcarbine', 800000 },
                 { 'weapon_bullpuprifle_mk2', 850000 }, { 'weapon_specialcarbine_mk2', 900000 },
             } },
-        { id = 'fabrico_cidade', kind = 'craft', label = 'Fabrico de armas', x = -583.3687, y = -287.4453, z = 41.694, h = 56.57,
-            seconds = 5, model = 'a_m_y_soucent_02', blip = { 402, 37 }, radius = 100.0, area = 27, items = {
+        { id = 'fabrico_cidade', kind = 'craft', label = 'Fabrico de armas', x = -586.48, y = -255.96, z = 35.91, h = 210.5,
+            seconds = 5, model = 's_m_y_armymech_01', blip = { 402, 37 }, radius = 100.0, area = 27, items = {
                 { 'weapon_machinepistol', 200000 }, { 'weapon_smg', 250000 }, { 'weapon_smg_mk2', 300000 }, { 'weapon_sawnoffshotgun', 350000 },
                 { 'weapon_compactrifle', 550000 }, { 'weapon_militaryrifle', 800000 }, { 'weapon_carbinerifle_mk2', 850000 },
                 { 'weapon_advancedrifle', 1000000 },
             } },
-        { id = 'venda_armas', kind = 'sell', label = 'Vender armas', x = 2351.2417, y = 3112.6479, z = 48.2088, h = 346.13,
-            seconds = 5, model = 'a_m_m_malibu_01', blip = { 110, 2 }, radius = 100.0, area = 20 },
+        { id = 'venda_armas', kind = 'sell', label = 'Vender armas', x = 2362.95, y = 3135.6, z = 48.26, h = 105.0,
+            seconds = 5, model = 'g_m_y_salvaboss_01', blip = { 110, 2 }, radius = 100.0, area = 20 },
     },
 }
 
@@ -606,23 +606,28 @@ for _, w in ipairs(R.Work) do
     for _, e in ipairs(w.items or {}) do assert(Ruin.Items[e[1]] and e[2] > 0, e[1]) end
 end
 assert(Ruin.SellPrice('weapon_snspistol') == 5000 and Ruin.SellPrice('weapon_advancedrifle') == 500000 and not Ruin.SellPrice('weapon_rpg') and not Ruin.SellPrice('clip'))
-do -- cada farm, venda, fabrico, lavagem, zona e dominação tem uma garagem de aluguer perto
+do -- cada farm, venda, fabrico, lavagem, zona e dominação tem uma garagem de aluguer perto, fora das áreas de combate
     for _, list in ipairs({ R.Work, R.Zones.Places, R.Domination.Crew.Places, R.Domination.Solo.Places }) do
         for _, p in ipairs(list) do
-            local near = false
-            for _, g in ipairs(Ruin.Rentals) do near = near or (g.x - p.x) ^ 2 + (g.y - p.y) ^ 2 <= 250.0 ^ 2 end
+            local combat = list == R.Zones.Places and R.Zones.Radius or list ~= R.Work and p.radius or 0.0
+            local reach, near = math.max(250.0, combat + 200.0), false
+            for _, g in ipairs(Ruin.Rentals) do
+                local d = math.sqrt((g.x - p.x) ^ 2 + (g.y - p.y) ^ 2)
+                near = near or d <= reach
+                assert(d > combat and (g.spot.x - p.x) ^ 2 + (g.spot.y - p.y) ^ 2 > combat ^ 2, 'garagem de aluguer dentro de ' .. (p.name or p.id))
+            end
             assert(near, 'sem garagem de aluguer perto: ' .. (p.name or p.id))
         end
     end
 end
 assert(#R.SafeZones == 15 and Ruin.SafeZoneAt(-1267.0, -3013.0, -48.5).id == 'main' and Ruin.SafeZoneAt(-1267.0, -3013.0, 14.0) == nil)
-assert(Ruin.SafeZoneAt(328.0 + 90.0, -201.0, 54.0).id == 'motel' and Ruin.SafeZoneAt(0.0, 0.0, 30.0) == nil)
+assert(Ruin.SafeZoneAt(337.0 + 90.0, -207.0, 54.0).id == 'motel' and Ruin.SafeZoneAt(0.0, 0.0, 30.0) == nil)
 assert(Ruin.RespawnFor(2700.0, 3000.0, 50.0).id == 'ikea' and Ruin.RespawnFor(-1267.0, -3013.0, 14.0).id ~= 'main')
 for _, zone in ipairs(R.SafeZones) do -- todas têm teleporte e lobby, e os NPCs estão dentro da zona
     assert(zone.npcs.teleportar and zone.npcs.lobby, zone.id)
     for role, p in pairs(zone.npcs) do assert(Ruin.NpcRoles[role] and Ruin.SafeZoneAt(p[1], p[2], p[3]) == zone, zone.id .. ' ' .. role) end
 end
-assert(Ruin.NpcSpot('motel', 'stand') and not Ruin.NpcSpot('main', 'stand') and Ruin.NpcSpot('main', 'loja', { x = 0, y = 0, z = 0 }) == -1273.2686)
+assert(Ruin.NpcSpot('motel', 'stand') and not Ruin.NpcSpot('main', 'stand') and Ruin.NpcSpot('main', 'loja', { x = 0, y = 0, z = 0 }) == -1273.4)
 assert(Ruin.StandCar(1, 1).model == 'riata' and Ruin.StandCar(1, 1).price == 1000000 and Ruin.StandCar(1, 19).price == 20000000)
 assert(#Ruin.Stand == 5 and Ruin.StandCar(2, 1).model == 'bati' and Ruin.StandCar(2, 1).price == 1000 and Ruin.StandCar(5, 2).price == 1000000)
 do -- nenhum carro repetido no stand

@@ -155,6 +155,7 @@ local function moveTo(pos, revive, onArrive)
     if onArrive then onArrive() end
     local timeout = GetGameTimer() + 4000
     while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < timeout do Wait(0) end
+    SetEntityCoordsNoOffset(ped, pos.x, pos.y, Ruin.GroundZ(pos.x, pos.y, pos.z - 1.0) + 1.0, false, false, false)
     SetEntityHeading(ped, (pos.h or 0.0) + 0.0)
     SetGameplayCamRelativeHeading(0.0) -- câmara atrás do jogador
     SetGameplayCamRelativePitch(0.0, 1.0)
@@ -260,10 +261,17 @@ local function removeZoneBlips()
     zoneBlips = {}
 end
 
+--- Altura verdadeira do chão em (x, y), se o jogo a souber e estiver perto de z (também é o chão); senão, z.
+function Ruin.GroundZ(x, y, z)
+    local found, gz = GetGroundZFor_3dCoord(x, y, z + 1.6, false)
+    return found and math.abs(gz - z) <= 2.5 and gz or z
+end
+
 --- Um NPC parado e invencível, só neste client. (x, y, z) = o chão. nil se não deu.
 function Ruin.SpawnNpc(model, x, y, z, h)
     local hash = loadModel(model)
     if not hash or not Ruin.active then return nil end
+    z = Ruin.GroundZ(x, y, z)
     local ped = CreatePed(4, hash, x, y, z, h + 0.0, false, true)
     SetModelAsNoLongerNeeded(hash)
     if ped == 0 then return nil end
