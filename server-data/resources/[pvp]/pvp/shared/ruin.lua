@@ -210,7 +210,7 @@ Config.Ruin = {
         Free = { { 'revolter', 'Revolter' }, { 'bf400', 'BF400' } },
         RentPrice = 500,    -- os mesmos carros numa garagem de aluguer fora das safe zones (da mão e, no que faltar, do banco); dentro é grátis
         RentModel = 'a_m_m_hillbilly_01',
-        -- Garagens de aluguer, só na cidade, em Sandy e em Paleto: { NPC x, y, z, h, carro x, y, z, h }. Também dão os carros do jogador.
+        -- Garagens de aluguer, na cidade, em Sandy, em Paleto e ao pé de cada atividade: { NPC x, y, z, h, carro x, y, z, h }. Também dão os carros do jogador.
         Rentals = {
             { 212.83, -807.48, 30.83, 74.05, 212.66, -797.42, 30.87, 157.84 }, -- Los Santos: Legion Square
             { 252.56, 283.88, 105.53, 75.88, 243.21, 284.61, 105.5, 163.05 }, -- Los Santos: Vinewood
@@ -222,6 +222,32 @@ Config.Ruin = {
             { 1407.92, 3619.29, 34.89, 288.08, 1417.89, 3614.14, 34.51, 203.5 }, -- Sandy Shores
             { 131.7, 6638.49, 31.84, 222.08, 140.98, 6628.24, 31.69, 135.76 }, -- Paleto Bay
             { -132.98, 6355.52, 31.49, 133.28, -138.61, 6352.59, 31.49, 40.78 }, -- Paleto Bay
+            -- uma ao pé de cada sítio de atividade que não tinha nenhuma perto (o auto-teste confirma que todos têm)
+            { -591.5, -892.62, 25.94, 88.75, -606.26, -890.33, 25.1, 84.68 }, -- zona Redline
+            { -1083.26, -1262.1, 5.59, 305.15, -1074.18, -1254.87, 5.62, 235.12 }, -- zona Praia
+            { -1551.44, 209.86, 58.86, 293.94, -1538.39, 213.2, 59.19, 184.6 }, -- zona Playboy House
+            { 55.5, 3742.45, 39.68, 187.69, 52.65, 3733.97, 39.27, 110.7 }, -- dominação Stab City
+            { 2798.63, -637.39, 4.09, 288.72, 2814.25, -637.61, 2.8, 142.79 }, -- dominação 450
+            { -1058.79, 4915.24, 211.82, 186.87, -1054.71, 4906.97, 210.35, 287.34 }, -- dominação Caçadores
+            { -3060.0, 3324.77, 9.86, 188.3, -3078.33, 3316.99, 8.1, 348.05 }, -- dominação Zancudo
+            { 1366.06, 4358.27, 44.5, 356.26, 1368.8, 4371.71, 43.92, 271.3 }, -- dominação 2008
+            { 841.04, 1287.39, 359.77, 228.88, 856.01, 1289.64, 358.77, 350.49 }, -- dominação Vinewood
+            { 5482.96, -5850.94, 20.25, 210.18, 5492.2, -5857.39, 19.89, 126.81 }, -- dominação Areia (ilha)
+            { 4818.65, -4309.42, 5.53, 342.8, 4824.94, -4307.11, 5.36, 220.54 }, -- dominação Barco (ilha)
+            { -568.78, 5248.55, 70.47, 78.32, -579.11, 5246.77, 70.47, 146.8 }, -- dominação Lenhadores
+            { -1081.86, -309.13, 37.82, 100.63, -1093.88, -302.45, 37.65, 32.59 }, -- dominação Life Invader
+            { 472.21, -1072.39, 29.21, 20.04, 461.1, -1066.93, 29.21, 93.61 }, -- dominação Esquadra
+            { -1925.31, 2048.21, 140.83, 258.36, -1910.86, 2047.18, 140.74, 182.49 }, -- dominação Vinha
+            { 2438.54, 4985.19, 46.05, 39.33, 2426.21, 4979.84, 45.44, 138.67 }, -- AFK Farm
+            { 2323.11, 2591.87, 46.64, 89.25, 2317.84, 2596.27, 46.26, 0.55 }, -- cocaína
+            { 955.9, -137.07, 74.48, 334.02, 961.37, -137.92, 74.02, 148.02 }, -- venda de cocaína
+            { 2224.57, 5604.76, 54.92, 105.91, 2207.15, 5605.61, 53.24, 170.77 }, -- erva
+            { 1271.81, -1732.81, 51.68, 200.68, 1266.6, -1739.88, 50.01, 118.07 }, -- venda de erva
+            { 1520.81, -2114.51, 76.87, 272.76, 1531.77, -2112.35, 76.81, 354.2 }, -- metanfetamina
+            { 145.01, -2185.94, 5.95, 180.44, 143.43, -2190.92, 6.0, 271.26 }, -- venda de metanfetamina
+            { 614.6, -3058.77, 6.07, 359.28, 609.1, -3045.29, 5.65, 358.63 }, -- lavagem de dinheiro
+            { -575.31, -287.22, 35.15, 301.71, -571.72, -280.93, 34.73, 209.74 }, -- fabrico de armas da cidade
+            { 2351.68, 3151.9, 48.22, 352.99, 2345.13, 3156.58, 48.17, 109.75 }, -- venda de armas
         },
     },
 
@@ -409,7 +435,7 @@ Config.Ruin = {
     -- (x, y, z) = coordenadas de um jogador nesse sítio. model = NPC; sem model é só o texto. radius = círculo no mapa.
     WorkRange = 3.0,      -- metros para começar
     WorkLeave = 10.0,     -- metros a que o trabalho se cancela (também ao morrer ou ao entrar num veículo)
-    Wash = { Min = 50000, Rate = 50, BonusRate = 75, BonusFrom = 18, BonusTo = 21 }, -- %; das 18:00 às 20:59 rende mais
+    Wash = { Min = 50000, Rate = 75 }, -- mínimo de dinheiro sujo e % que se recebe
     Work = {
         { id = 'afk', kind = 'farm', label = 'AFK Farm', x = 2443.0774, y = 4974.5161, z = 46.8106, seconds = 60,
             give = { 'bank', 1000 }, blip = { 276, 37 } },
@@ -488,12 +514,6 @@ function Ruin.SellPrice(name)
     local it = Ruin.Items[name]
     local price = it and it.type == 'weapon' and (Ruin.ShopPrice('loja', name) or crafted[name])
     return price and price // 2 or nil
-end
-
---- Percentagem que a lavagem rende à hora hour (0–23).
-function Ruin.WashRate(hour)
-    local w = R.Wash
-    return hour >= w.BonusFrom and hour < w.BonusTo and w.BonusRate or w.Rate
 end
 
 --- Safe zone em (x, y, z), ou nil. Conta a altura: por cima da MAIN (um interior debaixo do aeroporto) já não é.
@@ -586,7 +606,15 @@ for _, w in ipairs(R.Work) do
     for _, e in ipairs(w.items or {}) do assert(Ruin.Items[e[1]] and e[2] > 0, e[1]) end
 end
 assert(Ruin.SellPrice('weapon_snspistol') == 5000 and Ruin.SellPrice('weapon_advancedrifle') == 500000 and not Ruin.SellPrice('weapon_rpg') and not Ruin.SellPrice('clip'))
-assert(Ruin.WashRate(17) == 50 and Ruin.WashRate(18) == 75 and Ruin.WashRate(20) == 75 and Ruin.WashRate(21) == 50)
+do -- cada farm, venda, fabrico, lavagem, zona e dominação tem uma garagem de aluguer perto
+    for _, list in ipairs({ R.Work, R.Zones.Places, R.Domination.Crew.Places, R.Domination.Solo.Places }) do
+        for _, p in ipairs(list) do
+            local near = false
+            for _, g in ipairs(Ruin.Rentals) do near = near or (g.x - p.x) ^ 2 + (g.y - p.y) ^ 2 <= 250.0 ^ 2 end
+            assert(near, 'sem garagem de aluguer perto: ' .. (p.name or p.id))
+        end
+    end
+end
 assert(#R.SafeZones == 15 and Ruin.SafeZoneAt(-1267.0, -3013.0, -48.5).id == 'main' and Ruin.SafeZoneAt(-1267.0, -3013.0, 14.0) == nil)
 assert(Ruin.SafeZoneAt(328.0 + 90.0, -201.0, 54.0).id == 'motel' and Ruin.SafeZoneAt(0.0, 0.0, 30.0) == nil)
 assert(Ruin.RespawnFor(2700.0, 3000.0, 50.0).id == 'ikea' and Ruin.RespawnFor(-1267.0, -3013.0, 14.0).id ~= 'main')

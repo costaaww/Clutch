@@ -59,7 +59,7 @@ local function finish(src, st, job)
     elseif w.kind == 'wash' then
         local dirty = I.Count(src, 'black_money')
         if not I.Take(src, 'black_money', dirty) then return nil, 'Algo de errado aconteceu' end
-        local clean = dirty * Ruin.WashRate(tonumber(os.date('%H'))) // 100
+        local clean = dirty * R.Wash.Rate // 100
         reward(src, st, 'money', clean)
         print(('[pvp] ruína: %s lavou $%s (recebeu $%s)'):format(st.name, fmt(dirty), fmt(clean)))
         return ('Lavaste $%s e recebeste $%s.'):format(fmt(dirty), fmt(clean))
@@ -112,7 +112,7 @@ lib.callback.register('pvp:ruin:work:info', function(src, data)
     local st, w = atPlace(src, data, 'work:info')
     if not st then return w end
     if w.kind == 'wash' then
-        return { ok = true, dirty = I.Count(src, 'black_money'), rate = Ruin.WashRate(tonumber(os.date('%H'))) }
+        return { ok = true, dirty = I.Count(src, 'black_money'), rate = R.Wash.Rate }
     elseif w.kind == 'sell' then
         local list = {}
         for _, it in ipairs(I.Weapons(src)) do
