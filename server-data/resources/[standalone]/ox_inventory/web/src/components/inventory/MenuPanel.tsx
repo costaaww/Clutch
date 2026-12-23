@@ -22,7 +22,7 @@ const MenuPanel: React.FC = () => {
       <div className="inventory-grid-header-wrapper">
         <p>{inventory.label}</p>
       </div>
-      <div className="menu-body" ref={body}>
+      <div className={`menu-body${(inventory.menu ?? []).length > rows ? ' menu-body-half' : ''}`} ref={body}>
         {(inventory.menu ?? []).map((option, index) => (
           <button
             key={`${index}-${option.label}`}

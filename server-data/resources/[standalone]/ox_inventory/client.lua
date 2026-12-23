@@ -2219,9 +2219,7 @@ RegisterNetEvent('ox_inventory:setPlayerInventory', function(currentDrops, inven
 		if invOpen == false then
 			playerCoords = GetEntityCoords(playerPed)
 
-			if currentWeapon and IsPedUsingActionMode(playerPed) then
-				SetPedUsingActionMode(playerPed, false, -1, 'DEFAULT_ACTION')
-			end
+			-- a postura de combate depois de disparar fica a do GTA, para o jogador se mexer como nas partidas
 
 		elseif invOpen == true then
 			if not canOpenInventory() then

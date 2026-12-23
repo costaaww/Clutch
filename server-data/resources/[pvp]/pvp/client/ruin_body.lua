@@ -128,8 +128,6 @@ RegisterNetEvent('pvp:ruin:carry', function(data)
     while carry == mine and Ruin.active do
         ped = PlayerPedId()
         keepAnim(ped, CARRYING)
-        AddTextEntry('ruinCarry', T('Pressione ~INPUT_VEH_DUCK~ para largar'))
-        DisplayHelpTextThisFrame('ruinCarry', false)
         if IsControlJustPressed(0, X_CONTROL) or IsPedShooting(ped) then
             TriggerServerEvent('pvp:ruin:carry:stop')
             Wait(300)
@@ -189,8 +187,8 @@ end
 local function rob(t)
     local res = ask('pvp:ruin:rob:start', { target = t.sid })
     if not res then return end
-    local done = lib.progressCircle({
-        label = T('A revistar...'), duration = (res.seconds or R.RobSeconds) * 1000, position = 'bottom',
+    local done = lib.progressBar({
+        label = T('A revistar...'), duration = (res.seconds or R.RobSeconds) * 1000,
         useWhileDead = false, allowRagdoll = false, allowFalling = false, canCancel = true,
         disable = { car = true, move = true, combat = true },
         anim = { dict = 'random@shop_robbery', clip = 'robbery_intro_loop_b' },
@@ -204,8 +202,8 @@ local function revive(t)
     local res = ask('pvp:ruin:revive', { target = t.sid })
     if not res then return end
     TaskTurnPedToFaceEntity(PlayerPedId(), t.ped, 800)
-    local done = lib.progressCircle({
-        label = T('A reviver...'), duration = (res.seconds or R.ReviveSeconds) * 1000, position = 'bottom',
+    local done = lib.progressBar({
+        label = T('A reviver...'), duration = (res.seconds or R.ReviveSeconds) * 1000,
         useWhileDead = false, allowRagdoll = false, allowFalling = false, canCancel = true,
         disable = { car = true, move = true, combat = true },
         anim = { dict = 'mini@cpr@char_a@cpr_str', clip = 'cpr_pumpchest', flag = 1 },
@@ -249,8 +247,6 @@ CreateThread(function()
     while true do
         if target and Ruin.active and not busy and not Ruin.Screen() then
             local blue = Ruin.ZoneKind() == 'blue' -- na zona azul só se revive
-            AddTextEntry('ruinRob', T(blue and '~INPUT_DETONATE~ reviver' or '~INPUT_PICKUP~ revistar~n~~INPUT_DETONATE~ reviver~n~~INPUT_VEH_HEADLIGHT~ carregar'))
-            DisplayHelpTextThisFrame('ruinRob', false)
             if IsControlJustReleased(0, 47) then act(revive)
             elseif blue then -- nada
             elseif IsControlJustReleased(0, 38) then act(rob)

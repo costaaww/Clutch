@@ -149,8 +149,8 @@ function Ruin.Repair(veh)
     repairing = true
     local res = ask('pvp:ruin:repair', { netId = NetworkGetNetworkIdFromEntity(veh) })
     if res then
-        local done = lib.progressCircle({
-            label = T('A reparar...'), duration = res.seconds * 1000, position = 'bottom', useWhileDead = false, canCancel = true,
+        local done = lib.progressBar({
+            label = T('A reparar...'), duration = res.seconds * 1000, useWhileDead = false, canCancel = true,
             disable = { car = true, move = true, combat = true, sprint = true },
             anim = { dict = 'amb@prop_human_bum_bin@idle_a', clip = 'idle_a', flag = 16 },
         })

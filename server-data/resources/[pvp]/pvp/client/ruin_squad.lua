@@ -109,7 +109,6 @@ function Ruin.OpenSquad()
         end) }
     end
     options[#options + 1] = { title = T('Crew'), arrow = true, onSelect = run(function() Ruin.OpenCrew('ruin_squad') end) }
-    options[#options + 1] = { title = 'Marketplace', onSelect = run(Ruin.OpenMarket) }
     Ruin.RegisterMenu({ id = 'ruin_squad', title = together and T('Squad de %s'):format(info.owner) or T('Squad'), options = options })
     Ruin.ShowMenu('ruin_squad')
 end

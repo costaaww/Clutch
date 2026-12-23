@@ -30,9 +30,9 @@ const WeaponDetails: React.FC<{ durability?: number; components: string[] }> = (
     <div className="market-components">
       {components.length === 0 && <span className="market-none">{Locale.ui_market_no_components || 'Sem acessórios'}</span>}
       {components.map((name) => (
-        <span key={name} className="market-component">
+        <span key={name} className="market-component" title={Items[name]?.label || name}>
           <i style={{ backgroundImage: `url(${getItemUrl(name)})` }} />
-          {Items[name]?.label || name}
+          {components.length <= 2 && (Items[name]?.label || name)}
         </span>
       ))}
     </div>
@@ -54,6 +54,15 @@ const MarketPanel: React.FC = () => {
   const [pending, setPending] = useState(false);
 
   useEffect(() => setState(inventory.market), [inventory.market]);
+
+  // o aviso ocupa a barra de cima e sai sozinho, para a lista não mudar de sítio
+  useEffect(() => {
+    if (!message) return;
+
+    const timer = window.setTimeout(() => setMessage(null), 4000);
+
+    return () => window.clearTimeout(timer);
+  }, [message]);
 
   const listings = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -156,13 +165,15 @@ const MarketPanel: React.FC = () => {
 
       {tab === 'buy' && (
         <>
-          <input
-            className="market-search"
-            placeholder={Locale.ui_market_search || 'Pesquisar'}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            onKeyDown={stop}
-          />
+          {!message && (
+            <input
+              className="market-search"
+              placeholder={Locale.ui_market_search || 'Pesquisar'}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={stop}
+            />
+          )}
           <div className="market-list">
             {listings.length === 0 && <p className="market-empty">{Locale.ui_market_empty || 'Sem ofertas'}</p>}
             {listings.map((l) => card(l, false))}
@@ -171,10 +182,10 @@ const MarketPanel: React.FC = () => {
       )}
 
       {tab === 'sell' && (
-        <div className="market-list">
-          <p className="market-hint">{Locale.ui_market_sell_hint}</p>
+        <>
+          {!message && <p className="market-hint">{Locale.ui_market_sell_hint}</p>}
           {weapons.length === 0 && <p className="market-empty">{Locale.ui_market_no_weapons || 'Não tens armas no inventário'}</p>}
-          <div className="market-picker">
+          <div className={`market-picker${picked ? ' market-picker-one' : ''}`}>
             {weapons.map((item) => (
               <button
                 key={item.slot}
@@ -215,23 +226,27 @@ const MarketPanel: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
+        </>
       )}
 
       {tab === 'mine' && (
-        <div className="market-list">
-          <div className="market-earnings">
-            <p>
-              <span>{Locale.ui_market_earnings || 'Dinheiro por recolher'}</span>
-              <b>{money(state.earnings)}</b>
-            </p>
-            <button className="market-small market-buy" disabled={pending || state.earnings <= 0} onClick={() => run('collect')}>
-              {Locale.ui_market_collect || 'Recolher'}
-            </button>
-          </div>
+        <>
+          {!message && (
+            <div className="market-earnings">
+              <p>
+                <span>{Locale.ui_market_earnings || 'Dinheiro por recolher'}</span>
+                <b>{money(state.earnings)}</b>
+              </p>
+              <button className="market-small market-buy" disabled={pending || state.earnings <= 0} onClick={() => run('collect')}>
+                {Locale.ui_market_collect || 'Recolher'}
+              </button>
+            </div>
+          )}
+          <div className="market-list">
           {state.mine.length === 0 && <p className="market-empty">{Locale.ui_market_no_mine || 'Não tens nada à venda'}</p>}
           {state.mine.map((l) => card(l, true))}
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

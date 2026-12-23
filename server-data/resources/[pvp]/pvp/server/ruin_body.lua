@@ -140,10 +140,14 @@ function B.Killed(st, killer, ks, pos, weapon, head)
     killers[st.identifier] = list
     list[#list + 1] = { name = ks.name, pid = ks.pid }
     if #list > R.RecentKillers then table.remove(list, 1) end
-    local feed = { killer = ks.name, victim = st.name, weapon = names[(math.tointeger(tonumber(weapon)) or 0) & 0xFFFFFFFF], head = head == true }
-    for src in pairs(players) do
+    local feed = { killer = ks.name, killerPid = ks.pid, victim = st.name, victimPid = st.pid,
+        weapon = names[(math.tointeger(tonumber(weapon)) or 0) & 0xFFFFFFFF], head = head == true }
+    for src, o in pairs(players) do
         local ped = GetPlayerPed(src)
-        if ped ~= 0 and #(GetEntityCoords(ped) - pos) <= R.KillfeedRange then TriggerClientEvent('pvp:ruin:kill', src, feed) end
+        if o == ks or o == st or (ped ~= 0 and #(GetEntityCoords(ped) - pos) <= R.KillfeedRange) then
+            feed.mine = o == ks and 'kill' or o == st and 'death' or nil
+            TriggerClientEvent('pvp:ruin:kill', src, feed)
+        end
     end
 end
 

@@ -163,7 +163,7 @@ const BankPanel: React.FC = () => {
 
       <div className="bank-tabs">
         {(['operations', 'history', 'access'] as Tab[]).map((t) => (
-          <button key={t} className={tab === t ? 'bank-tab-on' : ''} onClick={() => setTab(t)}>
+          <button key={t} className={tab === t ? 'bank-tab-on' : ''} onClick={() => { setTab(t); setMessage(null); }}>
             {t === 'operations' && (Locale.ui_bank_accounts || 'Contas')}
             {t === 'history' && (Locale.ui_bank_history || 'Movimentos')}
             {t === 'access' && (Locale.ui_bank_access || 'Acessos')}

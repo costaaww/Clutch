@@ -978,8 +978,25 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     end
     st.combatUntil = t + R.CombatSeconds * 1000
     vt.lastAttacker, vt.lastAttackerAt = sender, t
-    vt.lastWeapon, vt.lastHead = weapon, data.hitComponent == 20
+    vt.hits = vt.hits or {}
+    vt.hits[sender] = { weapon = weapon, head = data.hitComponent == 20, at = t }
 end)
+
+--- Quem matou, e com que tiro: { weapon, head, at } ou nil se não há registo. hits = { [quem acertou] = último tiro dele },
+--- gta = quem o GTA diz (ou nil), tank = quem o jogo da vítima diz que lhe deu na cabeça (só vale com um tiro acabado de ver).
+local function killerOf(hits, gta, tank, t)
+    local h = tank and hits[tank]
+    if h and t - h.at < 3000 then return tank, { weapon = h.weapon, head = true, at = h.at } end
+    if gta then
+        h = hits[gta]
+        return gta, h and t - h.at < 10000 and h or nil
+    end
+    local best
+    for id, x in pairs(hits) do
+        if t - x.at < 10000 and (not best or x.at > hits[best].at) then best = id end
+    end
+    return best, best and hits[best]
+end
 
 --- Renasce na safe zone mais perto de onde morreu.
 local function respawn(src, st)
@@ -998,7 +1015,8 @@ local function died(src, st, ped)
     local killerPed = GetPedSourceOfDeath(ped)
     local killer
     if killerPed ~= 0 and DoesEntityExist(killerPed) and IsPedAPlayer(killerPed) then killer = NetworkGetEntityOwner(killerPed) end
-    if (not killer or killer == src) and st.lastAttacker and now() - (st.lastAttackerAt or 0) < 10000 then killer = st.lastAttacker end
+    local shot
+    killer, shot = killerOf(st.hits or {}, killer ~= src and killer or nil, st.tankKiller, now())
     local ks = killer and killer ~= src and players[killer] or nil
 
     st.streak = 0
@@ -1013,12 +1031,12 @@ local function died(src, st, ped)
         ks.dirty = true
         ks.streak = (ks.streak or 0) + 1
         TriggerClientEvent('pvp:ruin:killReward', killer, ks.streak)
-        Ruin.Body.Killed(st, killer, ks, pos, st.lastWeapon or GetPedCauseOfDeath(ped), st.lastHead)
+        Ruin.Body.Killed(st, killer, ks, pos, shot and shot.weapon or GetPedCauseOfDeath(ped), shot and shot.head)
         Ruin.Zones.Killed(killer, ks, pos)
         Ruin.Crew.Killed(ks, st)
         Ruin.Doms.Killed(killer, ks, st, pos)
     end
-    st.lastWeapon, st.lastHead = nil, nil
+    st.hits, st.tankKiller = nil, nil
     st.dirty = true
     st.deathPos, st.respawnAt = pos, nil
     if down then
@@ -1092,9 +1110,9 @@ lib.callback.register('pvp:ruin:rob:open', function(src, data)
 end)
 
 -- O client avisa quando morre: com o aviso, vida 0 também conta como morte (ver o ciclo de baixo).
-RegisterNetEvent('pvp:ruin:died', function()
+RegisterNetEvent('pvp:ruin:died', function(tank)
     local st = players[source]
-    if st and not st.dead then st.diedReport = now() end
+    if st and not st.dead then st.diedReport, st.tankKiller = now(), math.tointeger(tonumber(tank)) end
 end)
 
 -- Zonas e mortes lidas no servidor (2x por segundo).
@@ -1186,3 +1204,17 @@ Ruin.Server = {
     inCombat = inCombat, nearStash = nearStash, nearRole = nearRole, robTarget = robTarget, -- para as regras do inventário (server/ruin_inv.lua)
     npcAt = function(zone, role) return npcPos[zone] and npcPos[zone][role] end, -- posição mudada pela staff, ou nil
 }
+
+-- Autoverificação: de quem é a morte
+do
+    local hits = { [2] = { weapon = 20, head = false, at = 9000 }, [3] = { weapon = 30, head = false, at = 9500 }, [4] = { weapon = 40, head = true, at = 100 } }
+    local id, h = killerOf(hits, nil, nil, 12000)
+    assert(id == 3 and h.weapon == 30) -- o último que acertou
+    id, h = killerOf(hits, 2, nil, 12000)
+    assert(id == 2 and h.weapon == 20) -- quem o GTA diz, com a arma dele e não a do último
+    id, h = killerOf(hits, nil, 2, 11000)
+    assert(id == 2 and h.head) -- anti tank
+    id, h = killerOf(hits, 9, 7, 12000)
+    assert(id == 9 and h == nil) -- um id inventado não conta; atropelado: sem tiro
+    assert(killerOf({}, nil, 5, 100) == nil and killerOf(hits, nil, nil, 30000) == nil)
+end

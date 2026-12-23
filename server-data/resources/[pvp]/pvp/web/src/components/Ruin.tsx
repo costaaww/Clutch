@@ -100,7 +100,7 @@ export type Stats = { health: number; armour: number; streak: number }
 export type Zone = { kind: 'red' | 'blue'; name: string; ends: number; kills: number; place: number; leader?: { name: string; pid?: number; kills: number } }
 /** Dominação onde estou. percent: só na de crews; next = Date.now() do próximo prémio (só para quem domina a solo). */
 export type Domination = { kind: 'crew' | 'solo'; name: string; leader?: string; percent?: number; next?: number }
-export type Kill = { key: number; killer: string; victim: string; weapon?: string; head?: boolean }
+export type Kill = { key: number; killer: string; killerPid?: number; victim: string; victimPid?: number; weapon?: string; head?: boolean; mine?: 'kill' | 'death' }
 
 // ------------------------------------------------------------------ HUD (por cima do jogo)
 
@@ -179,11 +179,11 @@ function KillFeed({ kills }: { kills: Kill[] }) {
   return (
     <div className="rx-kills">
       {kills.map(k => (
-        <div key={k.key} className="rx-kill">
-          <b>{k.killer}</b>
+        <div key={k.key} className={`rx-kill${k.mine ? ` ${k.mine}` : ''}`}>
+          <b>{k.killer}</b>{k.killerPid !== undefined && <i>#{k.killerPid}</i>}
           {k.weapon ? <img src={itemImage(k.weapon)} onError={onImageError} alt="" draggable={false} /> : <em>×</em>}
           {k.head && <small>HS</small>}
-          <span>{k.victim}</span>
+          <span>{k.victim}</span>{k.victimPid !== undefined && <i>#{k.victimPid}</i>}
         </div>
       ))}
     </div>

@@ -117,7 +117,7 @@ RegisterCommand('ruina_menu', function()
     if not free() or IsPauseMenuActive() then return end
     local function item(title, fn) return { title = T(title), onSelect = function() CreateThread(fn) end } end
     Ruin.RegisterMenu({ id = 'ruin_menu', title = T('Menu da Ruína'), options = {
-        item('Squad, crew e marketplace', function() ExecuteCommand('ruina_squad') end),
+        item('Squad e crew', function() ExecuteCommand('ruina_squad') end),
         item('Prémio diário', openDaily),
         item('Estatísticas', openStats),
         item('Top', openTops),

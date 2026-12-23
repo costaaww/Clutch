@@ -684,7 +684,7 @@ Lang.en = {
     ['Convite de %s'] = "Invite from %s",
     ['A crew chama-se agora %s.'] = "The crew is now called %s.",
     ['Só o líder pode mudar o nome da crew.'] = "Only the leader can rename the crew.",
-    ['Squad, crew e marketplace'] = "Squad, crew and marketplace",
+    ['Squad e crew'] = "Squad and crew",
     ['Loja VIP'] = "VIP shop",
     -- Ruína: crews
     ['Nome inválido.'] = 'Invalid name.',

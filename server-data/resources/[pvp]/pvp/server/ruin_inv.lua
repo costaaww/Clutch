@@ -254,15 +254,24 @@ local function onSwap(p)
         end
         return ts ~= nil
     end
+    local body = p.action ~= 'give' and st.robOpen
+    if body and ((from == body and to == src) or (from == src and to == body)) then
+        -- A revistar um corpo: tira-se e põe-se, enquanto ele estiver no chão e ao pé.
+        local vt = S.robTarget(src, st, body)
+        if not vt then return false end
+        if type(p.fromSlot) == 'table' then
+            print(('[pvp] ruína: %s %s %dx %s (%s de %s)'):format(st.name, from == body and 'tirou' or 'pôs', p.count or 1, tostring(p.fromSlot.name),
+                p.action == 'swap' and 'troca com um item' or 'corpo', vt.name))
+        end
+        return true
+    end
     if from == to then return p.fromType ~= 'player' or from == src end -- arrumar: só no que é meu, nunca no de um corpo
     if p.toType == 'player' and to ~= src then
-        -- Dar a outro jogador da Ruína que esteja vivo. Pôr coisas num corpo não dá.
+        -- Dar a outro jogador da Ruína que esteja vivo (num corpo só se põe a revistá-lo).
         local ts = S.players[to]
         return p.action == 'give' and from == src and ts ~= nil and not ts.dead
     end
-    if p.fromType == 'player' and from ~= src then
-        if p.action == 'swap' or st.robOpen ~= from or not S.robTarget(src, st, from) then return false end
-    end
+    if p.fromType == 'player' and from ~= src then return false end
     for _, side in ipairs({ { p.fromType, from }, { p.toType, to } }) do
         if side[1] == 'stash' or side[1] == 'temp' then
             local car = Ruin.Vehicles.TrunkOf(side[2])

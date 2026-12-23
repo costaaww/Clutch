@@ -104,6 +104,7 @@ client_scripts {
     'client/ruin_work.lua', -- sítios de trabalho da Ruína (farms, lavagem, fabrico, venda)
     'client/ruin_cars.lua', -- stand e garagens dos carros da Ruína
     'client/ruin_vehicles.lua', -- garagens de aluguer, chaves, malas, reparar e tuning da Ruína
+    'client/ruin_antitank.lua', -- Ruína: um tiro na cabeça mata logo
     'client/ruin_body.lua', -- Ruína: ficar no chão ao morrer, revistar, reviver e carregar
     'client/ruin_zones.lua', -- zona vermelha e zona azul da Ruína
     'client/ruin_squad.lua', -- menu da squad da Ruína (J ou K)

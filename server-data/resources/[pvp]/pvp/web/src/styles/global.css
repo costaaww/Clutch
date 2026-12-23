@@ -2680,10 +2680,16 @@ button.coins:hover { background: rgba(255, 79, 94, .08); }
 .rx-stat.hp.low { --bar: var(--accent); }
 .rx-streak { margin-bottom: 8px; text-align: right; white-space: nowrap; font-size: 14px; line-height: 18px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text); text-shadow: 0 1px 4px rgba(0, 0, 0, .8); }
 /* à esquerda das notificações (.toasts), que ficam encostadas à direita */
-.rx-kills { position: absolute; top: 24px; right: 400px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.rx-kill { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 12px; background: rgba(13, 16, 21, .8); border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; font-weight: 700; }
+/* Encostado ao canto direito, como o resto do HUD; as notificações passam para baixo dele. */
+.rx-kills { position: absolute; top: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.rx-overlay ~ .toasts { top: 220px; }
+.rx-kill { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; background: rgba(13, 16, 21, .8); border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; font-weight: 700; }
+.rx-kill.kill { border-color: rgba(46, 204, 113, .7); }
+.rx-kill.death { border-color: var(--accent); }
+.rx-kill b, .rx-kill span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rx-kill b { color: var(--accent); }
-.rx-kill img { width: 66px; height: 26px; object-fit: cover; filter: brightness(0) invert(1); }
+.rx-kill i { margin-left: -4px; font-style: normal; font-size: 12px; color: var(--muted); }
+.rx-kill img { width: 38px; height: 32px; object-fit: contain; }
 .rx-kill em { font-style: normal; color: var(--muted); }
 .rx-kill small { padding: 1px 5px; font-size: 11px; font-weight: 800; background: var(--accent); color: #fff; border-radius: 2px; }
 

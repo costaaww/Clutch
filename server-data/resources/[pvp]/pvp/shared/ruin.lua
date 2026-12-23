@@ -33,6 +33,7 @@ Config.Ruin = {
     RobSeconds = 5,         -- barra de revistar um corpo (o inventário do morto)
     RobRange = 3.0,         -- metros até ao corpo para revistar, reviver ou carregar
     ReviveSeconds = 10,     -- barra de reviver quem está no chão (levanta-se ali, com a vida cheia e sem colete)
+    AntiTank = true,        -- um tiro na cabeça mata logo e tira o colete, com qualquer arma (client/ruin_antitank.lua)
     KillfeedRange = 500.0,  -- metros a que se vê uma morte no killfeed
     RecentKillers = 5,      -- quantos mostra o /mortes
     BagSeconds = 180,       -- quem sai do jogo fora de uma safe zone deixa as coisas numa mala, que fica lá este tempo

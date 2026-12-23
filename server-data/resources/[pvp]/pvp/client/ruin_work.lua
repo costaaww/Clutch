@@ -103,8 +103,8 @@ local function work(w, item, slot)
         if mine.seconds then
             local ms = mine.seconds * 1000
             mine.seconds = nil
-            local done = lib.progressCircle({
-                label = T(BAR[w.kind]), duration = ms, position = 'bottom', useWhileDead = false, canCancel = true,
+            local done = lib.progressBar({
+                label = T(BAR[w.kind]), duration = ms, useWhileDead = false, canCancel = true,
                 disable = { car = true, move = true, combat = true, sprint = true },
                 anim = { dict = 'amb@prop_human_bum_bin@idle_a', clip = 'idle_a', flag = 49 },
             })

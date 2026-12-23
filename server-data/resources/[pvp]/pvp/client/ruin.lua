@@ -28,6 +28,7 @@ local near = { labels = {} }
 
 -- As teclas 1–9 e a roda das armas do GTA (TAB): quem escolhe a arma são os atalhos 1–5 do inventário.
 local WEAPON_CONTROLS = { 37, 157, 158, 159, 160, 161, 162, 163, 164, 165 }
+local MELEE_CONTROLS = { 140, 141, 142 }
 local SCROLL_CONTROLS = { 14, 15, 16, 17 }
 -- Dentro de um veículo: apontar e disparar (drive-by), as armas do veículo (mísseis, metralhadoras), trocar de arma
 -- do veículo e os socos de mota. Na Ruína não se dispara de dentro de veículos.
@@ -167,7 +168,6 @@ local function setupPed(ped)
     SetEntityVisible(ped, true, false)
     SetEntityHealth(ped, 200)
     SetPedArmour(ped, 0) -- o colete compra-se
-    SetPedRagdollOnCollision(ped, true)
     SetPedCanRagdoll(ped, false)
     SetEntityProofs(ped, false, false, false, true, false, false, false, false)
     SetPedDropsWeaponsWhenDead(ped, false)
@@ -203,6 +203,7 @@ Ruin.OpenScreen, Ruin.CloseScreen, Ruin.MoveTo = openScreen, closeScreen, moveTo
 --- Ecrã aberto: um dos nossos ou o inventário do ox ('inventory').
 function Ruin.Screen() return screen or (LocalPlayer.state.invOpen and 'inventory') or nil end
 function Ruin.IsDead() return dead end
+function Ruin.IsProtected() return inSafe end -- numa safe zone ou nos segundos de invencibilidade à saída
 
 --- Loja do NPC, no ox_inventory (server/ruin_shop.lua confirma e cobra).
 local function openShop(shopType)
@@ -497,6 +498,11 @@ RegisterNetEvent('pvp:ruin:squad', function(list)
 end)
 
 --- Nomes e barras de vida por cima dos colegas (até 200 m), blips no mapa e o HUD da squad (canto de cima).
+function Ruin.IsSquadmate(id)
+    for _, m in ipairs(squad) do if m.id == id then return true end end
+    return false
+end
+
 local function squadTick(pos)
     local hud, seen = {}, {}
     local me = GetPlayerServerId(PlayerId())
@@ -561,12 +567,14 @@ local function onDeath(attacker, weaponHash)
     if Ruin.CloseCars then Ruin.CloseCars() end
     dead, streak = true, 0
     diedAt, diedSent = GetGameTimer(), GetGameTimer()
-    TriggerServerEvent('pvp:ruin:died') -- o servidor confirma pela vida do ped e manda renascer
+    TriggerServerEvent('pvp:ruin:died', Ruin.TankKiller()) -- o servidor confirma pela vida do ped e manda renascer
     PVP.SendUI('ruin:progress', false)
     closeScreen()
     closeMenus()
     lib.disableRadial(true)
 end
+
+function Ruin.Died() onDeath(nil, 0) end
 
 AddEventHandler('gameEventTriggered', function(name, args)
     if not Ruin.active or name ~= 'CEventNetworkEntityDamage' or type(args) ~= 'table' then return end
@@ -684,6 +692,14 @@ local function frameLoop()
     while Ruin.active do
         local ped = PlayerPedId()
         for _, c in ipairs(WEAPON_CONTROLS) do DisableControlAction(0, c, true) end
+        -- O mesmo que as partidas fazem ao boneco (client/game.lua): sem ragdoll, sem coronhadas com uma arma de fogo na
+        -- mão, capacetes que não param balas e sempre críticos.
+        SetPedCanRagdoll(ped, false)
+        if IsPedArmed(ped, 4) then
+            for _, c in ipairs(MELEE_CONTROLS) do DisableControlAction(0, c, true) end
+        end
+        SetPedConfigFlag(ped, 438, true)
+        SetPedSuffersCriticalHits(ped, true)
         local veh = GetVehiclePedIsIn(ped, false)
         if veh == 0 then
             for _, c in ipairs(SCROLL_CONTROLS) do DisableControlAction(0, c, true) end
@@ -743,7 +759,6 @@ local function frameLoop()
                     CreateThread(function() Ruin.OpenGarage(garage); busy = false end)
                 end
             elseif near.broken and not Ruin.IsWorking() and not Ruin.BodyNear() then
-                help('Pressione ~INPUT_DETONATE~ para reparar o veículo')
                 if IsControlJustReleased(0, 47) then
                     local veh = near.broken
                     CreateThread(function() Ruin.Repair(veh) end)
