@@ -427,6 +427,35 @@ Config.Ruin = {
         },
     },
 
+    -- Cabeça a prémio (server/ruin_bounty.lua). O prémio é em dinheiro sujo.
+    Bounty = {
+        Kills = 5,           -- kills seguidas sem morrer para ficar a prémio (as da mesma crew não contam)
+        Prize = 25000,       -- prémio ao ficar marcado
+        PerKill = 10000,     -- a mais por cada kill depois disso
+        Max = 150000,
+        BlipSeconds = 10,    -- de quanto em quanto tempo o ponto no mapa se atualiza
+        SafeMinutes = 3,     -- mais do que isto seguido numa safe zone: perde a marca e não recebe
+        SurviveMinutes = 15, -- aguentar este tempo marcado
+        SurviveShare = 0.5,  -- dá esta parte do prémio
+    },
+
+    -- Territórios de crew (server/ruin_territory.lua): os sítios das dominações de crews.
+    Territory = {
+        Max = 3,             -- territórios por crew (contam também as guerras marcadas para os conquistar)
+        Income = 50000,      -- dinheiro sujo por dia de cada um, à meia-noite do servidor, para o stash da crew
+        Colours = { 3, 2, 5, 27, 17, 8, 30, 29, 10 }, -- cores do mapa (GTA), à vez pelas crews
+        War = {
+            Cost = 100000,   -- quem declara paga isto em dinheiro limpo (da mão e, no que faltar, do banco)
+            Hour = 21,       -- hora a que começam (hora do servidor)
+            Notice = 3,      -- horas de aviso, no mínimo; com menos fica para o dia seguinte
+            Warn = 10,       -- minutos antes em que se avisa outra vez
+            Minutes = 15,    -- duração: quem chegar aos 100% ganha logo; no fim ganha quem lidera
+            MinAlive = 4,    -- membros vivos lá dentro para contar
+            ShowMinutes = 5, -- até aqui cada lado tem de ter tido MinAlive lá dentro, senão conta como não ter aparecido
+            TestShowMinutes = 1, -- o mesmo nas guerras de teste da staff, em que basta 1 vivo
+        },
+    },
+
     -- Trabalhos no mapa (server/ruin_work.lua). kind:
     --   'farm'  repete a cada seconds: tira take e dá give { item, quantidade } ('bank' = vai direto para o banco)
     --   'wash'  lava todo o dinheiro sujo da mão (Wash)
@@ -640,3 +669,12 @@ do -- nenhum carro repetido no stand
     end
 end
 assert(Ruin.StandCar(1, 20) == nil and Ruin.StandCar('x', 1) == nil and Ruin.FreeCar('bf400') and not Ruin.FreeCar('riata'))
+do -- territórios: nomes diferentes (são a chave na base de dados) e valores com sentido
+    local seen, T, B = {}, R.Territory, R.Bounty
+    for _, p in ipairs(R.Domination.Crew.Places) do
+        assert(not seen[p.name] and #p.name <= 32, p.name)
+        seen[p.name] = true
+    end
+    assert(T.War.ShowMinutes < T.War.Minutes and T.War.TestShowMinutes < T.War.Minutes and #T.Colours > 0)
+    assert(B.Prize <= B.Max and B.Kills > 0 and B.SurviveShare <= 1)
+end

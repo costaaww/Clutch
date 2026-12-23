@@ -69,6 +69,7 @@ const BUTTONS: [string, () => void][] = [
   }],
   ['HUD', () => { send('ruin:stats', { health: 72, armour: 45, streak: 3 }) }],
   ['Dominação', () => send('ruin:dom', Math.random() < .5 ? { kind: 'crew', name: 'Stab City', leader: 'Lobos', percent: 42 } : { kind: 'solo', name: 'Banco', leader: 'Nox', left: 30000 })],
+  ['Guerra', () => send('ruin:dom', { kind: 'war', name: 'Stab City', leader: 'Lobos', percent: 42, left: 754000 })],
   ['Zona', () => send('ruin:zone', { kind: Math.random() < .5 ? 'red' : 'blue', name: 'Praça', left: 754000, kills: 3, place: 2, leader: { name: 'Nox', pid: 12, kills: 7 } })],
   ['Kill', () => send('ruin:kill', { killer: 'Nox', victim: 'Miguel', weapon: 'weapon_carbinerifle_mk2', head: Math.random() < .5 })],
   ['Staff (F9)', () => { send('ruin:staff', STAFF); send('ruin:staffOpen') }],

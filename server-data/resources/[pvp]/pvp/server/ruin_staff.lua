@@ -235,7 +235,7 @@ end)
 
 local USAGE = '/ruina (menu) | noclip | tpm | tp <id> | bring <id> | spec [id] | heal <id> | revive <id> | lobby <id> | '
     .. 'givemoney <id> <quantia> | giveitem <id> <item> [n] | takeitem <id> <item> [n] | npc <papel> [reset] | '
-    .. 'dominar crew/solo/parar'
+    .. 'dominar crew/solo/parar | premio <id> [parar] | territorio listar/limpar/dar/guerra/pagar'
 
 local COMMAND = {
     tp = function(a) return 'goTo', { pid = a[2] } end,
@@ -267,6 +267,13 @@ RegisterCommand('ruina', function(src, args)
     end
     if sub == 'dominar' then
         local ok, message = Ruin.Doms.Force(args[2])
+        return S.notify(src, message, ok and 'success' or 'error')
+    end
+    if sub == 'premio' then
+        local ok, message = Ruin.Bounty.Staff(args[2], (args[3] or ''):lower() == 'parar')
+        return S.notify(src, message, ok and 'success' or 'error')
+    elseif sub == 'territorio' then
+        local ok, message = Ruin.Territory.Staff({ table.unpack(args, 2) })
         return S.notify(src, message, ok and 'success' or 'error')
     end
     local make = COMMAND[sub]

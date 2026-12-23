@@ -98,8 +98,8 @@ export type RuinView = ReturnType<typeof useRuin>
 export type Stats = { health: number; armour: number; streak: number }
 /** Zona vermelha ou azul onde estou. ends = Date.now() em que mudam de sítio. */
 export type Zone = { kind: 'red' | 'blue'; name: string; ends: number; kills: number; place: number; leader?: { name: string; pid?: number; kills: number } }
-/** Dominação onde estou. percent: só na de crews; next = Date.now() do próximo prémio (só para quem domina a solo). */
-export type Domination = { kind: 'crew' | 'solo'; name: string; leader?: string; percent?: number; next?: number }
+/** Dominação ou guerra onde estou. percent: só nas de crews; next = Date.now() do próximo prémio (só para quem domina a solo) ou do fim da guerra. */
+export type Domination = { kind: 'crew' | 'war' | 'solo'; name: string; leader?: string; percent?: number; next?: number }
 export type Kill = { key: number; killer: string; killerPid?: number; victim: string; victimPid?: number; weapon?: string; head?: boolean; mine?: 'kill' | 'death' }
 
 // ------------------------------------------------------------------ HUD (por cima do jogo)
@@ -151,14 +151,19 @@ function useNow() {
 
 function DomHud({ dom }: { dom: Domination }) {
   const now = useNow()
+  const crews = dom.kind !== 'solo'
+  const left = dom.next ? Math.max(0, Math.round((dom.next - now) / 1000)) : null
   return (
     <div className="rx-zone dom">
       <div className="rx-zone-head">
-        <b>{t('Dominação')}: {dom.name}</b>
-        <span>{dom.kind === 'crew' ? `${pct(dom.percent)}%` : dom.next ? `${Math.max(0, Math.round((dom.next - now) / 1000))}s` : ''}</span>
+        <b>{t(dom.kind === 'war' ? 'Guerra' : 'Dominação')}: {dom.name}</b>
+        <span>{crews ? `${pct(dom.percent)}%` : left !== null ? `${left}s` : ''}</span>
       </div>
-      {dom.kind === 'crew' && <div className="rx-zone-bar"><i style={{ width: `${pct(dom.percent)}%` }} /></div>}
+      {crews && <div className="rx-zone-bar"><i style={{ width: `${pct(dom.percent)}%` }} /></div>}
       <div className="rx-zone-row"><span>{t('Líder')}</span><b>{dom.leader ?? t('Ninguém')}</b></div>
+      {dom.kind === 'war' && left !== null && (
+        <div className="rx-zone-row"><span>{t('Fim')}</span><b>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</b></div>
+      )}
     </div>
   )
 }

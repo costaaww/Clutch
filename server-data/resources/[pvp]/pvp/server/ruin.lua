@@ -1025,6 +1025,7 @@ local function died(src, st, ped)
     I.Close(src)
     I.Disarm(src)
     RemoveAllPedWeapons(ped, true)
+    Ruin.Bounty.Died(src, st, killer, ks)
     if ks then -- só as mortes entre jogadores contam no perfil
         st.deaths = st.deaths + 1
         ks.kills = ks.kills + 1
@@ -1034,6 +1035,7 @@ local function died(src, st, ped)
         Ruin.Body.Killed(st, killer, ks, pos, shot and shot.weapon or GetPedCauseOfDeath(ped), shot and shot.head)
         Ruin.Zones.Killed(killer, ks, pos)
         Ruin.Crew.Killed(ks, st)
+        Ruin.Bounty.Kill(killer, ks, st)
         Ruin.Doms.Killed(killer, ks, st, pos)
     end
     st.hits, st.tankKiller = nil, nil
@@ -1201,6 +1203,7 @@ Ruin.Server = {
     players = players, save = save, leave = leave, notify = notify, fmt = fmt, fail = fail, now = now, setNpc = setNpc,
     pushSquads = pushSquads, returnVehicles = returnVehicles, endDown = endDown,
     crews = crews, crewMember = crewMember, CREW_ROLE = { ROOKIE = ROOKIE, MEMBER = MEMBER, SUBLEADER = SUBLEADER, LEADER = LEADER },
+    sameSquad = sameSquad, ready = function() return ready end,
     inCombat = inCombat, nearStash = nearStash, nearRole = nearRole, robTarget = robTarget, -- para as regras do inventário (server/ruin_inv.lua)
     npcAt = function(zone, role) return npcPos[zone] and npcPos[zone][role] end, -- posição mudada pela staff, ou nil
 }

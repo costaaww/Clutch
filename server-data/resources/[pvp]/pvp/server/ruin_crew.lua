@@ -47,6 +47,14 @@ end
 --- Prémio da crew: vai para o stash da liderança. Devolve se coube.
 function C.Reward(crewId, item, n) return S.crews[crewId] ~= nil and I.StashAdd(stashId(KIND[2], crewId), item, n) end
 
+--- Rendimento de um território: vai para o stash da crew e fica no registo com o nome do sítio. Devolve se coube.
+function C.Income(crewId, n, place)
+    if not S.crews[crewId] or not I.StashAdd(stashId(KIND[1], crewId), 'black_money', n) then return false end
+    MySQL.insert('INSERT INTO pvp_ruin_crew_log (crew_id, `name`, leader, taken, item, qty) VALUES (?, ?, 0, 0, ?, ?)',
+        { crewId, ('Território %s'):format(place), 'black_money', n })
+    return true
+end
+
 --- Mexeram num stash da crew (server/ruin_inv.lua): fica no registo.
 function C.Log(st, id, taken, item, n)
     local c = S.crewMember(st.identifier)
@@ -212,7 +220,7 @@ lib.callback.register('pvp:ruin:crew:log', function(src)
     local function yes(v) return v == 1 or v == true end
     for _, r in ipairs(rows) do
         local it = Ruin.Items[tostring(r.item)]
-        out[#out + 1] = { name = r.name, at = r.at, count = r.qty, taken = yes(r.taken), item = it and it.label or r.item,
+        out[#out + 1] = { name = r.name, at = r.at, count = r.qty, taken = yes(r.taken), item = it and it.label or r.item == 'black_money' and 'Dinheiro sujo' or r.item,
             stash = KIND[yes(r.leader) and 2 or 1].label }
     end
     return { ok = true, rows = out }

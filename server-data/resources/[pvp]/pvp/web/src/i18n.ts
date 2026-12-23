@@ -913,6 +913,8 @@ const en: Record<string, string> = {
   'Recruta': "Rookie",
   'Passar a Recruta': "Make Rookie",
   'Dominação': "Domination",
+  'Guerra': "War",
+  'Fim': "Ends",
   '{0} kills, {1} mortes': "{0} kills, {1} deaths",
   'Este mês': "This month",
   'Ninguém': "Nobody",

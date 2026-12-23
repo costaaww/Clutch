@@ -1,6 +1,7 @@
 -- Ruína: dominações. A de crews é um sítio de cada vez, dentro de um horário: a crew com mais gente viva lá dentro sobe a
 -- percentagem e recebe um prémio por minuto no stash da liderança. As solo são sítios pequenos com um NPC: quem começa
--- recebe um prémio a cada 30 s até sair ou morrer. O servidor vê as posições, conta o tempo e dá os prémios.
+-- recebe um prémio a cada 30 s até sair ou morrer. As guerras por um território (server/ruin_territory.lua) usam as regras
+-- das de crews, só entre duas crews e com hora para acabar. O servidor vê as posições, conta o tempo e dá os prémios.
 local R = Config.Ruin
 local CC, SC = R.Domination.Crew, R.Domination.Solo
 local S = Ruin.Server
@@ -10,7 +11,8 @@ local fail, players = S.fail, S.players
 Ruin.Doms = {}
 local D = Ruin.Doms
 
-local crew            -- { name, x, y, z, radius, leader = crewId, progress, prizeIn }
+local crew            -- { key = 'crew', name, x, y, z, radius, leader = crewId, progress, prizeIn }
+local wars = {}       -- [key = 'guerra:' .. nome] = igual, e { sides = { [crewId] = true }, attacker, defender, minAlive, showAt, endsAt, showed, done }
 local lastPlaces = {} -- os dois últimos sítios da de crews
 local forced = {}     -- { crew, solo }: ligadas pela staff para testar (fora do horário e com pouca gente)
 local solo = {}       -- [índice] = { owner = src, st, next = segundos até ao prémio } dos sítios ativos (owner nil = livre)
@@ -37,6 +39,8 @@ local function label(item) return Ruin.Items[item] and Ruin.Items[item].label or
 local function mapData()
     local out = { solo = {} }
     if crew then out.crew = { x = crew.x, y = crew.y, z = crew.z, radius = crew.radius, name = crew.name } end
+    out.wars = {}
+    for _, w in pairs(wars) do out.wars[#out.wars + 1] = { x = w.x, y = w.y, z = w.z, radius = w.radius, name = w.name } end
     for i, s in pairs(solo) do out.solo[#out.solo + 1] = { index = i, by = s.st and s.st.name or nil } end
     return out
 end
@@ -50,21 +54,30 @@ lib.callback.register('pvp:ruin:doms:get', function(src)
     return { ok = true, doms = mapData() }
 end)
 
---- Este ponto está dentro da dominação de crews que está a decorrer?
-function D.InCrew(pos) return crew ~= nil and inside(pos, crew) end
+--- A dominação de crews ou a guerra que está a decorrer neste ponto.
+local function fightAt(pos)
+    for _, w in pairs(wars) do if inside(pos, w) then return w end end
+    return crew and inside(pos, crew) and crew or nil
+end
 
---- O sítio onde está um jogador: 'crew', o índice de um solo, ou nil.
+--- Este ponto está dentro de uma dominação de crews ou de uma guerra?
+function D.InCrew(pos) return fightAt(pos) ~= nil end
+
+--- O sítio onde está um jogador: 'crew', a key de uma guerra, o índice de um solo, ou nil.
 local function placeOf(st)
     if st.staffHidden or not st.lastPos then return nil end
-    if crew and inside(st.lastPos, crew) then return 'crew' end
+    local f = fightAt(st.lastPos)
+    if f then return f.key end
     for i in pairs(solo) do if inside(st.lastPos, SC.Places[i]) then return i end end
     return nil
 end
 
 local function push(src, st)
-    if st.dom == 'crew' and crew then
-        local c = crew.leader and S.crews[crew.leader]
-        TriggerClientEvent('pvp:ruin:dom', src, { kind = 'crew', name = crew.name, leader = c and c.name or nil, percent = crew.progress })
+    local f = wars[st.dom] or st.dom == 'crew' and crew
+    if f then
+        local c = f.leader and S.crews[f.leader]
+        TriggerClientEvent('pvp:ruin:dom', src, { kind = f.sides and 'war' or 'crew', name = f.name, leader = c and c.name or nil,
+            percent = f.progress, left = f.endsAt and math.max(0, f.endsAt - S.now()) or nil })
     elseif st.dom and solo[st.dom] then
         local s = solo[st.dom]
         TriggerClientEvent('pvp:ruin:dom', src, { kind = 'solo', name = SC.Places[st.dom].name, leader = s.st and s.st.name or nil,
@@ -111,12 +124,19 @@ end
 local function announce(text) for src in pairs(players) do S.notify(src, text) end end
 
 function D.StartCrew()
-    local free = {}
-    for i in ipairs(CC.Places) do if i ~= lastPlaces[1] and i ~= lastPlaces[2] then free[#free + 1] = i end end
+    -- Primeiro os sítios sem dono (ganham-se aqui); com todos ocupados a dominação só dá os prémios. Evita os dois últimos.
+    local best, free = 0, {}
+    for i, p in ipairs(CC.Places) do
+        local score = wars['guerra:' .. p.name] and 0
+            or 1 + (Ruin.Territory.Owner(p.name) and 0 or 2) + ((i == lastPlaces[1] or i == lastPlaces[2]) and 0 or 1)
+        if score > best then best, free = score, {} end
+        if score == best and score > 0 then free[#free + 1] = i end
+    end
+    if #free == 0 then return end
     local i = free[math.random(#free)]
     lastPlaces = { i, lastPlaces[1] }
     local p = CC.Places[i]
-    crew = { name = p.name, x = p.x, y = p.y, z = p.z, radius = p.radius, progress = 0, prizeIn = CC.PrizeSeconds }
+    crew = { key = 'crew', name = p.name, x = p.x, y = p.y, z = p.z, radius = p.radius, progress = 0, prizeIn = CC.PrizeSeconds }
     pushMap()
     announce(('Dominação de crews em %s.'):format(p.name))
     D.Update()
@@ -129,11 +149,11 @@ local function endCrew()
 end
 
 --- Os vivos de cada crew lá dentro: { [crewId] = { src... } }.
-local function alive()
+local function alive(f)
     local out = {}
     for src, st in pairs(players) do
         local c = S.crewMember(st.identifier)
-        if c and st.dom == 'crew' and not st.dead then
+        if c and st.dom == f.key and not st.dead and (not f.sides or f.sides[c.id]) then
             out[c.id] = out[c.id] or {}
             table.insert(out[c.id], src)
         end
@@ -141,14 +161,43 @@ local function alive()
     return out
 end
 
-local function setProgress(v)
-    crew.progress = math.max(0, math.min(100, v))
-    if crew.progress < 100 then return pushPlace('crew') end
-    local c = S.crews[crew.leader]
-    local text = ('A crew %s dominou %s.'):format(c and c.name or '?', crew.name)
+--- A guerra acaba. winner = crew que ganhou; absent = o lado que não apareceu.
+local function endWar(w, winner, absent)
+    wars[w.key] = nil
+    clearPlace(w.key)
+    pushMap()
+    D.Update()
+    w.done(winner, absent)
+end
+
+local function setProgress(f, v)
+    f.progress = math.max(0, math.min(100, v))
+    if f.progress < 100 then return pushPlace(f.key) end
+    if f.sides then return endWar(f, f.leader) end
+    local c = S.crews[f.leader]
+    local text = ('A crew %s dominou %s.'):format(c and c.name or '?', f.name)
     announce(text)
     print('[pvp] ruína: ' .. text)
     endCrew()
+    Ruin.Territory.Won(f.name, f.leader)
+end
+
+--- Uma volta: quem tem mais gente viva lá dentro (pelo menos minAlive, sem empate) sobe 1%.
+local function step(f, groups, minAlive)
+    local top, best, tie = nil, 0, false
+    for id, list in pairs(groups) do
+        if #list > best then top, best, tie = id, #list, false elseif #list == best then tie = true end
+    end
+    if not top or tie or best < minAlive then return end
+    if not f.leader then f.leader = top end
+    if top == f.leader then
+        setProgress(f, f.progress + 1)
+    elseif f.progress <= 1 then -- chegou a zero: a liderança passa
+        f.leader = top
+        setProgress(f, 1)
+    else
+        setProgress(f, f.progress - 1)
+    end
 end
 
 local function crewPrize(srcs)
@@ -163,36 +212,67 @@ end
 function D.CrewStep()
     if not crew then return end
     if crew.leader and not S.crews[crew.leader] then crew.leader, crew.progress = nil, 0 end -- a crew desfez-se
-    local groups = alive()
+    local groups = alive(crew)
     crew.prizeIn = crew.prizeIn - CC.Step
     if crew.prizeIn <= 0 then
         crew.prizeIn = CC.PrizeSeconds
         if crew.leader and groups[crew.leader] then crewPrize(groups[crew.leader]) end
     end
-    local top, best, tie = nil, 0, false
-    for id, list in pairs(groups) do
-        if #list > best then top, best, tie = id, #list, false elseif #list == best then tie = true end
-    end
-    if not top or tie or best < (forced.crew and 1 or CC.MinAlive) then return end
-    if not crew.leader then crew.leader = top end
-    if top == crew.leader then
-        setProgress(crew.progress + 1)
-    elseif crew.progress <= 1 then -- chegou a zero: a liderança passa
-        crew.leader = top
-        setProgress(1)
-    else
-        setProgress(crew.progress - 1)
+    step(crew, groups, forced.crew and 1 or CC.MinAlive)
+end
+
+-- ------------------------------------------------------------------ guerras por um território
+
+--- opts = { place (de Crew.Places), attacker, defender (ou nil), minAlive, showMinutes, minutes, done(winner, absent) }.
+function D.StartWar(opts)
+    local p, t = opts.place, S.now()
+    if crew and crew.name == p.name then endCrew() end -- a dominação que lá estava acaba sem vencedor
+    local key = 'guerra:' .. p.name
+    wars[key] = { key = key, name = p.name, x = p.x, y = p.y, z = p.z, radius = p.radius, progress = 0, showed = {},
+        sides = { [opts.attacker] = true, [opts.defender or -1] = true }, attacker = opts.attacker, defender = opts.defender or -1,
+        minAlive = opts.minAlive, showAt = t + opts.showMinutes * 60000, endsAt = t + opts.minutes * 60000, done = opts.done }
+    pushMap()
+    D.Update()
+end
+
+--- Acaba sem resultado.
+function D.StopWar(place)
+    local key = 'guerra:' .. place
+    if not wars[key] then return end
+    wars[key] = nil
+    clearPlace(key)
+    pushMap()
+end
+
+--- Uma volta de cada guerra (a cada Step segundos).
+function D.WarStep()
+    local list = {}
+    for _, w in pairs(wars) do list[#list + 1] = w end
+    for _, w in ipairs(list) do
+        if w.leader and not S.crews[w.leader] then w.leader, w.progress = nil, 0 end -- a crew desfez-se
+        local groups, t = alive(w), S.now()
+        for id, l in pairs(groups) do if #l >= w.minAlive then w.showed[id] = true end end
+        if t >= w.showAt and not w.showed[w.attacker] then
+            endWar(w, nil, 'attacker')
+        elseif t >= w.showAt and not w.showed[w.defender] then
+            endWar(w, w.attacker, 'defender')
+        elseif t >= w.endsAt then
+            endWar(w, w.leader)
+        else
+            step(w, groups, w.minAlive)
+        end
     end
 end
 
---- ks matou st em pos: dentro da dominação, entre crews diferentes, mexe na percentagem e paga.
+--- ks matou st em pos: dentro da dominação ou da guerra, entre crews diferentes, mexe na percentagem e paga.
 function D.Killed(killer, ks, st, pos)
-    if not crew or not pos or not inside(pos, crew) then return end
+    local f = pos and fightAt(pos)
+    if not f then return end
     local a, b = S.crewMember(ks.identifier), S.crewMember(st.identifier)
-    if not a or not b or a == b then return end
+    if not a or not b or a == b or (f.sides and not (f.sides[a.id] and f.sides[b.id])) then return end
     I.Reward(killer, ks.identifier, 'black_money', CC.Kill)
-    if a.id == crew.leader then setProgress(crew.progress + 1)
-    elseif b.id == crew.leader then setProgress(crew.progress - 1) end
+    if a.id == f.leader then setProgress(f, f.progress + 1)
+    elseif b.id == f.leader then setProgress(f, f.progress - 1) end
 end
 
 -- ------------------------------------------------------------------ dominações solo
@@ -308,7 +388,10 @@ CreateThread(function()
         n = n + 1
         D.Update()
         D.SoloStep()
-        if n % CC.Step == 0 then D.CrewStep() end
+        if n % CC.Step == 0 then
+            D.CrewStep()
+            D.WarStep()
+        end
         if n % 30 == 0 then
             local open = forced.crew or D.Open(os.date('*t'))
             if open and not crew then D.StartCrew() elseif crew and not open then endCrew() end

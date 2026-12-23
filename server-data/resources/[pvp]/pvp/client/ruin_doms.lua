@@ -32,6 +32,7 @@ local function show(doms)
     blips, active = {}, {}
     if type(doms) == 'table' then
         if doms.crew then addBlip(doms.crew, 491, 46, T('Dominação de crews')) end
+        for _, w in ipairs(doms.wars or {}) do addBlip(w, 491, 1, T('Guerra por %s'):format(w.name)) end
         for _, s in ipairs(doms.solo or {}) do
             active[s.index] = { by = s.by }
             addBlip(SC.Places[s.index], 833, s.by and 1 or 2, T('Dominação solo'))

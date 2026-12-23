@@ -63,6 +63,8 @@ server_scripts {
     'server/ruin_crew.lua', -- stashes, roupas, kills e registo das crews da Ruína
     'server/ruin_doms.lua', -- dominações de crews e solo da Ruína
     'server/ruin_bank.lua', -- banco da Ruína
+    'server/ruin_bounty.lua', -- cabeça a prémio da Ruína
+    'server/ruin_territory.lua', -- territórios e guerras de crew da Ruína (depois das dominações)
     'server/ruin_work.lua', -- farms, lavagem, fabrico e venda de armas da Ruína
     'server/ruin_vehicles.lua', -- carros da Ruína no mundo (chaves, malas, reparar, tuning, carros vazios)
     'server/ruin_cars.lua', -- stand e garagens dos carros da Ruína
@@ -111,6 +113,8 @@ client_scripts {
     'client/ruin_crew.lua', -- menu da crew da Ruína (membros, convites, stashes, roupas, registo)
     'client/ruin_market.lua', -- marketplace da Ruína
     'client/ruin_doms.lua', -- dominações de crews e solo da Ruína
+    'client/ruin_bounty.lua', -- cabeça a prémio da Ruína no mapa
+    'client/ruin_territory.lua', -- territórios de crew da Ruína (mapa e menu)
     'client/ruin_staff.lua',
     'client/ruin_menu.lua', -- menu rápido (F1), /daily, /stats, /top, /fps e /copiarpreset da Ruína
     'client/weaponskins.lua',

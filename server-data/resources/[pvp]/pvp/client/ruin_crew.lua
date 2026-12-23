@@ -188,6 +188,7 @@ function Ruin.OpenCrew(menu)
             if Ruin.active and not Ruin.IsDead() then exports.ox_inventory:openInventory('stash', s.id) end
         end }
     end
+    options[#options + 1] = { title = T('Territórios'), arrow = true, onSelect = run(Ruin.OpenTerritories) }
     options[#options + 1] = { title = T('Roupas da crew'), arrow = true, onSelect = run(function() openClothes(more) end) }
     options[#options + 1] = { title = T('Estatísticas'), arrow = true, onSelect = run(function() openStats(info) end) }
     if more.manage then options[#options + 1] = { title = T('Registo dos stashes'), arrow = true, onSelect = run(openLog) } end
