@@ -697,6 +697,9 @@ local function frameLoop()
         end
         HideHudComponentThisFrame(19)
         HideHudComponentThisFrame(20)
+        -- Sem modo furtivo do GTA: o Ctrl (INPUT_DUCK) fica desligado e o client/crouch.lua lê-o para agachar.
+        DisableControlAction(0, 36, true)
+        if GetPedStealthMovement(ped) then SetPedStealthMovement(ped, false, 'DEFAULT_ACTION') end
         Game.HideRadarBars() -- a vida e o colete estão no HUD da NUI
         if Ruin.Screen() or IsNuiFocused() then DisableControlAction(0, CHAT_CONTROL, true) end -- a escrever noutro ecrã, o T não abre o chat
         DisableControlAction(0, INFO_CONTROL, true)
