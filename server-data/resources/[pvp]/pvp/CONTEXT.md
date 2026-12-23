@@ -266,7 +266,7 @@ Separadores: **Jogar**, **Loadout**, **Passe**, **Vestuário**, **Loja**, **Defi
 - **Loja (`ShopPage`):** 4 ofertas diárias pessoais e o pacote do mês, numa vista grande ao estilo Valorant com o clone 3D.
 - **Definições (`SettingsPage`):**
   - Geral: idioma, pedidos de amizade.
-  - Gameplay: hitmarker, som de kill com pré-escuta, clima, hora do dia.
+  - Gameplay: hitmarker, nome de quem matas, som de kill com pré-escuta, clima, hora do dia.
 - **Ranking (`RankingPage`):** top 100 da temporada com a linha do próprio jogador fixa em baixo, rank atual, MMR e temporada com contagem decrescente.
 
 ### Painéis e modais
@@ -694,7 +694,8 @@ Guardadas em JSON em `pvp_settings`. **`Settings.Sanitize`** aceita só as chave
 | Chave | Por defeito | Efeito real |
 |---|---|---|
 | `language` | `'pt'` | idioma da NUI e das mensagens (`pt`, `en`) |
-| `hitmarker` | true | marcador ao acertar e ao matar |
+| `hitmarker` | true | números do dano a flutuar onde acertas |
+| `killName` | true | "KILLED nome" por baixo da mira ao matar, no FFA, nas partidas e na Ruína (`PVP.KillName`, `client/killx.lua`; NUI `KillName`) |
 | `killSound` / `killSoundId` | true / `'perfect'` | som nativo do GTA ao matar (5 opções, com pré-escuta) |
 | `weather` | `'EXTRASUNNY'` | clima nas partidas, só no próprio ecrã (8 opções) |
 | `hour` | 12 | hora nas partidas, só no próprio ecrã (6, 9, 12, 16, 19, 22, 2) |

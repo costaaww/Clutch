@@ -606,6 +606,8 @@ const en: Record<string, string> = {
   'Ligado': 'On',
   'Desligado': 'Off',
   'Idioma, amigos e desempenho': 'Language, friends and performance',
+  'Nome de quem matas': 'Name of who you kill',
+  'Mostra "KILLED" e o nome por baixo da mira quando matas alguém, em todos os modos.': 'Shows "KILLED" and the name under your crosshair when you kill someone, in every mode.',
   'Hitmarker, clima e hora': 'Hitmarker, weather and time',
   'Volume e bips da equipa': 'Team volume and beeps',
   'As tuas teclas de jogo': 'Your game keys',

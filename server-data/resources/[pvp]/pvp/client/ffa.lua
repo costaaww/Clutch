@@ -247,8 +247,8 @@ local function localKill(ped)
     local now = GetGameTimer()
     if shownKill[id] and now - shownKill[id] < KILL_DEDUP_MS then return end
     shownKill[id] = now
-    local hit, bone = GetPedLastDamageBone(ped)
-    PVP.SendUI('ffa:kill', { victim = names[id] or GetPlayerName(idx), headshot = hit and AT_HEAD[bone] == true or false })
+    PVP.SendUI('ffa:kill', true) -- conta no placar do FFA
+    PVP.KillName(names[id] or GetPlayerName(idx))
 end
 
 AddEventHandler('gameEventTriggered', function(name, args)
@@ -407,11 +407,12 @@ RegisterNetEvent('pvp:ffa:kill', function(data)
     if not Ffa.active or type(data) ~= 'table' then return end
     local id = tonumber(data.id)
     if id and shownKill[id] and GetGameTimer() - shownKill[id] < KILL_DEDUP_MS then
-        -- Já mostrado no momento do abate: só acerta o nome e o headshot, sem repetir nem contar outra vez.
+        -- Já mostrado no momento do abate: só acerta o nome, sem repetir nem contar outra vez.
         shownKill[id] = nil
-        return PVP.SendUI('ffa:kill', { victim = data.victim, headshot = data.headshot, update = true })
+        return PVP.KillName(data.victim, true)
     end
-    PVP.SendUI('ffa:kill', data)
+    PVP.SendUI('ffa:kill', true)
+    PVP.KillName(data.victim)
 end)
 
 RegisterNetEvent('pvp:ffa:respawn', function(spawn)

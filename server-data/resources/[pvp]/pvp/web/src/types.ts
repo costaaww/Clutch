@@ -361,6 +361,8 @@ export interface Settings {
   boostFps: boolean
   /** Números de dano a flutuar onde acertas (vermelho: vida, azul: colete). */
   hitmarker?: boolean
+  /** "KILLED nome" por baixo da mira ao matar (todos os modos). */
+  killName?: boolean
   /** Rádio (pma-voice): volume 0-100 e bips ao falar. */
   radioVolume?: number
   radioClicks?: boolean

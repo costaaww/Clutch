@@ -21,7 +21,6 @@ const clock = (ms: number) => {
 
 /** FFA da espera: indicador pequeno no topo (estado e tempo da procura) e as propostas por teclas (F1/F2/F3). */
 interface Death { cause: 'player' | 'zone' | 'other'; killer?: string; headshot?: boolean; respawn: number; at: number }
-interface Kill { victim: string; headshot?: boolean; at: number }
 interface FfaWeapon { id: string; label: string; category: 'pistol' | 'primary' }
 interface Picker { weapons: FfaWeapon[]; current: string }
 
@@ -84,7 +83,6 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
   const now = useNow(true, 250)
   // Morte: o client manda logo (tempo de respawn e causa); o servidor completa com o nome de quem matou.
   const [death, setDeath] = useState<Death | null>(null)
-  const [kill, setKill] = useState<Kill | null>(null)
   const [edge, setEdge] = useState(false)
   // Abates e mortes desta espera no FFA (só para mostrar; não contam para nada).
   const [stats, setStats] = useState({ kills: 0, deaths: 0 })
@@ -97,17 +95,12 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
     respawn: d.respawn ?? prev?.respawn ?? 3, at: prev?.at ?? Date.now(),
   })))
   useNuiEvent('ffa:alive', () => setDeath(null))
-  useNuiEvent<{ victim: string; headshot?: boolean; update?: boolean }>('ffa:kill', k => {
-    // update: o aviso já apareceu no momento do abate; o servidor só confirma o nome e o headshot.
-    if (k.update) { setKill(prev => prev && { ...prev, victim: k.victim || prev.victim, headshot: prev.headshot || k.headshot }); return }
-    setKill({ victim: k.victim, headshot: k.headshot, at: Date.now() })
-    setStats(st => ({ ...st, kills: st.kills + 1 }))
-  })
+  // O nome de quem matou aparece no KillName (todos os modos); aqui só se conta.
+  useNuiEvent('ffa:kill', () => setStats(st => ({ ...st, kills: st.kills + 1 })))
   useNuiEvent<boolean>('ffa:edge', on => setEdge(on === true))
   const [picker, setPicker] = useState<Picker | null>(null)
   useNuiEvent<Picker>('ffa:weapons', d => setPicker(d && Array.isArray(d.weapons) ? d : null))
   useNuiEvent('ffa:weaponsClose', () => setPicker(null))
-  const showKill = kill && now - kill.at < 3500 ? kill : null
   const respawnLeft = death ? Math.max(0, Math.ceil((death.at + death.respawn * 1000 - now) / 1000)) : 0
   const queue = party?.queue
   const mode = modes.find(m => m.id === queue?.mode)
@@ -178,14 +171,6 @@ export function FfaHud({ party, modes, match, fill, smartAfter }: Props) {
         </div>
       )}
     </div>
-
-    {/* Confirmação do abate no meio do ecrã (também por cima do ecrã de morte: quem morre logo a seguir a matar
-        continua a ver o "KILLED nome"). */}
-    {showKill && (
-      <div className="ffa-killed" key={showKill.at}>
-        <b>KILLED</b> {showKill.victim}
-      </div>
-    )}
 
     {edge && !death && (
       <>

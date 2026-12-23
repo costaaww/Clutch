@@ -261,7 +261,9 @@ end)
 -- ------------------------------------------------------------------ killfeed e /mortes
 
 RegisterNetEvent('pvp:ruin:kill', function(k)
-    if Ruin.active and type(k) == 'table' then PVP.SendUI('ruin:kill', k) end
+    if not Ruin.active or type(k) ~= 'table' then return end
+    PVP.SendUI('ruin:kill', k)
+    if k.mine == 'kill' then PVP.KillName(k.victim) end
 end)
 
 RegisterCommand('mortes', function()

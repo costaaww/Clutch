@@ -78,6 +78,8 @@ do
     assert(Settings.Sanitize({ friendRequests = false }).friendRequests == false and Settings.Sanitize({}).friendRequests == true)
     assert(Settings.Sanitize({ killSoundId = 'bell' }, {}).killSoundId == defaults.killSoundId) -- som que não tem
     assert(Settings.Sanitize({ killSoundId = 'bell' }, { ['sound:bell'] = 1 }).killSoundId == 'bell')
-    assert(defaults.hitmarker == false and Settings.Sanitize({ hitmarker = true }).hitmarker == true and Settings.Sanitize({ hitmarker = 1 }).hitmarker == false)
+    for _, key in ipairs({ 'hitmarker', 'killName' }) do -- ligados por defeito, também para quem ainda não os tem gravados
+        assert(Settings.Sanitize({})[key] == true and Settings.Sanitize({ [key] = false })[key] == false and Settings.Sanitize({ [key] = 0 })[key] == true)
+    end
     assert(s.killSoundId == defaults.killSoundId and s.killSound == defaults.killSound and s.extra == nil and s.language == defaults.language)
 end

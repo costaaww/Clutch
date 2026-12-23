@@ -161,7 +161,11 @@ export function SettingsPage({ initial, weathers, hours, languages, keyOptions, 
             <Card icon={ic(<><circle cx="12" cy="12" r="7" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></>)}
               label={t('Hitmarker')} hint={t('Mostra o dano que fazes a flutuar onde acertas: vermelho na vida, azul no colete.')}
               extra={settings.hitmarker ? <span className="cfg-hit-demo" aria-hidden><i>27</i><i className="armor">14</i></span> : null}>
-              <Switch value={settings.hitmarker ?? false} onChange={v => save({ hitmarker: v })} />
+              <Switch value={settings.hitmarker ?? true} onChange={v => save({ hitmarker: v })} />
+            </Card>
+            <Card icon={ic(<><path d="M5 7V5a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v2M12 4v16M9 20h6" /></>)}
+              label={t('Nome de quem matas')} hint={t('Mostra "KILLED" e o nome por baixo da mira quando matas alguém, em todos os modos.')}>
+              <Switch value={settings.killName ?? true} onChange={v => save({ killName: v })} />
             </Card>
           </>
         )}

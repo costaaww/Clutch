@@ -1,4 +1,4 @@
--- Hitmarker (Definições → Gameplay → Hitmarker, desligado por defeito): o dano que fazes aparece a flutuar onde acertas,
+-- Hitmarker (Definições → Gameplay → Hitmarker, ligado por defeito): o dano que fazes aparece a flutuar onde acertas,
 -- vermelho na vida e azul no colete, e desvanece (~2 s). Vale para todos os modos (partidas, tempestade, ruína...),
 -- em jogadores e em NPCs/zombies. Texto com os natives do GTA (fonte 6, contorno, desvio aleatório), sem NUI nem sons.
 local FADE = 2          -- alfa perdido por frame (255 → 0 em ~128 frames)

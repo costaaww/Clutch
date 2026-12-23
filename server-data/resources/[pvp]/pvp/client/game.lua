@@ -1343,6 +1343,7 @@ RegisterNetEvent('pvp:game:kill', function(feed)
     PVP.SendUI('game:kill', feed)
     if feed.killerId and feed.killerId == GetPlayerServerId(PlayerId()) then
         if PVP.Setting('killSound') then PVP.PlayKillSound(PVP.Setting('killSoundId')) end
+        if feed.victimId ~= me then PVP.KillName(feed.victim) end
     end
 end)
 

@@ -16,6 +16,7 @@ import { MatchFound } from './components/MatchFound'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { RuinHud, RuinPanel, useRuin } from './components/Ruin'
 import { fetchNui, isBrowser, useNuiEvent } from './hooks/useNui'
+import { KillName } from './components/KillName'
 import { KillX } from './components/KillX'
 import { useToasts } from './hooks/useToasts'
 import { setBinds } from './binds'
@@ -310,6 +311,7 @@ export default function App() {
         {ffaSpawns && <FfaSpawnManager initial={ffaSpawns} onClose={closeFfaSpawns} notify={push} />}
         <WarningBanner warning={warning} onClose={() => setWarning(null)} />
         <KillX />
+        <KillName />
         <Toasts toasts={toasts} />
       </>
     )

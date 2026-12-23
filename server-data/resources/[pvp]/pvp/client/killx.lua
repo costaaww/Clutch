@@ -9,6 +9,13 @@ local DIST, HEAD = {}, {}
 for name, dist in pairs(AT.HeadshotDistance or {}) do DIST[GetHashKey(name) & 0xFFFFFFFF] = dist end
 for _, b in ipairs(AT.Bones or { 31086, 12844 }) do HEAD[b] = true end
 
+--- "KILLED nome" por baixo da mira, em todos os modos (FFA, partidas e Ruína), se estiver ligado nas Definições.
+--- update: o aviso já apareceu no momento do abate; só acerta o nome.
+function PVP.KillName(victim, update)
+    if type(victim) ~= 'string' or victim == '' or PVP.Setting('killName') == false then return end
+    PVP.SendUI('killname', { victim = victim, update = update == true })
+end
+
 local shown = {} -- [ped da vítima] = GetGameTimer(): um X por abate, mesmo com vários tiros na mesma frame
 
 local function inPlay()
