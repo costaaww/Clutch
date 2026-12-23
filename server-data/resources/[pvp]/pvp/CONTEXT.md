@@ -56,8 +56,8 @@ Estas regras foram pedidas pelo dono e valem para qualquer alteração:
 Resources instalados:
 
 - `[core]`: esx_lib, esx_loadingscreen, esx_notify, esx_skin, es_extended, skinchanger.
-- `[standalone]`: oxmysql, ox_lib, pma-voice.
-- Removidos por não serem usados (guardados em `D:\pvp\backup\resources-removidos`): bob74_ipl, cfxlua-require, esx_context, esx_progressbar, esx_textui.
+- `[standalone]`: oxmysql, ox_lib, pma-voice, **bob74_ipl** (carrega os interiores e IPL do GTA; sem ele faltam em todo o mapa. Tinha sido tirado a 16/12 e voltou a 23/12: não tirar).
+- Removidos por não serem usados (guardados em `D:\pvp\backup\resources-removidos`): cfxlua-require, esx_context, esx_progressbar, esx_textui.
 - `[pvp]`: `pvp`.
 - `resources/skinforge` existe mas **não é iniciado**. Serve só de fonte de modelos e ícones das skins (ver §13).
 

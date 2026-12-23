@@ -169,6 +169,8 @@ Config.Ruin = {
         sets = { { 'set_tint_shell', 7 }, { 'set_floor_1' }, { 'set_floor_decal_1', 7 }, { 'set_crane_tint', 7 }, { 'set_modarea', 7 },
             { 'set_lighting_hangar_a' }, { 'set_lighting_wall_neutral' }, { 'set_lighting_tint_props', 7 },
             { 'set_office_modern' }, { 'set_bedroom_modern' }, { 'set_bedroom_tint', 7 }, { 'set_bedroom_blinds_open' } },
+        off = { 'set_floor_2', 'set_lighting_hangar_b', 'set_lighting_hangar_c', 'set_office_basic', 'set_office_traditional',
+            'set_bedroom_traditional', 'set_bedroom_blinds_closed' },
     },
     -- Interiores do GTA que só existem se forem pedidos: Max Renda (fabrico da cidade), quinta de Grapeseed (AFK Farm) e
     -- a entrada da Life Invader (dominação a solo).

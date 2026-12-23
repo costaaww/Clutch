@@ -45,7 +45,7 @@ end
 
 -- ------------------------------------------------------------------ interior da MAIN e ilha
 
-local ipls = {} -- os que fui eu a pedir
+local ipls = {} -- os que fui eu a pedir (os que o bob74_ipl já tinha carregado ficam)
 
 --- Pede os interiores da Ruína, carrega o da MAIN e espera por ele (no máximo 5 s).
 function Ruin.LoadInterior()
@@ -56,7 +56,10 @@ function Ruin.LoadInterior()
         end
     end
     local It = R.Interior
-    RequestIpl(It.ipl)
+    if not IsIplActive(It.ipl) then
+        RequestIpl(It.ipl)
+        ipls[#ipls + 1] = It.ipl
+    end
     local id, timeout = 0, GetGameTimer() + 5000
     while id == 0 and GetGameTimer() < timeout do
         id = GetInteriorAtCoords(It.x, It.y, It.z)
@@ -64,6 +67,7 @@ function Ruin.LoadInterior()
     end
     if id == 0 then return print('[pvp] ruína: o interior da MAIN não carregou') end
     PinInteriorInMemory(id)
+    for _, name in ipairs(It.off) do DeactivateInteriorEntitySet(id, name) end -- a decoração que o bob74_ipl lá põe
     for _, s in ipairs(It.sets) do
         ActivateInteriorEntitySet(id, s[1])
         if s[2] then SetInteriorEntitySetColor(id, s[1], s[2]) end
@@ -91,7 +95,6 @@ function Ruin.UnloadMap()
     setIsland(false)
     local id = GetInteriorAtCoords(R.Interior.x, R.Interior.y, R.Interior.z)
     if id ~= 0 then UnpinInterior(id) end
-    RemoveIpl(R.Interior.ipl)
     for _, name in ipairs(ipls) do RemoveIpl(name) end
     ipls = {}
 end
