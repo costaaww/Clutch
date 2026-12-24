@@ -623,7 +623,7 @@ Config.Settings = {
 -- tebexId: id do pacote na Tebex (também usado no resgate de códigos). bonus: Coins extra (só para mostrar). tag: etiqueta opcional.
 -- Na Tebex, cada pacote corre na consola "clutch_coins {id} <coins + bonus> {transaction}" ao comprar e
 -- "clutch_coins_revoke {id} <coins + bonus> {transaction}" em refund/chargeback (server/tebex.lua).
-Config.TebexStore = 'https://a-tua-loja.tebex.io' -- URL base da loja Tebex
+Config.TebexStore = 'https://clutch-pvp.tebex.store' -- URL base da loja Tebex
 Config.CoinPackages = {
     { id = 'c500',   tebexId = 7887734, coins = 500,   bonus = 0,    price = '4,99 €' },
     { id = 'c1100',  tebexId = 7887743, coins = 1000,  bonus = 100,  price = '9,99 €' },
